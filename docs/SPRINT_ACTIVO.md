@@ -103,7 +103,7 @@
 | **11.4** | Motor de Consultas Jerárquicas del PUC (1-5) | Algoritmo optimizado de agregación por Clase, Grupo, Cuenta, Subcuenta y Auxiliar con soporte para drill-down analítico por tercero. | 2h | `[X]` Completado | 2026-12-04 |
 | **11.5** | Libros Oficiales: Mayor y Balances & Diario Columnario | Endpoints y generadores de Libro Mayor y Balances y Libro Diario Columnario con formato oficial exigido por Revisoría Fiscal. | 2h | `[X]` Completado | 2026-12-04 |
 | **11.6** | Libros Oficiales: Auxiliar Integral & Inventarios | Servicio de Libro Auxiliar Integral con saldo continuo por tercero/cuenta y Libro de Inventarios y Balances anual. | 2h | `[X]` Completado | 2026-12-04 |
-| **11.7** | Los 5 Estados Financieros NIIF (NIC 1 / NIC 7) | Endpoints de cálculo de Situación Financiera, Resultado Integral, Cambios en Patrimonio, Flujos de Efectivo y Notas de revelación. | 2h | `[ ]` Pendiente | — |
+| **11.7** | Los 5 Estados Financieros NIIF (NIC 1 / NIC 7) | Endpoints de cálculo de Situación Financiera, Resultado Integral, Cambios en Patrimonio, Flujos de Efectivo y Notas de revelación. | 2h | `[X]` Completado | 2026-12-04 |
 | **11.8** | Frontend Angular: Cierres, Libros & Estados Financieros | Componentes Angular Signals: Panel de control de períodos, Asistente de Cierre Anual, Visor multinivel de Libros y Visor de Estados Financieros membretados. | 2h | `[ ]` Pendiente | — |
 - **Cierre y Bloqueo de Períodos Mensuales (Candado Contable):** Bloqueo formal de fechas auditado para blindar meses presentados o declarados ante modificaciones o inserciones extemporáneas.
 - **Motor de Cierre Anual NIIF (Comprobante `CIE` al 31 de Diciembre):**

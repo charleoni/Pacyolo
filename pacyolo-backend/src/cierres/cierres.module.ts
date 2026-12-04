@@ -15,6 +15,8 @@ import { ConsultasJerarquicasService } from './consultas-jerarquicas.service.js'
 import { ConsultasJerarquicasController } from './consultas-jerarquicas.controller.js';
 import { LibrosOficialesService } from './libros-oficiales.service.js';
 import { LibrosOficialesController } from './libros-oficiales.controller.js';
+import { EstadosFinancierosService } from './estados-financieros.service.js';
+import { EstadosFinancierosController } from './estados-financieros.controller.js';
 import { AuditoriaModule } from '../auditoria/auditoria.module.js';
 import { AsientosModule } from '../asientos/asientos.module.js';
 
@@ -37,6 +39,7 @@ import { AsientosModule } from '../asientos/asientos.module.js';
     DiferenciaCambioController,
     ConsultasJerarquicasController,
     LibrosOficialesController,
+    EstadosFinancierosController,
   ],
   providers: [
     PeriodosService,
@@ -44,6 +47,7 @@ import { AsientosModule } from '../asientos/asientos.module.js';
     DiferenciaCambioService,
     ConsultasJerarquicasService,
     LibrosOficialesService,
+    EstadosFinancierosService,
   ],
   exports: [
     PeriodosService,
@@ -51,6 +55,7 @@ import { AsientosModule } from '../asientos/asientos.module.js';
     DiferenciaCambioService,
     ConsultasJerarquicasService,
     LibrosOficialesService,
+    EstadosFinancierosService,
     TypeOrmModule,
   ],
 })
