@@ -97,7 +97,7 @@
 
 | # | Bloque | Tarea / Entregable Técnico | Estimado | Estado | Fecha Realización |
 | :-: | :--- | :--- | :--- | :--- | :-: |
-| **11.1** | Modelo de Datos: Períodos Contables & Candado | Entidades `PeriodoContable` y `CierreEjercicio` en PostgreSQL (`contabilidad`) con validación de candado en `AsientosService`. | 2h | `[ ]` Pendiente | — |
+| **11.1** | Modelo de Datos: Períodos Contables & Candado | Entidades `PeriodoContable` y `CierreEjercicio` en PostgreSQL (`contabilidad`) con validación de candado en `AsientosService`. | 2h | `[X]` Completado | 2026-12-04 |
 | **11.2** | Motor de Cierre Anual NIIF (`CIE`) | Servicio de liquidación automática de cuentas nominales contra `590505` y generación atómica del Comprobante `CIE` hacia `360505`/`361005`. | 2h | `[ ]` Pendiente | — |
 | **11.3** | Motor de Diferencia en Cambio (NIC 21) | Servicio de reexpresión de saldos en moneda extranjera según TRM de fin de mes con asiento automático en `530525`/`421020`. | 2h | `[ ]` Pendiente | — |
 | **11.4** | Motor de Consultas Jerárquicas del PUC (1-5) | Algoritmo optimizado de agregación por Clase, Grupo, Cuenta, Subcuenta y Auxiliar con soporte para drill-down analítico por tercero. | 2h | `[ ]` Pendiente | — |

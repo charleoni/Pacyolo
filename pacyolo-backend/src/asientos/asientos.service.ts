@@ -2,6 +2,7 @@ import {
   Injectable,
   BadRequestException,
   NotFoundException,
+  Optional,
 } from '@nestjs/common';
 import { DataSource, Repository, In } from 'typeorm';
 import { InjectRepository } from '@nestjs/typeorm';
@@ -13,6 +14,7 @@ import {
 } from './entities/asiento.entity.js';
 import { PucCuenta } from '../puc/entities/puc.entity.js';
 import { CreateAsientoDto } from './dto/create-asiento.dto.js';
+import { PeriodosService } from '../cierres/periodos.service.js';
 
 @Injectable()
 export class AsientosService {
@@ -22,12 +24,19 @@ export class AsientosService {
     private readonly asientoRepo: Repository<Asiento>,
     @InjectRepository(PucCuenta)
     private readonly pucRepo: Repository<PucCuenta>,
+    @Optional()
+    private readonly periodosService?: PeriodosService,
   ) {}
 
   /**
    * Registra un comprobante contable validando estrictamente partida doble y exigencias NIIF
    */
   async create(dto: CreateAsientoDto): Promise<Asiento> {
+    // 0. Candado de Período Contable (Sprint 11.1)
+    if (this.periodosService) {
+      await this.periodosService.validarPeriodoAbierto(dto.empresa_id, dto.fecha_contable);
+    }
+
     // 1. Idempotencia: Si ya fue procesado externamente, retornar el existente
     if (dto.origen_sistema && dto.origen_documento_id) {
       const existente = await this.asientoRepo.findOne({
@@ -237,6 +246,14 @@ export class AsientosService {
 
     if (original.estado === EstadoAsiento.ANULADO) {
       throw new BadRequestException('El comprobante ya se encuentra anulado');
+    }
+
+    // Candado de Período Contable sobre la fecha del comprobante original (Sprint 11.1)
+    if (this.periodosService) {
+      await this.periodosService.validarPeriodoAbierto(
+        original.empresa_id,
+        original.fecha_contable,
+      );
     }
 
     // PILAR 5 DE GOBERNANZA: Integridad Causal y Control de Dependencias
