@@ -2,11 +2,14 @@ import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { BadRequestException } from '@nestjs/common';
 import { PeriodosService } from './periodos.service.js';
 import { EstadoPeriodo } from './entities/periodo-contable.entity.js';
+import { EstadoAsiento } from '../asientos/entities/asiento.entity.js';
 import { AuditoriaService } from '../auditoria/auditoria.service.js';
 
-describe('PeriodosService — Control de Períodos Contables & Candado (Sprint 11.1)', () => {
+describe('PeriodosService — Control de Períodos Contables, Pre-Cierre Mensual & Candado (Sprint 11)', () => {
   let service: PeriodosService;
   let mockPeriodoRepo: any;
+  let mockAsientoRepo: any;
+  let mockBorradorRepo: any;
   let mockAuditoriaService: any;
 
   beforeEach(() => {
@@ -16,12 +19,20 @@ describe('PeriodosService — Control de Períodos Contables & Candado (Sprint 1
       create: vi.fn((data: any) => ({ id: 'per-1', ...data })),
       save: vi.fn(async (data: any) => data),
     };
+    mockAsientoRepo = {
+      find: vi.fn().mockResolvedValue([]),
+    };
+    mockBorradorRepo = {
+      count: vi.fn().mockResolvedValue(0),
+    };
     mockAuditoriaService = {
       registrarLog: vi.fn().mockResolvedValue(null),
     };
 
     service = new PeriodosService(
       mockPeriodoRepo,
+      mockAsientoRepo,
+      mockBorradorRepo,
       mockAuditoriaService as unknown as AuditoriaService,
     );
   });
@@ -75,5 +86,39 @@ describe('PeriodosService — Control de Períodos Contables & Candado (Sprint 1
     await expect(service.validarPeriodoAbierto('emp-1', '2026-10-20')).rejects.toThrow(
       BadRequestException,
     );
+  });
+
+  it('debe aprobar pre-cierre mensual cuando no hay descuadres ni borradores y calcular resultado', async () => {
+    mockAsientoRepo.find.mockResolvedValue([
+      {
+        estado: EstadoAsiento.CONTABILIZADO,
+        total_debito: 1000000,
+        total_credito: 1000000,
+        lineas: [
+          { cuenta: { codigo: '413505' }, debito: 0, credito: 1000000 },
+          { cuenta: { codigo: '510506' }, debito: 400000, credito: 0 },
+        ],
+      },
+    ]);
+
+    const res = await service.preCierreMensual('emp-1', 2026, 10);
+    expect(res.puede_cerrar).toBe(true);
+    expect(res.alertas).toHaveLength(0);
+    expect(res.resumen_resultados_mes.ingresos).toBe(1000000);
+    expect(res.resumen_resultados_mes.gastos_costos).toBe(400000);
+    expect(res.resumen_resultados_mes.resultado_neto).toBe(600000);
+  });
+
+  it('debe bloquear cierre mensual si existen asientos en estado BORRADOR en el mes', async () => {
+    mockAsientoRepo.find.mockResolvedValue([
+      {
+        estado: EstadoAsiento.BORRADOR,
+        total_debito: 100000,
+        total_credito: 100000,
+        lineas: [],
+      },
+    ]);
+
+    await expect(service.cerrarMensual('emp-1', 2026, 10)).rejects.toThrow(BadRequestException);
   });
 });
