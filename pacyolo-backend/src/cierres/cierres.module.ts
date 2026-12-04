@@ -13,6 +13,8 @@ import { DiferenciaCambioService } from './diferencia-cambio.service.js';
 import { DiferenciaCambioController } from './diferencia-cambio.controller.js';
 import { ConsultasJerarquicasService } from './consultas-jerarquicas.service.js';
 import { ConsultasJerarquicasController } from './consultas-jerarquicas.controller.js';
+import { LibrosOficialesService } from './libros-oficiales.service.js';
+import { LibrosOficialesController } from './libros-oficiales.controller.js';
 import { AuditoriaModule } from '../auditoria/auditoria.module.js';
 import { AsientosModule } from '../asientos/asientos.module.js';
 
@@ -34,18 +36,21 @@ import { AsientosModule } from '../asientos/asientos.module.js';
     CierreAnualController,
     DiferenciaCambioController,
     ConsultasJerarquicasController,
+    LibrosOficialesController,
   ],
   providers: [
     PeriodosService,
     CierreAnualService,
     DiferenciaCambioService,
     ConsultasJerarquicasService,
+    LibrosOficialesService,
   ],
   exports: [
     PeriodosService,
     CierreAnualService,
     DiferenciaCambioService,
     ConsultasJerarquicasService,
+    LibrosOficialesService,
     TypeOrmModule,
   ],
 })
