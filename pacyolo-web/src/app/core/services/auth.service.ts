@@ -56,6 +56,20 @@ export class AuthService {
     this.router.navigate(['/login']);
   }
 
+  solicitarRecuperacion(email: string): Observable<{ message: string }> {
+    return this.http.post<{ message: string }>(`${this.apiUrl}/auth/solicitar-recuperacion`, {
+      email,
+    });
+  }
+
+  restablecerClave(payload: {
+    email: string;
+    codigo: string;
+    nueva_password: string;
+  }): Observable<{ message: string }> {
+    return this.http.post<{ message: string }>(`${this.apiUrl}/auth/restablecer-clave`, payload);
+  }
+
   private getStoredToken(): string | null {
     if (typeof localStorage === 'undefined') return null;
     const token = localStorage.getItem(this.TOKEN_KEY);

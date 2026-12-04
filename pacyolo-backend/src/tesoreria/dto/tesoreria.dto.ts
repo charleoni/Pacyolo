@@ -101,6 +101,11 @@ export class CreateArqueoCajaMenorDto {
   total_efectivo_fisico: number;
 
   @IsOptional()
+  @IsArray()
+  @IsUUID('4', { each: true })
+  vales_ids?: string[];
+
+  @IsOptional()
   @IsString()
   observaciones?: string;
 }

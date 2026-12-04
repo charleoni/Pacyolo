@@ -199,54 +199,199 @@ import { ValeCajaMenorImpresionModalComponent } from '../../../shared/components
       }
 
       <!-- ========================================================================= -->
-      <!-- PESTAÑA 2: CUENTAS BANCARIAS & LIBRO AUXILIAR -->
+      <!-- PESTAÑA 2: CUENTAS BANCARIAS & LIBRO AUXILIAR (VISTA INTEGRADA EN PANTALLA) -->
       <!-- ========================================================================= -->
       @if (pestanaActiva() === 'bancos') {
-        <div class="bg-slate-900 border border-slate-800 rounded-2xl shadow-xl overflow-hidden">
-          <div class="p-5 border-b border-slate-800 flex items-center justify-between">
-            <div>
-              <h2 class="text-lg font-bold text-white flex items-center gap-2">
-                <span>🏛️</span> Cuentas Bancarias Registradas (PUC 1110)
-              </h2>
-              <p class="text-xs text-slate-400">Cuentas corrientes y de ahorros conectadas al core ledger NIIF</p>
+        <div class="space-y-6">
+          <!-- Catálogo de Cuentas Bancarias Registradas -->
+          <div class="bg-slate-900 border border-slate-800 rounded-2xl shadow-xl overflow-hidden">
+            <div class="p-5 border-b border-slate-800 flex items-center justify-between">
+              <div>
+                <h2 class="text-lg font-bold text-white flex items-center gap-2">
+                  <span>🏛️</span> Cuentas Bancarias Registradas (PUC 1110)
+                </h2>
+                <p class="text-xs text-slate-400">Haga clic en cualquier cuenta para ver su libro auxiliar y kardex de movimientos contables en pantalla</p>
+              </div>
+              <button
+                (click)="abrirModalCrearCuenta()"
+                class="px-4 py-2 bg-indigo-600 hover:bg-indigo-500 text-white rounded-xl text-sm font-bold shadow-lg shadow-indigo-600/20 transition-all flex items-center gap-2 cursor-pointer">
+                <span>+</span> Registrar Cuenta Bancaria
+              </button>
             </div>
-            <button
-              (click)="abrirModalCrearCuenta()"
-              class="px-4 py-2 bg-indigo-600 hover:bg-indigo-500 text-white rounded-xl text-sm font-bold shadow-lg shadow-indigo-600/20 transition-all flex items-center gap-2">
-              <span>+</span> Registrar Cuenta Bancaria
-            </button>
+
+            <div class="p-6 grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
+              @for (cta of cuentasBancarias(); track cta.id) {
+                <div
+                  (click)="seleccionarCuentaParaLibro(cta)"
+                  class="p-5 rounded-2xl transition-all shadow-md cursor-pointer border"
+                  [class]="cuentaBancariaActiva()?.id === cta.id ? 'bg-slate-800/90 border-indigo-500 shadow-indigo-500/20 ring-1 ring-indigo-500' : 'bg-slate-800/40 border-slate-700/60 hover:border-slate-600'">
+                  <div class="flex items-center justify-between">
+                    <span class="text-xs font-bold uppercase tracking-wider text-indigo-400">{{ cta.tipo_cuenta }}</span>
+                    <span class="px-2 py-0.5 rounded text-[10px] font-bold" [class]="cta.activa ? 'bg-emerald-500/10 text-emerald-400' : 'bg-red-500/10 text-red-400'">
+                      {{ cta.activa ? 'ACTIVA' : 'INACTIVA' }}
+                    </span>
+                  </div>
+                  <div class="text-xl font-black text-white mt-2">{{ cta.banco_nombre }}</div>
+                  <div class="font-mono text-sm text-slate-300 mt-1">No. {{ cta.numero_cuenta }}</div>
+                  <div class="text-xs text-slate-400 mt-2 flex items-center gap-2">
+                    <span>PUC:</span>
+                    <span class="font-mono text-indigo-300 font-semibold">{{ cta.cuenta_puc?.codigo || '1110' }} - {{ cta.cuenta_puc?.nombre }}</span>
+                  </div>
+
+                  <div class="mt-4 pt-3 border-t border-slate-700/60 flex items-center justify-between text-xs font-semibold">
+                    <span [class]="cuentaBancariaActiva()?.id === cta.id ? 'text-indigo-300 font-bold flex items-center gap-1.5' : 'text-slate-400'">
+                      @if (cuentaBancariaActiva()?.id === cta.id) {
+                        <span>●</span> <span>Movimientos en Pantalla</span>
+                      } @else {
+                        <span>Ver Libro Auxiliar</span>
+                      }
+                    </span>
+                    <span class="font-mono text-indigo-400">➔</span>
+                  </div>
+                </div>
+              } @empty {
+                <div class="col-span-3 p-8 text-center text-slate-500">
+                  No hay cuentas bancarias configuradas. Registre su primera cuenta bancaria para conciliar extractos.
+                </div>
+              }
+            </div>
           </div>
 
-          <div class="p-6 grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
-            @for (cta of cuentasBancarias(); track cta.id) {
-              <div class="bg-slate-800/40 border border-slate-700/60 p-5 rounded-2xl hover:border-indigo-500/50 transition-all shadow-md">
-                <div class="flex items-center justify-between">
-                  <span class="text-xs font-bold uppercase tracking-wider text-indigo-400">{{ cta.tipo_cuenta }}</span>
-                  <span class="px-2 py-0.5 rounded text-[10px] font-bold" [class]="cta.activa ? 'bg-emerald-500/10 text-emerald-400' : 'bg-red-500/10 text-red-400'">
-                    {{ cta.activa ? 'ACTIVA' : 'INACTIVA' }}
-                  </span>
-                </div>
-                <div class="text-xl font-black text-white mt-2">{{ cta.banco_nombre }}</div>
-                <div class="font-mono text-sm text-slate-300 mt-1">No. {{ cta.numero_cuenta }}</div>
-                <div class="text-xs text-slate-400 mt-2 flex items-center gap-2">
-                  <span>PUC:</span>
-                  <span class="font-mono text-indigo-300 font-semibold">{{ cta.cuenta_puc?.codigo || '1110' }} - {{ cta.cuenta_puc?.nombre }}</span>
+          <!-- PANEL PRINCIPAL DEL LIBRO AUXILIAR CONTABLE (EN PANTALLA, SIN MODALES) -->
+          @if (cuentaBancariaActiva()) {
+            <div class="bg-slate-900 border border-slate-800 rounded-2xl shadow-xl overflow-hidden">
+              <!-- Header del Libro Auxiliar -->
+              <div class="p-5 border-b border-slate-800 flex flex-col md:flex-row md:items-center justify-between gap-4 bg-slate-950/70">
+                <div>
+                  <div class="flex items-center gap-2">
+                    <span class="text-xl">📖</span>
+                    <h3 class="text-lg font-bold text-white">
+                      Libro Auxiliar Contable (1110) — {{ cuentaBancariaActiva()?.banco_nombre }}
+                    </h3>
+                    <span class="text-xs px-2.5 py-0.5 rounded font-mono font-bold bg-indigo-500/10 text-indigo-300 border border-indigo-500/20">
+                      {{ cuentaBancariaActiva()?.numero_cuenta }}
+                    </span>
+                  </div>
+                  <p class="text-xs text-slate-400 mt-1">
+                    Cuenta Auxiliar PUC: <span class="font-mono text-indigo-300 font-semibold">{{ cuentaBancariaActiva()?.cuenta_puc?.codigo }} - {{ cuentaBancariaActiva()?.cuenta_puc?.nombre }}</span> — Movimientos contabilizados del core ledger
+                  </p>
                 </div>
 
-                <div class="mt-4 pt-4 border-t border-slate-700/60 flex items-center justify-between">
+                <!-- Resumen Dinámico de Entradas / Salidas / Saldo en Libros -->
+                <div class="flex flex-wrap items-center gap-3 text-xs">
+                  <div class="bg-slate-900/90 border border-slate-800 px-3.5 py-2 rounded-xl">
+                    <span class="text-slate-400 block text-[10px] uppercase font-bold">Total Entradas (Débitos)</span>
+                    <span class="font-mono font-bold text-emerald-400 text-sm">
+                      + $ {{ libroAuxiliarResumen().totalDebitos | number:'1.2-2' }}
+                    </span>
+                  </div>
+                  <div class="bg-slate-900/90 border border-slate-800 px-3.5 py-2 rounded-xl">
+                    <span class="text-slate-400 block text-[10px] uppercase font-bold">Total Salidas (Créditos)</span>
+                    <span class="font-mono font-bold text-amber-400 text-sm">
+                      - $ {{ libroAuxiliarResumen().totalCreditos | number:'1.2-2' }}
+                    </span>
+                  </div>
+                  <div class="bg-slate-900/90 border border-slate-800 px-3.5 py-2 rounded-xl">
+                    <span class="text-slate-400 block text-[10px] uppercase font-bold">Saldo Actual en Libros</span>
+                    <span class="font-mono font-black text-indigo-300 text-sm">
+                      $ {{ libroAuxiliarResumen().saldoFinalLibros | number:'1.2-2' }}
+                    </span>
+                  </div>
+                </div>
+              </div>
+
+              <!-- Barra de Filtros Rápidos -->
+              <div class="px-5 py-3 bg-slate-900/90 border-b border-slate-800 flex flex-wrap items-center justify-between gap-2">
+                <div class="flex items-center gap-2">
                   <button
-                    (click)="abrirLibroAuxiliar(cta)"
-                    class="w-full py-2 bg-indigo-600/20 hover:bg-indigo-600/30 text-indigo-300 border border-indigo-500/30 rounded-xl text-xs font-bold transition-all flex items-center justify-center gap-2">
-                    <span>📖</span> Ver Libro Auxiliar Contable
+                    type="button"
+                    (click)="filtroLibroTipoComprobante.set('TODOS')"
+                    [class]="filtroLibroTipoComprobante() === 'TODOS' ? 'bg-indigo-600 text-white shadow-sm' : 'bg-slate-800 text-slate-400 hover:text-slate-200'"
+                    class="px-3 py-1.5 rounded-lg text-xs font-semibold transition cursor-pointer">
+                    Todos ({{ libroAuxiliarMovimientos().length }})
+                  </button>
+                  <button
+                    type="button"
+                    (click)="filtroLibroTipoComprobante.set('EGR')"
+                    [class]="filtroLibroTipoComprobante() === 'EGR' ? 'bg-amber-600/30 text-amber-300 border border-amber-500/40 shadow-sm' : 'bg-slate-800 text-slate-400 hover:text-slate-200'"
+                    class="px-3 py-1.5 rounded-lg text-xs font-semibold transition cursor-pointer">
+                    💸 Pagos & Egresos (EGR)
+                  </button>
+                  <button
+                    type="button"
+                    (click)="filtroLibroTipoComprobante.set('ING')"
+                    [class]="filtroLibroTipoComprobante() === 'ING' ? 'bg-emerald-600/30 text-emerald-300 border border-emerald-500/40 shadow-sm' : 'bg-slate-800 text-slate-400 hover:text-slate-200'"
+                    class="px-3 py-1.5 rounded-lg text-xs font-semibold transition cursor-pointer">
+                    📥 Recaudos & Ingresos (ING)
                   </button>
                 </div>
+
+                <span class="text-xs text-slate-400 font-mono">
+                  Mostrando {{ movimientosLibroFiltrados().length }} asientos contables
+                </span>
               </div>
-            } @empty {
-              <div class="col-span-3 p-8 text-center text-slate-500">
-                No hay cuentas bancarias configuradas. Registre su primera cuenta bancaria para conciliar extractos.
+
+              <!-- Tabla de Asientos Contables del Libro Auxiliar -->
+              <div class="overflow-x-auto">
+                @if (cargandoLibroAuxiliar()) {
+                  <div class="p-12 text-center text-slate-400 text-sm">Cargando libro auxiliar contable...</div>
+                } @else {
+                  <table class="w-full text-left border-collapse text-xs">
+                    <thead>
+                      <tr class="bg-slate-950/70 text-slate-400 uppercase text-[11px] border-b border-slate-800 tracking-wider">
+                        <th class="p-3.5">Fecha</th>
+                        <th class="p-3.5">Comprobante</th>
+                        <th class="p-3.5">Tercero / Beneficiario</th>
+                        <th class="p-3.5">Concepto / Glosa</th>
+                        <th class="p-3.5">Ref. Soporte</th>
+                        <th class="p-3.5 text-right">Débito (+)</th>
+                        <th class="p-3.5 text-right">Crédito (-)</th>
+                        <th class="p-3.5 text-right font-bold">Saldo en Libros</th>
+                      </tr>
+                    </thead>
+                    <tbody class="divide-y divide-slate-800/60 text-slate-300">
+                      @for (m of movimientosLibroFiltrados(); track m.id) {
+                        <tr class="hover:bg-slate-800/40 transition">
+                          <td class="p-3.5 font-mono text-slate-400 whitespace-nowrap">{{ m.fecha }}</td>
+                          <td class="p-3.5 whitespace-nowrap">
+                            <span class="px-2 py-0.5 rounded text-[10px] font-bold mr-1.5"
+                              [class]="m.tipo_comprobante === 'EGR' ? 'bg-amber-500/10 text-amber-400 border border-amber-500/20' : m.tipo_comprobante === 'ING' ? 'bg-emerald-500/10 text-emerald-400 border border-emerald-500/20' : 'bg-indigo-500/10 text-indigo-400 border border-indigo-500/20'">
+                              {{ m.tipo_comprobante }}
+                            </span>
+                            <span class="font-mono font-bold text-white">{{ m.numero_comprobante }}</span>
+                          </td>
+                          <td class="p-3.5 font-medium text-slate-200 max-w-[180px] truncate" [title]="m.tercero || 'Sin tercero'">
+                            {{ m.tercero || 'Sin tercero' }}
+                          </td>
+                          <td class="p-3.5 text-slate-300 max-w-xs truncate" [title]="m.glosa">
+                            {{ m.glosa }}
+                          </td>
+                          <td class="p-3.5 font-mono text-slate-400 text-[11px]">
+                            {{ m.documento_referencia || '-' }}
+                          </td>
+                          <td class="p-3.5 text-right font-mono font-bold text-emerald-400 whitespace-nowrap">
+                            {{ m.debito > 0 ? ('$ ' + (m.debito | number:'1.2-2')) : '-' }}
+                          </td>
+                          <td class="p-3.5 text-right font-mono font-bold text-amber-400 whitespace-nowrap">
+                            {{ m.credito > 0 ? ('$ ' + (m.credito | number:'1.2-2')) : '-' }}
+                          </td>
+                          <td class="p-3.5 text-right font-mono font-black text-indigo-300 whitespace-nowrap">
+                            $ {{ m.saldo_acumulado | number:'1.2-2' }}
+                          </td>
+                        </tr>
+                      } @empty {
+                        <tr>
+                          <td colspan="8" class="p-12 text-center text-slate-500 text-sm">
+                            No hay movimientos contables registrados para esta cuenta bancaria. Los pagos (EGR) y recaudos (ING) que realice aparecerán aquí automáticamente.
+                          </td>
+                        </tr>
+                      }
+                    </tbody>
+                  </table>
+                }
               </div>
-            }
-          </div>
+            </div>
+          }
         </div>
       }
 
@@ -704,92 +849,152 @@ import { ValeCajaMenorImpresionModalComponent } from '../../../shared/components
       </div>
     }
 
-    <!-- MODAL 3: ARQUEO DE CAJA MENOR -->
+    <!-- MODAL 3: ARQUEO DE CAJA MENOR CON COTEJO NIA 500 -->
     @if (modalArqueoAbierto()) {
       <div class="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/80 backdrop-blur-sm animate-fade-in">
-        <div class="bg-slate-900 border border-slate-800 rounded-2xl w-full max-w-xl shadow-2xl overflow-hidden">
-          <div class="p-5 border-b border-slate-800 flex items-center justify-between">
+        <div class="bg-slate-900 border border-slate-800 rounded-2xl w-full max-w-5xl shadow-2xl overflow-hidden flex flex-col max-h-[92vh]">
+          <div class="p-5 border-b border-slate-800 flex items-center justify-between bg-slate-950/70">
             <div>
               <h3 class="text-lg font-bold text-white flex items-center gap-2">
-                <span>⚖️</span> Acta de Arqueo Físico — {{ cajaActiva()?.nombre }}
+                <span>⚖️</span> Acta de Arqueo Físico — {{ cajaActiva()?.nombre }} ({{ cajaActiva()?.codigo }})
               </h3>
-              <p class="text-xs text-slate-400">Conteo simultáneo de monedas, billetes y vales legalizados</p>
+              <p class="text-xs text-slate-400">Cotejo simultáneo de efectivo físico (billetes/monedas) y comprobantes/vales en gaveta</p>
             </div>
-            <button (click)="modalArqueoAbierto.set(false)" class="text-slate-400 hover:text-white text-xl">✕</button>
+            <button (click)="modalArqueoAbierto.set(false)" class="text-slate-400 hover:text-white text-xl px-2 py-1 cursor-pointer">✕</button>
           </div>
 
-          <div class="p-6 space-y-4 max-h-[80vh] overflow-y-auto">
-            <!-- Desglose de Billetes -->
-            <div class="space-y-2">
-              <span class="text-xs font-bold text-indigo-400 uppercase tracking-wider">Conteo de Billetes y Monedas</span>
-              <div class="grid grid-cols-2 md:grid-cols-3 gap-3 text-xs">
-                <div>
-                  <label class="block text-slate-400 mb-1">$100.000 (Cant)</label>
-                  <input type="number" min="0" [(ngModel)]="conteoBilletes['100000']" (input)="recalcularArqueo()" class="w-full bg-slate-800 border border-slate-700 text-white rounded-lg p-2 font-mono" />
+          <div class="p-6 space-y-5 overflow-y-auto flex-1">
+            <!-- REJILLA DE 2 COLUMNAS: EFECTIVO (IZQ) Y VALES EN GAVETA (DER) -->
+            <div class="grid grid-cols-1 lg:grid-cols-2 gap-5">
+              
+              <!-- COLUMNA 1: Desglose de Billetes y Monedas -->
+              <div class="bg-slate-950/50 p-4 rounded-xl border border-slate-800 space-y-3">
+                <div class="flex items-center justify-between border-b border-slate-800 pb-2">
+                  <span class="text-xs font-bold text-indigo-400 uppercase tracking-wider">1. Conteo de Efectivo Físico</span>
+                  <span class="font-mono font-bold text-emerald-400 text-xs">$ {{ arqueoTotalFisico() | number:'1.2-2' }}</span>
+                </div>
+                <div class="grid grid-cols-2 sm:grid-cols-3 gap-2.5 text-xs">
+                  <div>
+                    <label class="block text-slate-400 mb-1">$100.000 (Cant)</label>
+                    <input type="number" min="0" [(ngModel)]="conteoBilletes['100000']" (input)="recalcularArqueo()" class="w-full bg-slate-800 border border-slate-700 text-white rounded-lg p-2 font-mono" />
+                  </div>
+                  <div>
+                    <label class="block text-slate-400 mb-1">$50.000 (Cant)</label>
+                    <input type="number" min="0" [(ngModel)]="conteoBilletes['50000']" (input)="recalcularArqueo()" class="w-full bg-slate-800 border border-slate-700 text-white rounded-lg p-2 font-mono" />
+                  </div>
+                  <div>
+                    <label class="block text-slate-400 mb-1">$20.000 (Cant)</label>
+                    <input type="number" min="0" [(ngModel)]="conteoBilletes['20000']" (input)="recalcularArqueo()" class="w-full bg-slate-800 border border-slate-700 text-white rounded-lg p-2 font-mono" />
+                  </div>
+                  <div>
+                    <label class="block text-slate-400 mb-1">$10.000 (Cant)</label>
+                    <input type="number" min="0" [(ngModel)]="conteoBilletes['10000']" (input)="recalcularArqueo()" class="w-full bg-slate-800 border border-slate-700 text-white rounded-lg p-2 font-mono" />
+                  </div>
+                  <div>
+                    <label class="block text-slate-400 mb-1">$5.000 (Cant)</label>
+                    <input type="number" min="0" [(ngModel)]="conteoBilletes['5000']" (input)="recalcularArqueo()" class="w-full bg-slate-800 border border-slate-700 text-white rounded-lg p-2 font-mono" />
+                  </div>
+                  <div>
+                    <label class="block text-slate-400 mb-1">$2.000 (Cant)</label>
+                    <input type="number" min="0" [(ngModel)]="conteoBilletes['2000']" (input)="recalcularArqueo()" class="w-full bg-slate-800 border border-slate-700 text-white rounded-lg p-2 font-mono" />
+                  </div>
                 </div>
                 <div>
-                  <label class="block text-slate-400 mb-1">$50.000 (Cant)</label>
-                  <input type="number" min="0" [(ngModel)]="conteoBilletes['50000']" (input)="recalcularArqueo()" class="w-full bg-slate-800 border border-slate-700 text-white rounded-lg p-2 font-mono" />
-                </div>
-                <div>
-                  <label class="block text-slate-400 mb-1">$20.000 (Cant)</label>
-                  <input type="number" min="0" [(ngModel)]="conteoBilletes['20000']" (input)="recalcularArqueo()" class="w-full bg-slate-800 border border-slate-700 text-white rounded-lg p-2 font-mono" />
-                </div>
-                <div>
-                  <label class="block text-slate-400 mb-1">$10.000 (Cant)</label>
-                  <input type="number" min="0" [(ngModel)]="conteoBilletes['10000']" (input)="recalcularArqueo()" class="w-full bg-slate-800 border border-slate-700 text-white rounded-lg p-2 font-mono" />
-                </div>
-                <div>
-                  <label class="block text-slate-400 mb-1">$5.000 (Cant)</label>
-                  <input type="number" min="0" [(ngModel)]="conteoBilletes['5000']" (input)="recalcularArqueo()" class="w-full bg-slate-800 border border-slate-700 text-white rounded-lg p-2 font-mono" />
-                </div>
-                <div>
-                  <label class="block text-slate-400 mb-1">$2.000 (Cant)</label>
-                  <input type="number" min="0" [(ngModel)]="conteoBilletes['2000']" (input)="recalcularArqueo()" class="w-full bg-slate-800 border border-slate-700 text-white rounded-lg p-2 font-mono" />
+                  <label class="block text-slate-400 text-xs mb-1">Total Monedas Sueltas ($)</label>
+                  <input type="number" min="0" [(ngModel)]="conteoBilletes['monedas']" (input)="recalcularArqueo()" class="w-full bg-slate-800 border border-slate-700 text-white rounded-lg p-2 text-xs font-mono" />
                 </div>
               </div>
+
+              <!-- COLUMNA 2: Cotejo Físico de Vales en Gaveta (Evidencia NIA 500) -->
+              <div class="bg-slate-950/50 p-4 rounded-xl border border-slate-800 flex flex-col space-y-3">
+                <div class="flex items-center justify-between border-b border-slate-800 pb-2">
+                  <div>
+                    <span class="text-xs font-bold text-amber-400 uppercase tracking-wider block">2. Vales Físicos en Gaveta (NIA 500)</span>
+                    <span class="text-[11px] text-slate-400">Verifique y marque los soportes presentes</span>
+                  </div>
+                  @if (valesPendientesArqueo().length > 0) {
+                    <button
+                      type="button"
+                      (click)="marcarTodosValesArqueo(valesArqueoVerificadosIds().length !== valesPendientesArqueo().length)"
+                      class="text-[11px] text-indigo-400 hover:text-indigo-300 font-semibold cursor-pointer">
+                      {{ valesArqueoVerificadosIds().length === valesPendientesArqueo().length ? 'Deseleccionar todos' : 'Marcar todos' }}
+                    </button>
+                  }
+                </div>
+
+                @if (cargandoValesArqueo()) {
+                  <div class="py-12 text-center text-slate-500 text-xs">Cargando vales en gaveta...</div>
+                } @else {
+                  <div class="flex-1 max-h-60 overflow-y-auto space-y-2 pr-1 divide-y divide-slate-800/60">
+                    @for (v of valesPendientesArqueo(); track v.id) {
+                      <label class="pt-2 first:pt-0 flex items-start gap-2.5 cursor-pointer hover:bg-slate-800/40 p-1.5 rounded-lg transition">
+                        <input
+                          type="checkbox"
+                          [checked]="valesArqueoVerificadosIds().includes(v.id)"
+                          (change)="toggleValeArqueo(v.id)"
+                          class="mt-1 rounded bg-slate-800 border-slate-700 text-amber-500 focus:ring-amber-400" />
+                        <div class="flex-1 min-w-0 text-xs">
+                          <div class="flex items-center justify-between">
+                            <span class="font-mono font-bold text-amber-300">{{ v.consecutivo }}</span>
+                            <span class="font-mono font-bold text-emerald-400">$ {{ Number(v.total) | number:'1.2-2' }}</span>
+                          </div>
+                          <div class="text-[11px] text-slate-200 truncate font-medium">{{ v.concepto }}</div>
+                          <div class="text-[10px] text-slate-400 flex items-center justify-between mt-0.5">
+                            <span class="truncate max-w-[140px]">{{ v.tercero?.razon_social || v.tercero?.nombre_completo || 'Sin Tercero' }}</span>
+                            <span class="font-mono text-slate-400">Ref: {{ v.soporte_factura_ref || 'S/R' }}</span>
+                          </div>
+                        </div>
+                      </label>
+                    } @empty {
+                      <div class="py-12 text-center text-slate-500 text-xs italic">
+                        No hay vales registrados pendientes de reembolso en gaveta (Fondo 100% en efectivo).
+                      </div>
+                    }
+                  </div>
+
+                  <div class="pt-2 border-t border-slate-800 flex items-center justify-between text-xs">
+                    <span class="text-slate-400">Verificados: {{ valesArqueoVerificadosIds().length }} de {{ valesPendientesArqueo().length }}</span>
+                    <span class="font-mono font-bold text-amber-400">$ {{ totalValesVerificadosArqueo() | number:'1.2-2' }}</span>
+                  </div>
+                }
+              </div>
+            </div>
+
+            <!-- Resumen Comparativo de Arqueo (Cuadratura del Fondo) -->
+            <div class="bg-slate-800/80 p-4 rounded-xl space-y-3 border border-slate-700">
+              <span class="text-xs font-bold text-indigo-300 uppercase tracking-wider block">Cuadratura y Conciliación del Fondo</span>
+              <div class="grid grid-cols-2 md:grid-cols-4 gap-3 text-xs">
+                <div class="bg-slate-900/60 p-2.5 rounded-lg border border-slate-800">
+                  <span class="text-slate-400 block text-[11px]">Efectivo Físico:</span>
+                  <span class="font-mono font-bold text-white text-sm">$ {{ arqueoTotalFisico() | number:'1.2-2' }}</span>
+                </div>
+                <div class="bg-slate-900/60 p-2.5 rounded-lg border border-slate-800">
+                  <span class="text-slate-400 block text-[11px]">(+) Vales Verificados:</span>
+                  <span class="font-mono font-bold text-amber-400 text-sm">$ {{ totalValesVerificadosArqueo() | number:'1.2-2' }}</span>
+                </div>
+                <div class="bg-slate-900/60 p-2.5 rounded-lg border border-slate-800">
+                  <span class="text-slate-400 block text-[11px]">(=) Fondo Recontado:</span>
+                  <span class="font-mono font-bold text-indigo-300 text-sm">$ {{ arqueoTotalFondo() | number:'1.2-2' }}</span>
+                </div>
+                <div class="bg-slate-900/60 p-2.5 rounded-lg border border-slate-800">
+                  <span class="text-slate-400 block text-[11px]">Diferencia (Resultado):</span>
+                  <span class="font-mono font-black text-sm"
+                    [class]="arqueoDiferencia() === 0 ? 'text-emerald-400' : arqueoDiferencia() > 0 ? 'text-blue-400' : 'text-rose-400'">
+                    {{ arqueoDiferencia() === 0 ? 'CUADRADO ($0.00)' : (arqueoDiferencia() > 0 ? 'SOBRANTE: +$' : 'FALTANTE: -$') + (Math.abs(arqueoDiferencia()) | number:'1.2-2') }}
+                  </span>
+                </div>
+              </div>
+
               <div>
-                <label class="block text-slate-400 text-xs mb-1">Total Monedas Sueltas ($)</label>
-                <input type="number" min="0" [(ngModel)]="conteoBilletes['monedas']" (input)="recalcularArqueo()" class="w-full bg-slate-800 border border-slate-700 text-white rounded-lg p-2 text-xs font-mono" />
+                <label class="block text-xs font-semibold text-slate-400 mb-1">Observaciones del Auditor</label>
+                <textarea [(ngModel)]="arqueoObservaciones" rows="2" placeholder="Notas sobre el estado físico de billetes, justificantes de vales, etc." class="w-full bg-slate-900 border border-slate-700 text-white rounded-xl p-2.5 text-xs focus:outline-none focus:border-indigo-500"></textarea>
               </div>
             </div>
+          </div>
 
-            <!-- Resumen Comparativo de Arqueo -->
-            <div class="bg-slate-800/80 p-4 rounded-xl space-y-2 border border-slate-700">
-              <div class="flex items-center justify-between text-xs text-slate-300">
-                <span>(+) Total Efectivo Físico Contado:</span>
-                <span class="font-mono font-bold text-white">\$ {{ arqueoTotalFisico() | number:'1.2-2' }}</span>
-              </div>
-              <div class="flex items-center justify-between text-xs text-slate-300">
-                <span>(+) Total Vales de Gasto Soportados:</span>
-                <span class="font-mono font-bold text-amber-400">\$ {{ Number(cajaActiva()?.saldo_en_vales) | number:'1.2-2' }}</span>
-              </div>
-              <div class="flex items-center justify-between text-xs font-bold text-slate-200 pt-2 border-t border-slate-700">
-                <span>(=) Total Fondo Contado:</span>
-                <span class="font-mono text-indigo-300 font-black">\$ {{ arqueoTotalFondo() | number:'1.2-2' }}</span>
-              </div>
-              <div class="flex items-center justify-between text-xs text-slate-400">
-                <span>(-) Monto Fondo Fijo Autorizado:</span>
-                <span class="font-mono font-bold">\$ {{ Number(cajaActiva()?.monto_fondo_fijo) | number:'1.2-2' }}</span>
-              </div>
-              <div class="flex items-center justify-between text-sm font-bold pt-2 border-t border-slate-700"
-                [class]="arqueoDiferencia() === 0 ? 'text-emerald-400' : arqueoDiferencia() > 0 ? 'text-blue-400' : 'text-rose-400'">
-                <span>Resultado del Arqueo:</span>
-                <span class="font-mono font-black">
-                  {{ arqueoDiferencia() === 0 ? 'CUADRADO ($0.00)' : (arqueoDiferencia() > 0 ? 'SOBRANTE: +$' : 'FALTANTE: -$') + (Math.abs(arqueoDiferencia()) | number:'1.2-2') }}
-                </span>
-              </div>
-            </div>
-
-            <div>
-              <label class="block text-xs font-semibold text-slate-400 mb-1">Observaciones del Auditor</label>
-              <textarea [(ngModel)]="arqueoObservaciones" rows="2" placeholder="Notas sobre el estado físico de billetes, justificantes, etc." class="w-full bg-slate-800 border border-slate-700 text-white rounded-xl p-3 text-xs focus:outline-none focus:border-indigo-500"></textarea>
-            </div>
-
-            <div class="pt-4 border-t border-slate-800 flex justify-end gap-2">
-              <button (click)="modalArqueoAbierto.set(false)" class="px-4 py-2 bg-slate-800 hover:bg-slate-700 text-slate-300 rounded-xl text-sm font-semibold">Cerrar</button>
-              <button (click)="guardarArqueo()" class="px-5 py-2 bg-indigo-600 hover:bg-indigo-500 text-white rounded-xl text-sm font-bold shadow-lg shadow-indigo-600/30">Sellar Acta de Arqueo</button>
-            </div>
+          <div class="p-4 border-t border-slate-800 bg-slate-950 flex justify-end gap-2">
+            <button (click)="modalArqueoAbierto.set(false)" class="px-4 py-2 bg-slate-800 hover:bg-slate-700 text-slate-300 rounded-xl text-sm font-semibold cursor-pointer">Cerrar</button>
+            <button (click)="guardarArqueo()" class="px-5 py-2 bg-indigo-600 hover:bg-indigo-500 text-white rounded-xl text-sm font-bold shadow-lg shadow-indigo-600/30 cursor-pointer">Sellar Acta de Arqueo</button>
           </div>
         </div>
       </div>
@@ -884,19 +1089,26 @@ import { ValeCajaMenorImpresionModalComponent } from '../../../shared/components
       </div>
     }
 
-    <!-- MODAL 5: IMPORTAR EXTRACTO BANCARIO -->
+    <!-- MODAL 5: IMPORTAR EXTRACTO BANCARIO (ESTÁNDAR MULTIBANCO COLOMBIA) -->
     @if (modalImportarExtractoAbierto()) {
-      <div class="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/80 backdrop-blur-sm animate-fade-in">
-        <div class="bg-slate-900 border border-slate-800 rounded-2xl w-full max-w-xl shadow-2xl overflow-hidden">
-          <div class="p-5 border-b border-slate-800 flex items-center justify-between">
-            <h3 class="text-lg font-bold text-white flex items-center gap-2">
-              <span>📥</span> Importar Extracto Bancario
-            </h3>
+      <div class="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/85 backdrop-blur-sm animate-fade-in">
+        <div class="bg-slate-900 border border-slate-800 rounded-2xl w-full max-w-4xl shadow-2xl overflow-hidden max-h-[92vh] flex flex-col">
+          <!-- Cabecera -->
+          <div class="p-5 border-b border-slate-800 flex items-center justify-between bg-slate-900/90">
+            <div>
+              <h3 class="text-lg font-bold text-white flex items-center gap-2">
+                <span>📥</span> Importador Inteligente de Extractos Bancarios (Colombia)
+              </h3>
+              <p class="text-xs text-slate-400 mt-0.5">
+                Compatible con Bancolombia, Davivienda, Banco de Bogotá, Aval, copiado directo desde Excel y archivos CSV / TXT.
+              </p>
+            </div>
             <button (click)="modalImportarExtractoAbierto.set(false)" class="text-slate-400 hover:text-white text-xl">✕</button>
           </div>
 
-          <form [formGroup]="formExtracto" (ngSubmit)="guardarExtracto()" class="p-6 space-y-4">
-            <div class="grid grid-cols-2 gap-4">
+          <form [formGroup]="formExtracto" (ngSubmit)="guardarExtracto()" class="p-6 space-y-5 overflow-y-auto flex-1">
+            <!-- Parámetros del Período y Saldos -->
+            <div class="grid grid-cols-1 md:grid-cols-4 gap-4 bg-slate-800/40 p-4 rounded-xl border border-slate-700/50">
               <div>
                 <label class="block text-xs font-semibold text-slate-400 mb-1">Año</label>
                 <input type="number" formControlName="periodo_anio" class="w-full bg-slate-800 border border-slate-700 text-white rounded-xl px-3 py-2 text-sm focus:outline-none focus:border-indigo-500" />
@@ -918,33 +1130,187 @@ import { ValeCajaMenorImpresionModalComponent } from '../../../shared/components
                   <option [value]="12">Diciembre</option>
                 </select>
               </div>
-            </div>
-
-            <div class="grid grid-cols-2 gap-4">
               <div>
                 <label class="block text-xs font-semibold text-slate-400 mb-1">Saldo Inicial Extracto ($)</label>
                 <input type="number" formControlName="saldo_inicial" class="w-full bg-slate-800 border border-slate-700 text-white rounded-xl px-3 py-2 text-sm font-mono focus:outline-none focus:border-indigo-500" />
               </div>
               <div>
-                <label class="block text-xs font-semibold text-slate-400 mb-1">Saldo Final Extracto ($)</label>
+                <div class="flex items-center justify-between mb-1">
+                  <label class="block text-xs font-semibold text-slate-400">Saldo Final Extracto ($)</label>
+                  <button type="button" (click)="aplicarSaldoFinalSugerido()" class="text-[11px] text-indigo-400 hover:text-indigo-300 font-bold underline" title="Saldo Inicial + Créditos - Débitos">
+                    ⚡ Autocalcular
+                  </button>
+                </div>
                 <input type="number" formControlName="saldo_final" class="w-full bg-slate-800 border border-slate-700 text-white rounded-xl px-3 py-2 text-sm font-mono focus:outline-none focus:border-indigo-500" />
               </div>
             </div>
 
-            <div>
-              <label class="block text-xs font-semibold text-slate-400 mb-1">Pegar Movimientos (Formato: Fecha, Concepto, Referencia, Tipo[DEBITO/CREDITO], Valor)</label>
-              <textarea
-                [(ngModel)]="rawTextoExtracto"
-                [ngModelOptions]="{ standalone: true }"
-                rows="6"
-                placeholder="2026-10-05, Consignacion en cheque, 44012, CREDITO, 1500000&#10;2026-10-15, Pago cheque ferreteria, 1023, DEBITO, 450000&#10;2026-10-31, Cobro GMF 4x1000, GMF-10, DEBITO, 6000"
-                class="w-full bg-slate-800 border border-slate-700 text-white rounded-xl p-3 text-xs font-mono focus:outline-none focus:border-indigo-500"></textarea>
-              <p class="text-[11px] text-slate-400 mt-1">Soporta copiar y pegar directamente desde Excel o CSV del banco.</p>
+            <!-- Presets de Bancos y Métodos de Carga -->
+            <div class="space-y-3">
+              <div class="flex flex-wrap items-center justify-between gap-3">
+                <div class="flex items-center gap-2">
+                  <span class="text-xs font-semibold text-slate-400">Banco / Formato:</span>
+                  <div class="flex flex-wrap gap-1">
+                    <button
+                      type="button"
+                      (click)="seleccionarPresetBanco('AUTO')"
+                      [class]="bancoPresetExtracto() === 'AUTO' ? 'bg-indigo-600 text-white shadow-sm' : 'bg-slate-800 text-slate-300 hover:bg-slate-700'"
+                      class="px-2.5 py-1 rounded-lg text-xs font-bold transition-all">
+                      ✨ Auto-detectar
+                    </button>
+                    <button
+                      type="button"
+                      (click)="seleccionarPresetBanco('BANCOLOMBIA')"
+                      [class]="bancoPresetExtracto() === 'BANCOLOMBIA' ? 'bg-amber-600 text-white shadow-sm' : 'bg-slate-800 text-slate-300 hover:bg-slate-700'"
+                      class="px-2.5 py-1 rounded-lg text-xs font-bold transition-all">
+                      🟡 Bancolombia
+                    </button>
+                    <button
+                      type="button"
+                      (click)="seleccionarPresetBanco('DAVIVIENDA')"
+                      [class]="bancoPresetExtracto() === 'DAVIVIENDA' ? 'bg-red-600 text-white shadow-sm' : 'bg-slate-800 text-slate-300 hover:bg-slate-700'"
+                      class="px-2.5 py-1 rounded-lg text-xs font-bold transition-all">
+                      🔴 Davivienda
+                    </button>
+                    <button
+                      type="button"
+                      (click)="seleccionarPresetBanco('BOGOTA')"
+                      [class]="bancoPresetExtracto() === 'BOGOTA' ? 'bg-blue-600 text-white shadow-sm' : 'bg-slate-800 text-slate-300 hover:bg-slate-700'"
+                      class="px-2.5 py-1 rounded-lg text-xs font-bold transition-all">
+                      🔵 Banco de Bogotá / Aval
+                    </button>
+                    <button
+                      type="button"
+                      (click)="seleccionarPresetBanco('GENERICO')"
+                      [class]="bancoPresetExtracto() === 'GENERICO' ? 'bg-slate-600 text-white shadow-sm' : 'bg-slate-800 text-slate-300 hover:bg-slate-700'"
+                      class="px-2.5 py-1 rounded-lg text-xs font-bold transition-all">
+                      📋 Estándar PACYOLO
+                    </button>
+                  </div>
+                </div>
+
+                <!-- Botón Cargar Archivo -->
+                <div>
+                  <input #archivoInput type="file" accept=".csv,.txt,.tsv" (change)="cargarArchivoExtracto($event)" class="hidden" />
+                  <button
+                    type="button"
+                    (click)="archivoInput.click()"
+                    class="px-3 py-1.5 bg-slate-800 hover:bg-slate-700 border border-slate-700 rounded-xl text-xs font-semibold text-slate-200 transition-all flex items-center gap-1.5">
+                    <span>📁</span> Subir Archivo (.csv / .txt)
+                  </button>
+                </div>
+              </div>
+
+              @if (nombreArchivoExtractoCargado()) {
+                <div class="px-3 py-1.5 bg-indigo-950/40 border border-indigo-800/40 rounded-lg text-xs text-indigo-300 flex items-center justify-between">
+                  <span>📄 Archivo activo: <strong>{{ nombreArchivoExtractoCargado() }}</strong></span>
+                  <button type="button" (click)="nombreArchivoExtractoCargado.set('')" class="text-slate-400 hover:text-white">✕</button>
+                </div>
+              }
+
+              <!-- Textarea de Movimientos -->
+              <div>
+                <div class="flex items-center justify-between mb-1">
+                  <label class="block text-xs font-semibold text-slate-400">
+                    Movimientos en Crudo (Pegar desde Excel o CSV)
+                  </label>
+                  <span class="text-[11px] text-slate-500 font-mono">Separadores: Tabulador (\t), Punto y coma (;), Coma (,)</span>
+                </div>
+                <textarea
+                  [(ngModel)]="rawTextoExtracto"
+                  [ngModelOptions]="{ standalone: true }"
+                  (ngModelChange)="onTextoExtractoChange($event)"
+                  rows="5"
+                  placeholder="05/10/2026;Consignacion cliente ferreteria;44012;1500000;11500000&#10;15/10/2026;Pago cheque proveedor;1023;-450000;11050000&#10;31/10/2026;Cobro GMF 4x1000;GMF-10;-6000;11044000"
+                  class="w-full bg-slate-800 border border-slate-700 text-white rounded-xl p-3 text-xs font-mono focus:outline-none focus:border-indigo-500"></textarea>
+              </div>
             </div>
 
-            <div class="pt-4 border-t border-slate-800 flex justify-end gap-2">
-              <button type="button" (click)="modalImportarExtractoAbierto.set(false)" class="px-4 py-2 bg-slate-800 hover:bg-slate-700 text-slate-300 rounded-xl text-sm font-semibold">Cancelar</button>
-              <button type="submit" class="px-5 py-2 bg-indigo-600 hover:bg-indigo-500 text-white rounded-xl text-sm font-bold shadow-lg shadow-indigo-600/30">Cargar Extracto Oficial</button>
+            <!-- Estadísticas en Vivo del Extracto Parseado -->
+            <div class="grid grid-cols-2 md:grid-cols-4 gap-3">
+              <div class="bg-slate-800/60 border border-slate-700/60 p-3 rounded-xl text-center">
+                <div class="text-[11px] text-slate-400">Total Movimientos</div>
+                <div class="text-lg font-black text-white font-mono">{{ lineasExtractoParseadas().length }}</div>
+              </div>
+              <div class="bg-rose-500/10 border border-rose-500/30 p-3 rounded-xl text-center">
+                <div class="text-[11px] text-rose-300">Total Retiros (Débito)</div>
+                <div class="text-lg font-black text-rose-400 font-mono">\$ {{ Number(totalDebitosExtractoParseado()) | number:'1.2-2' }}</div>
+              </div>
+              <div class="bg-emerald-500/10 border border-emerald-500/30 p-3 rounded-xl text-center">
+                <div class="text-[11px] text-emerald-300">Total Depósitos (Crédito)</div>
+                <div class="text-lg font-black text-emerald-400 font-mono">\$ {{ Number(totalCreditosExtractoParseado()) | number:'1.2-2' }}</div>
+              </div>
+              <div class="bg-indigo-500/10 border border-indigo-500/30 p-3 rounded-xl text-center">
+                <div class="text-[11px] text-indigo-300">Saldo Final Calculado</div>
+                <div class="text-lg font-black text-indigo-400 font-mono">\$ {{ Number(saldoFinalExtractoSugerido()) | number:'1.2-2' }}</div>
+              </div>
+            </div>
+
+            <!-- Vista Previa de Líneas Parseadas -->
+            <div>
+              <div class="flex items-center justify-between mb-2">
+                <h4 class="text-xs font-bold text-white uppercase tracking-wider flex items-center gap-1.5">
+                  <span>👁️</span> Vista Previa de Datos Interpretados (Primeros registros)
+                </h4>
+                <span class="text-[11px] text-slate-400">Mostrando {{ lineasExtractoParseadas().slice(0, 8).length }} de {{ lineasExtractoParseadas().length }} registros</span>
+              </div>
+
+              <div class="border border-slate-800 rounded-xl overflow-hidden max-h-48 overflow-y-auto">
+                <table class="w-full text-left text-xs">
+                  <thead class="bg-slate-800/80 text-slate-400 sticky top-0">
+                    <tr>
+                      <th class="p-2 font-semibold">Fecha</th>
+                      <th class="p-2 font-semibold">Concepto / Glosa</th>
+                      <th class="p-2 font-semibold">Ref / Doc</th>
+                      <th class="p-2 font-semibold text-center">Naturaleza Extracto</th>
+                      <th class="p-2 font-semibold text-right">Valor (\$ COP)</th>
+                    </tr>
+                  </thead>
+                  <tbody class="divide-y divide-slate-800/60">
+                    @for (item of lineasExtractoParseadas().slice(0, 15); track $index) {
+                      <tr class="hover:bg-slate-800/30 transition-colors">
+                        <td class="p-2 font-mono text-slate-300 whitespace-nowrap">{{ item.fecha }}</td>
+                        <td class="p-2 text-white truncate max-w-xs" [title]="item.descripcion">{{ item.descripcion }}</td>
+                        <td class="p-2 font-mono text-slate-400 whitespace-nowrap">{{ item.referencia || '-' }}</td>
+                        <td class="p-2 text-center whitespace-nowrap">
+                          <span
+                            [class]="item.tipo_movimiento === 'DEBITO' ? 'bg-rose-500/20 text-rose-300 border border-rose-500/40' : 'bg-emerald-500/20 text-emerald-300 border border-emerald-500/40'"
+                            class="px-2 py-0.5 rounded text-[10px] font-bold">
+                            {{ item.tipo_movimiento === 'DEBITO' ? 'DÉBITO (Retiro)' : 'CRÉDITO (Abono)' }}
+                          </span>
+                        </td>
+                        <td class="p-2 font-mono font-bold text-right whitespace-nowrap text-white">
+                          \$ {{ Number(item.valor) | number:'1.2-2' }}
+                        </td>
+                      </tr>
+                    } @empty {
+                      <tr>
+                        <td colspan="5" class="p-6 text-center text-slate-500">
+                          No se han detectado movimientos válidos. Pegue datos o suba un archivo CSV del banco.
+                        </td>
+                      </tr>
+                    }
+                  </tbody>
+                </table>
+              </div>
+            </div>
+
+            <!-- Footer / Acciones -->
+            <div class="pt-4 border-t border-slate-800 flex items-center justify-between">
+              <span class="text-xs text-slate-400">
+                Se guardarán <strong class="text-indigo-400">{{ lineasExtractoParseadas().length }}</strong> movimientos en el extracto oficial.
+              </span>
+              <div class="flex items-center gap-2">
+                <button type="button" (click)="modalImportarExtractoAbierto.set(false)" class="px-4 py-2 bg-slate-800 hover:bg-slate-700 text-slate-300 rounded-xl text-sm font-semibold transition-all">
+                  Cancelar
+                </button>
+                <button
+                  type="submit"
+                  [disabled]="lineasExtractoParseadas().length === 0"
+                  class="px-5 py-2 bg-indigo-600 hover:bg-indigo-500 disabled:opacity-50 disabled:cursor-not-allowed text-white rounded-xl text-sm font-bold shadow-lg shadow-indigo-600/30 transition-all flex items-center gap-2">
+                  <span>📥</span> Cargar Extracto Oficial
+                </button>
+              </div>
             </div>
           </form>
         </div>
@@ -998,6 +1364,107 @@ import { ValeCajaMenorImpresionModalComponent } from '../../../shared/components
               <button (click)="confirmarCausacionNota()" [disabled]="!cuentaPucNotaSeleccionada()" class="px-5 py-2 bg-amber-600 hover:bg-amber-500 disabled:opacity-50 text-white rounded-xl text-sm font-bold shadow-lg shadow-amber-600/30">Generar Asiento y Conciliar</button>
             </div>
           </div>
+        </div>
+      </div>
+    }
+
+    <!-- MODAL: REGISTRAR CUENTA BANCARIA CORPORATIVA -->
+    @if (modalCrearCuentaBancariaAbierto()) {
+      <div class="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/80 backdrop-blur-sm animate-fade-in">
+        <div class="bg-slate-900 border border-slate-800 rounded-2xl w-full max-w-lg shadow-2xl overflow-hidden">
+          <div class="p-5 border-b border-slate-800 flex items-center justify-between bg-slate-950/70">
+            <div>
+              <h3 class="text-lg font-bold text-white flex items-center gap-2">
+                <span>🏦</span> Registrar Cuenta Bancaria Corporativa
+              </h3>
+              <p class="text-xs text-slate-400">Configuración de cuenta financiera vinculada al libro auxiliar (PUC 1110)</p>
+            </div>
+            <button (click)="modalCrearCuentaBancariaAbierto.set(false)" class="text-slate-400 hover:text-white text-xl px-2 py-1 cursor-pointer">✕</button>
+          </div>
+
+          <form [formGroup]="formCuentaBancaria" (ngSubmit)="guardarCuentaBancaria()" class="p-6 space-y-4">
+            <!-- Entidad Bancaria -->
+            <div>
+              <label class="block text-xs font-semibold text-slate-300 mb-1">Entidad Bancaria *</label>
+              <input
+                type="text"
+                formControlName="banco_nombre"
+                placeholder="Ej: Bancolombia, Davivienda, Banco de Bogotá..."
+                class="w-full bg-slate-800 border border-slate-700 text-white rounded-xl p-3 text-sm focus:outline-none focus:border-indigo-500" />
+            </div>
+
+            <!-- Tipo de Cuenta & Moneda -->
+            <div class="grid grid-cols-2 gap-3">
+              <div>
+                <label class="block text-xs font-semibold text-slate-300 mb-1">Tipo de Cuenta *</label>
+                <select
+                  formControlName="tipo_cuenta"
+                  class="w-full bg-slate-800 border border-slate-700 text-white rounded-xl p-3 text-sm focus:outline-none focus:border-indigo-500">
+                  <option value="CORRIENTE">Cuenta Corriente</option>
+                  <option value="AHORROS">Cuenta de Ahorros</option>
+                </select>
+              </div>
+              <div>
+                <label class="block text-xs font-semibold text-slate-300 mb-1">Moneda</label>
+                <input
+                  type="text"
+                  formControlName="moneda"
+                  class="w-full bg-slate-800 border border-slate-700 text-white rounded-xl p-3 text-sm font-mono focus:outline-none focus:border-indigo-500" />
+              </div>
+            </div>
+
+            <!-- Número de Cuenta -->
+            <div>
+              <label class="block text-xs font-semibold text-slate-300 mb-1">Número de Cuenta Bancaria *</label>
+              <input
+                type="text"
+                formControlName="numero_cuenta"
+                placeholder="Ej: 045-891234-90"
+                class="w-full bg-slate-800 border border-slate-700 text-white rounded-xl p-3 text-sm font-mono focus:outline-none focus:border-indigo-500" />
+            </div>
+
+            <!-- Cuenta PUC Auxiliar (1110) -->
+            <div>
+              <label class="block text-xs font-semibold text-slate-300 mb-1">Cuenta PUC Auxiliar (1110 Bancos) *</label>
+              <div class="flex items-center gap-2">
+                <div class="flex-1 bg-slate-800 border border-slate-700 rounded-xl px-3 py-2 text-sm text-slate-200 truncate font-mono">
+                  {{ cuentaPucNuevaCuentaSeleccionada() ? cuentaPucNuevaCuentaSeleccionada()?.codigo + ' - ' + cuentaPucNuevaCuentaSeleccionada()?.nombre : 'Seleccione cuenta del PUC...' }}
+                </div>
+                <button
+                  type="button"
+                  (click)="modalPucCuentaBancariaVisible.set(true)"
+                  class="px-3 py-2 bg-indigo-600 hover:bg-indigo-500 text-white rounded-xl text-xs font-bold transition-all cursor-pointer">
+                  🔍 Buscar
+                </button>
+              </div>
+              <p class="text-[11px] text-slate-400 mt-1">Subcuenta auxiliar del activo donde se registrarán los débitos y créditos en libros.</p>
+            </div>
+
+            <!-- Descripción / Observaciones -->
+            <div>
+              <label class="block text-xs font-semibold text-slate-400 mb-1">Descripción / Uso Principal (Opcional)</label>
+              <input
+                type="text"
+                formControlName="descripcion"
+                placeholder="Ej: Cuenta recaudadora principal, nómina, etc."
+                class="w-full bg-slate-800 border border-slate-700 text-white rounded-xl p-3 text-xs focus:outline-none focus:border-indigo-500" />
+            </div>
+
+            <div class="pt-4 border-t border-slate-800 flex justify-end gap-2">
+              <button
+                type="button"
+                (click)="modalCrearCuentaBancariaAbierto.set(false)"
+                class="px-4 py-2 bg-slate-800 hover:bg-slate-700 text-slate-300 rounded-xl text-sm font-semibold cursor-pointer">
+                Cancelar
+              </button>
+              <button
+                type="submit"
+                [disabled]="formCuentaBancaria.invalid || !cuentaPucNuevaCuentaSeleccionada()"
+                class="px-5 py-2 bg-indigo-600 hover:bg-indigo-500 disabled:opacity-50 text-white rounded-xl text-sm font-bold shadow-lg shadow-indigo-600/30 cursor-pointer">
+                Guardar Cuenta Bancaria
+              </button>
+            </div>
+          </form>
         </div>
       </div>
     }
@@ -1060,6 +1527,14 @@ import { ValeCajaMenorImpresionModalComponent } from '../../../shared/components
       titulo="Seleccionar Cuenta Bancaria de Giro (1110)"
       [cuentas]="cuentasBancosDisponibles()"
       (cuentaSeleccionada)="onCuentaPucBancoReembolsoSeleccionada($event)">
+    </app-puc-lookup-modal>
+
+    <!-- Lookup PUC para Cuenta Bancaria Nueva -->
+    <app-puc-lookup-modal
+      [(visible)]="modalPucCuentaBancariaVisible"
+      titulo="Seleccionar Cuenta Auxiliar de Banco (1110)"
+      [cuentas]="cuentasPucDisponibles()"
+      (cuentaSeleccionada)="onCuentaPucNuevaCuentaSeleccionada($event)">
     </app-puc-lookup-modal>
 
     <!-- MODAL 6: VISOR Y KARDEX VIVO DE VALES DE CAJA MENOR (CONSOLA CUSTODIO) -->
@@ -1138,6 +1613,41 @@ import { ValeCajaMenorImpresionModalComponent } from '../../../shared/components
             }
           </div>
 
+          <!-- Filtro de Estados de Vales -->
+          <div class="px-5 pt-3 pb-2.5 bg-slate-900 flex flex-wrap items-center justify-between gap-2 border-b border-slate-800">
+            <div class="flex items-center gap-2">
+              <button
+                type="button"
+                (click)="filtroEstadoVales.set('LEGALIZADO')"
+                [class]="filtroEstadoVales() === 'LEGALIZADO' ? 'bg-amber-500/20 text-amber-300 border-amber-500/40 shadow-sm' : 'bg-slate-800 text-slate-400 hover:text-slate-200 border-slate-700'"
+                class="px-3 py-1.5 rounded-lg border text-xs font-bold transition flex items-center gap-1.5 cursor-pointer">
+                <span>📌 En Gaveta (Pendientes)</span>
+                <span class="px-1.5 py-0.2 rounded-full bg-amber-500/30 text-amber-200 text-[10px] font-mono">{{ valesEnGavetaCount() }}</span>
+                <span class="font-mono text-amber-300 text-[11px]">($ {{ valesEnGavetaTotal() | number:'1.2-2' }})</span>
+              </button>
+
+              <button
+                type="button"
+                (click)="filtroEstadoVales.set('REEMBOLSADO')"
+                [class]="filtroEstadoVales() === 'REEMBOLSADO' ? 'bg-indigo-500/20 text-indigo-300 border-indigo-500/40 shadow-sm' : 'bg-slate-800 text-slate-400 hover:text-slate-200 border-slate-700'"
+                class="px-3 py-1.5 rounded-lg border text-xs font-bold transition flex items-center gap-1.5 cursor-pointer">
+                <span>📦 Histórico Reembolsados</span>
+                <span class="px-1.5 py-0.2 rounded-full bg-indigo-500/30 text-indigo-200 text-[10px] font-mono">{{ valesReembolsadosCount() }}</span>
+              </button>
+
+              <button
+                type="button"
+                (click)="filtroEstadoVales.set('TODOS')"
+                [class]="filtroEstadoVales() === 'TODOS' ? 'bg-slate-700 text-white border-slate-500 shadow-sm' : 'bg-slate-800 text-slate-400 hover:text-slate-200 border-slate-700'"
+                class="px-3 py-1.5 rounded-lg border text-xs font-bold transition flex items-center gap-1.5 cursor-pointer">
+                <span>🔍 Todos ({{ gastosCajaSeleccionada().length }})</span>
+              </button>
+            </div>
+            <span class="text-xs text-slate-400 font-mono">
+              Mostrando: {{ valesFiltrados().length }} de {{ gastosCajaSeleccionada().length }}
+            </span>
+          </div>
+
           <!-- Tabla de Vales -->
           <div class="p-5 flex-1 overflow-y-auto">
             @if (cargandoVales()) {
@@ -1157,7 +1667,7 @@ import { ValeCajaMenorImpresionModalComponent } from '../../../shared/components
                   </tr>
                 </thead>
                 <tbody class="divide-y divide-slate-800/60">
-                  @for (v of gastosCajaSeleccionada(); track v.id) {
+                  @for (v of valesFiltrados(); track v.id) {
                     <tr class="hover:bg-slate-800/40 transition">
                       <td class="py-2.5 px-3 font-mono font-bold text-indigo-400">{{ v.consecutivo }}</td>
                       <td class="py-2.5 px-3 font-mono text-slate-400">{{ v.fecha_gasto }}</td>
@@ -1185,7 +1695,7 @@ import { ValeCajaMenorImpresionModalComponent } from '../../../shared/components
                   } @empty {
                     <tr>
                       <td colspan="8" class="p-8 text-center text-slate-500">
-                        No hay vales registrados para esta caja menor.
+                        {{ filtroEstadoVales() === 'LEGALIZADO' ? 'No hay vales pendientes en gaveta por reembolsar (Fondo 100% en efectivo).' : 'No se encontraron vales con el filtro seleccionado.' }}
                       </td>
                     </tr>
                   }
@@ -1263,6 +1773,7 @@ export class TesoreriaAdminComponent implements OnInit {
 
   // Modales Principales
   modalCrearCajaAbierto = signal<boolean>(false);
+  modalCrearCuentaBancariaAbierto = signal<boolean>(false);
   modalGastoAbierto = signal<boolean>(false);
   modalArqueoAbierto = signal<boolean>(false);
   modalReembolsoAbierto = signal<boolean>(false);
@@ -1277,11 +1788,25 @@ export class TesoreriaAdminComponent implements OnInit {
   modalPucNotaVisible = signal<boolean>(false);
   modalPucBancoDesembolsoVisible = signal<boolean>(false);
   modalPucBancoReembolsoVisible = signal<boolean>(false);
+  modalPucCuentaBancariaVisible = signal<boolean>(false);
   cuentaPucBancoDesembolsoSeleccionada = signal<CuentaPucLookupItem | null>(null);
   cuentaPucBancoReembolsoSeleccionada = signal<CuentaPucLookupItem | null>(null);
+  cuentaPucNuevaCuentaSeleccionada = signal<CuentaPucLookupItem | null>(null);
+
+  // Libro Auxiliar Bancario Integrado (En pantalla)
+  cuentaBancariaActiva = signal<CuentaBancariaItem | null>(null);
+  libroAuxiliarMovimientos = signal<any[]>([]);
+  libroAuxiliarResumen = signal<{
+    totalDebitos: number;
+    totalCreditos: number;
+    saldoFinalLibros: number;
+  }>({ totalDebitos: 0, totalCreditos: 0, saldoFinalLibros: 0 });
+  cargandoLibroAuxiliar = signal<boolean>(false);
+  filtroLibroTipoComprobante = signal<string>('TODOS');
 
   // Formularios reactivos
   formCajaMenor: FormGroup;
+  formCuentaBancaria: FormGroup;
   formGasto: FormGroup;
   formExtracto: FormGroup;
 
@@ -1302,6 +1827,9 @@ export class TesoreriaAdminComponent implements OnInit {
   arqueoParaImprimir = signal<ArqueoCajaMenorItem | null>(null);
   modalImprimirArqueoVisible = signal<boolean>(false);
 
+  // Filtro en Visor de Vales
+  filtroEstadoVales = signal<'TODOS' | 'LEGALIZADO' | 'REEMBOLSADO'>('LEGALIZADO');
+
   // Arqueo State
   conteoBilletes: Record<string, number> = {
     '100000': 0,
@@ -1317,13 +1845,46 @@ export class TesoreriaAdminComponent implements OnInit {
   arqueoDiferencia = signal<number>(0);
   arqueoObservaciones = '';
 
+  // Vales en Gaveta para Arqueo
+  valesPendientesArqueo = signal<GastoCajaMenorItem[]>([]);
+  valesArqueoVerificadosIds = signal<string[]>([]);
+  cargandoValesArqueo = signal<boolean>(false);
+
   // Reembolso State
   valesParaReembolso = signal<GastoCajaMenorItem[]>([]);
   valesSeleccionadosIds = signal<string[]>([]);
   cuentaBancoReembolsoId = '';
 
-  // Extracto State
+  // Extracto & Parser Bancario Colombia State
   rawTextoExtracto = '';
+  nombreArchivoExtractoCargado = signal<string>('');
+  bancoPresetExtracto = signal<string>('AUTO');
+  lineasExtractoParseadas = signal<{
+    fecha: string;
+    descripcion: string;
+    referencia: string;
+    tipo_movimiento: 'DEBITO' | 'CREDITO';
+    valor: number;
+    valido: boolean;
+    error?: string;
+  }[]>([]);
+
+  totalDebitosExtractoParseado = computed(() =>
+    this.lineasExtractoParseadas()
+      .filter((l) => l.valido && l.tipo_movimiento === 'DEBITO')
+      .reduce((acc, l) => acc + l.valor, 0),
+  );
+
+  totalCreditosExtractoParseado = computed(() =>
+    this.lineasExtractoParseadas()
+      .filter((l) => l.valido && l.tipo_movimiento === 'CREDITO')
+      .reduce((acc, l) => acc + l.valor, 0),
+  );
+
+  saldoFinalExtractoSugerido = computed(() => {
+    const ini = Number(this.formExtracto?.get('saldo_inicial')?.value || 0);
+    return ini + this.totalCreditosExtractoParseado() - this.totalDebitosExtractoParseado();
+  });
 
   // Causación Nota State
   partidaACausar = signal<any | null>(null);
@@ -1339,6 +1900,39 @@ export class TesoreriaAdminComponent implements OnInit {
   totalValesPendientes = computed(() =>
     this.cajas().reduce((acc, c) => acc + Number(c.saldo_en_vales || 0), 0),
   );
+
+  valesFiltrados = computed(() => {
+    const f = this.filtroEstadoVales();
+    const items = this.gastosCajaSeleccionada();
+    if (f === 'TODOS') return items;
+    return items.filter((v) => v.estado === f);
+  });
+
+  valesEnGavetaCount = computed(
+    () => this.gastosCajaSeleccionada().filter((v) => v.estado === 'LEGALIZADO').length
+  );
+  valesEnGavetaTotal = computed(() =>
+    this.gastosCajaSeleccionada()
+      .filter((v) => v.estado === 'LEGALIZADO')
+      .reduce((acc, v) => acc + Number(v.total || 0), 0)
+  );
+  valesReembolsadosCount = computed(
+    () => this.gastosCajaSeleccionada().filter((v) => v.estado === 'REEMBOLSADO').length
+  );
+
+  totalValesVerificadosArqueo = computed(() => {
+    const ids = new Set(this.valesArqueoVerificadosIds());
+    return this.valesPendientesArqueo()
+      .filter((v) => ids.has(v.id))
+      .reduce((acc, v) => acc + Number(v.total || 0), 0);
+  });
+
+  movimientosLibroFiltrados = computed(() => {
+    const f = this.filtroLibroTipoComprobante();
+    const movs = this.libroAuxiliarMovimientos();
+    if (f === 'TODOS') return movs;
+    return movs.filter((m) => m.tipo_comprobante === f);
+  });
 
   readonly cuentasBancosDisponibles = computed(() => {
     const idsBancos = new Set(
@@ -1364,6 +1958,15 @@ export class TesoreriaAdminComponent implements OnInit {
       nombre: ['', Validators.required],
       monto_fondo_fijo: [1000000, [Validators.required, Validators.min(1000)]],
       cuenta_banco_origen_id: [''],
+    });
+
+    this.formCuentaBancaria = this.fb.group({
+      banco_nombre: ['', Validators.required],
+      tipo_cuenta: ['CORRIENTE', Validators.required],
+      numero_cuenta: ['', Validators.required],
+      cuenta_puc_id: ['', Validators.required],
+      moneda: ['COP', Validators.required],
+      descripcion: [''],
     });
 
     this.formGasto = this.fb.group({
@@ -1403,8 +2006,13 @@ export class TesoreriaAdminComponent implements OnInit {
     this.tesoreriaService.listarCuentasBancarias().subscribe({
       next: (data) => {
         this.cuentasBancarias.set(data);
-        if (data.length > 0 && !this.cuentaSeleccionadaId()) {
-          this.cuentaSeleccionadaId.set(data[0].id);
+        if (data.length > 0) {
+          if (!this.cuentaSeleccionadaId()) {
+            this.cuentaSeleccionadaId.set(data[0].id);
+          }
+          if (!this.cuentaBancariaActiva()) {
+            this.seleccionarCuentaParaLibro(data[0]);
+          }
         }
         this.cargando.set(false);
       },
@@ -1563,6 +2171,7 @@ export class TesoreriaAdminComponent implements OnInit {
 
   verGastosCaja(caja: CajaMenorItem) {
     this.cajaActiva.set(caja);
+    this.filtroEstadoVales.set('LEGALIZADO');
     this.cargandoVales.set(true);
     this.modalHistorialValesAbierto.set(true);
     this.tesoreriaService.listarGastosCaja(caja.id).subscribe({
@@ -1617,8 +2226,45 @@ export class TesoreriaAdminComponent implements OnInit {
       monedas: 0,
     };
     this.arqueoObservaciones = '';
+    this.valesPendientesArqueo.set([]);
+    this.valesArqueoVerificadosIds.set([]);
+    this.cargandoValesArqueo.set(true);
+
+    this.tesoreriaService.listarGastosCaja(caja.id, 'LEGALIZADO').subscribe({
+      next: (vales) => {
+        const items = vales || [];
+        this.valesPendientesArqueo.set(items);
+        this.valesArqueoVerificadosIds.set(items.map((v) => v.id));
+        this.cargandoValesArqueo.set(false);
+        this.recalcularArqueo();
+      },
+      error: () => {
+        this.cargandoValesArqueo.set(false);
+        this.recalcularArqueo();
+      },
+    });
+
     this.recalcularArqueo();
     this.modalArqueoAbierto.set(true);
+  }
+
+  toggleValeArqueo(id: string) {
+    const actuales = this.valesArqueoVerificadosIds();
+    if (actuales.includes(id)) {
+      this.valesArqueoVerificadosIds.set(actuales.filter((x) => x !== id));
+    } else {
+      this.valesArqueoVerificadosIds.set([...actuales, id]);
+    }
+    this.recalcularArqueo();
+  }
+
+  marcarTodosValesArqueo(marcar: boolean) {
+    if (marcar) {
+      this.valesArqueoVerificadosIds.set(this.valesPendientesArqueo().map((v) => v.id));
+    } else {
+      this.valesArqueoVerificadosIds.set([]);
+    }
+    this.recalcularArqueo();
   }
 
   recalcularArqueo() {
@@ -1631,7 +2277,7 @@ export class TesoreriaAdminComponent implements OnInit {
       Number(this.conteoBilletes['2000'] || 0) * 2000 +
       Number(this.conteoBilletes['monedas'] || 0);
 
-    const vales = Number(this.cajaActiva()?.saldo_en_vales || 0);
+    const vales = this.totalValesVerificadosArqueo();
     const fondoFijo = Number(this.cajaActiva()?.monto_fondo_fijo || 0);
 
     this.arqueoTotalFisico.set(totalFisico);
@@ -1648,6 +2294,7 @@ export class TesoreriaAdminComponent implements OnInit {
       fecha_arqueo: new Date().toISOString(),
       desglose_efectivo: this.conteoBilletes,
       total_efectivo_fisico: this.arqueoTotalFisico(),
+      vales_ids: this.valesArqueoVerificadosIds(),
       observaciones: this.arqueoObservaciones,
     };
 
@@ -1727,16 +2374,70 @@ export class TesoreriaAdminComponent implements OnInit {
   // ==========================================
 
   abrirModalCrearCuenta() {
-    this.notificaciones.info('Registro de Cuenta', 'Abriendo formulario de cuenta bancaria...');
+    this.formCuentaBancaria.reset({
+      tipo_cuenta: 'CORRIENTE',
+      moneda: 'COP',
+    });
+    this.cuentaPucNuevaCuentaSeleccionada.set(null);
+    this.modalCrearCuentaBancariaAbierto.set(true);
+  }
+
+  onCuentaPucNuevaCuentaSeleccionada(p: CuentaPucLookupItem) {
+    this.cuentaPucNuevaCuentaSeleccionada.set(p);
+    this.formCuentaBancaria.patchValue({ cuenta_puc_id: p.id });
+    this.modalPucCuentaBancariaVisible.set(false);
+  }
+
+  guardarCuentaBancaria() {
+    if (this.formCuentaBancaria.invalid || !this.cuentaPucNuevaCuentaSeleccionada()) return;
+
+    const formVal = this.formCuentaBancaria.value;
+    const payload: any = {
+      banco_nombre: formVal.banco_nombre?.trim(),
+      tipo_cuenta: formVal.tipo_cuenta,
+      numero_cuenta: formVal.numero_cuenta?.trim(),
+      cuenta_puc_id: this.cuentaPucNuevaCuentaSeleccionada()?.id,
+      moneda: formVal.moneda || 'COP',
+    };
+
+    if (formVal.descripcion && formVal.descripcion.trim() !== '') {
+      payload.descripcion = formVal.descripcion.trim();
+    }
+
+    this.tesoreriaService.crearCuentaBancaria(payload).subscribe({
+      next: (res) => {
+        this.notificaciones.success(
+          'Cuenta Bancaria Registrada',
+          `Se configuró la cuenta ${res.banco_nombre} No. ${res.numero_cuenta} asociada a la cuenta PUC ${this.cuentaPucNuevaCuentaSeleccionada()?.codigo}`
+        );
+        this.modalCrearCuentaBancariaAbierto.set(false);
+        this.cargarDatos();
+      },
+      error: (err) => {
+        this.notificaciones.error('Error al registrar cuenta bancaria', err.error?.message || err.message);
+      },
+    });
+  }
+
+  seleccionarCuentaParaLibro(cta: CuentaBancariaItem) {
+    this.cuentaBancariaActiva.set(cta);
+    this.cargandoLibroAuxiliar.set(true);
+    this.tesoreriaService.obtenerLibroAuxiliar(cta.id).subscribe({
+      next: (data) => {
+        this.libroAuxiliarResumen.set({
+          totalDebitos: Number(data.totalDebitos || 0),
+          totalCreditos: Number(data.totalCreditos || 0),
+          saldoFinalLibros: Number(data.saldoFinalLibros || 0),
+        });
+        this.libroAuxiliarMovimientos.set(data.movimientos || []);
+        this.cargandoLibroAuxiliar.set(false);
+      },
+      error: () => this.cargandoLibroAuxiliar.set(false),
+    });
   }
 
   abrirLibroAuxiliar(cta: CuentaBancariaItem) {
-    this.tesoreriaService.obtenerLibroAuxiliar(cta.id).subscribe({
-      next: (data) => {
-        const resumen = `Cuenta: ${cta.banco_nombre} ${cta.numero_cuenta}\nTotal Débitos: $${data.totalDebitos.toLocaleString()}\nTotal Créditos: $${data.totalCreditos.toLocaleString()}\nSaldo en Libros: $${data.saldoFinalLibros.toLocaleString()}`;
-        this.notificaciones.info('Libro Auxiliar Contable (1110)', resumen);
-      },
-    });
+    this.seleccionarCuentaParaLibro(cta);
   }
 
   // ==========================================
@@ -1750,8 +2451,287 @@ export class TesoreriaAdminComponent implements OnInit {
       saldo_inicial: 5000000,
       saldo_final: 6044000,
     });
-    this.rawTextoExtracto = `2026-10-05, Consignacion cliente ferreteria, 44012, CREDITO, 1500000\n2026-10-15, Pago cheque proveedor, 1023, DEBITO, 450000\n2026-10-31, Cobro GMF 4x1000, GMF-10, DEBITO, 6000`;
+    this.nombreArchivoExtractoCargado.set('');
+    this.bancoPresetExtracto.set('AUTO');
+    this.rawTextoExtracto = `05/10/2026;Consignacion cliente ferreteria;44012;1500000;11500000\n15/10/2026;Pago cheque proveedor;1023;-450000;11050000\n31/10/2026;Cobro GMF 4x1000;GMF-10;-6000;11044000`;
+    this.procesarTextoExtracto(this.rawTextoExtracto);
     this.modalImportarExtractoAbierto.set(true);
+  }
+
+  onTextoExtractoChange(val: string) {
+    this.rawTextoExtracto = val;
+    this.procesarTextoExtracto(val);
+  }
+
+  seleccionarPresetBanco(preset: string) {
+    this.bancoPresetExtracto.set(preset);
+    this.procesarTextoExtracto(this.rawTextoExtracto);
+  }
+
+  aplicarSaldoFinalSugerido() {
+    const sugerido = this.saldoFinalExtractoSugerido();
+    this.formExtracto.patchValue({ saldo_final: sugerido });
+    this.notificaciones.info('Saldo Final Autocalculado', `Saldo calculado: \$ ${sugerido.toLocaleString('es-CO')}`);
+  }
+
+  cargarArchivoExtracto(event: Event) {
+    const input = event.target as HTMLInputElement;
+    if (!input.files || input.files.length === 0) return;
+    const file = input.files[0];
+    this.nombreArchivoExtractoCargado.set(file.name);
+
+    const reader = new FileReader();
+    reader.onload = (e) => {
+      const contenido = e.target?.result as string;
+      this.rawTextoExtracto = contenido;
+      this.procesarTextoExtracto(contenido);
+      this.notificaciones.success('Archivo Cargado', `Se leyó el archivo "${file.name}" exitosamente.`);
+    };
+    reader.onerror = () => {
+      this.notificaciones.error('Error', 'No se pudo leer el archivo seleccionado');
+    };
+    reader.readAsText(file);
+  }
+
+  normalizarFechaColombiana(rawFecha: string): string {
+    if (!rawFecha) return new Date().toISOString().split('T')[0];
+    const limpia = rawFecha.trim().replace(/['"]/g, '');
+
+    const matchIso = limpia.match(/^(\d{4})[-/.](\d{1,2})[-/.](\d{1,2})/);
+    if (matchIso) {
+      const y = matchIso[1];
+      const m = matchIso[2].padStart(2, '0');
+      const d = matchIso[3].padStart(2, '0');
+      return `${y}-${m}-${d}`;
+    }
+
+    const matchCol = limpia.match(/^(\d{1,2})[-/.](\d{1,2})[-/.](\d{4})/);
+    if (matchCol) {
+      const d = matchCol[1].padStart(2, '0');
+      const m = matchCol[2].padStart(2, '0');
+      const y = matchCol[3];
+      return `${y}-${m}-${d}`;
+    }
+
+    const dObj = new Date(limpia);
+    if (!isNaN(dObj.getTime())) {
+      return dObj.toISOString().split('T')[0];
+    }
+    return new Date().toISOString().split('T')[0];
+  }
+
+  limpiarNumeroColombiano(rawMonto: string): { valor: number; esNegativo: boolean } {
+    if (!rawMonto) return { valor: 0, esNegativo: false };
+    let str = rawMonto.trim().replace(/[$COP\s]/gi, '');
+
+    let esNegativo = false;
+    if (str.startsWith('-') || str.endsWith('-')) {
+      esNegativo = true;
+      str = str.replace(/-/g, '');
+    } else if (str.startsWith('(') && str.endsWith(')')) {
+      esNegativo = true;
+      str = str.slice(1, -1);
+    }
+
+    const tienePunto = str.includes('.');
+    const tieneComa = str.includes(',');
+
+    if (tienePunto && tieneComa) {
+      if (str.lastIndexOf('.') < str.lastIndexOf(',')) {
+        str = str.replace(/\./g, '').replace(',', '.');
+      } else {
+        str = str.replace(/,/g, '');
+      }
+    } else if (tieneComa && !tienePunto) {
+      const partes = str.split(',');
+      if (partes.length === 2 && partes[1].length <= 2) {
+        str = str.replace(',', '.');
+      } else {
+        str = str.replace(/,/g, '');
+      }
+    } else if (tienePunto && !tieneComa) {
+      const partes = str.split('.');
+      if (partes.length > 2 || (partes.length === 2 && partes[1].length === 3)) {
+        str = str.replace(/\./g, '');
+      }
+    }
+
+    const num = parseFloat(str);
+    return {
+      valor: isNaN(num) ? 0 : Math.abs(num),
+      esNegativo: esNegativo || num < 0,
+    };
+  }
+
+  procesarTextoExtracto(texto?: string) {
+    const raw = texto !== undefined ? texto : this.rawTextoExtracto;
+    if (!raw || !raw.trim()) {
+      this.lineasExtractoParseadas.set([]);
+      return;
+    }
+
+    const lineas = raw
+      .split(/\r?\n/)
+      .map((l) => l.trim())
+      .filter((l) => l.length > 0);
+
+    const preset = this.bancoPresetExtracto();
+    const parseadas: {
+      fecha: string;
+      descripcion: string;
+      referencia: string;
+      tipo_movimiento: 'DEBITO' | 'CREDITO';
+      valor: number;
+      valido: boolean;
+      error?: string;
+    }[] = [];
+
+    const headersPalabras = ['fecha', 'date', 'descrip', 'concepto', 'saldo', 'debito', 'credito', 'retiro', 'deposito', 'valor', 'monto', 'referencia', 'documento'];
+
+    for (const linea of lineas) {
+      let delim = ',';
+      if (linea.includes('\t')) delim = '\t';
+      else if (linea.includes(';')) delim = ';';
+      else if (linea.includes('|')) delim = '|';
+
+      const tokens = linea.split(delim).map((t) => t.trim().replace(/^["']|["']$/g, ''));
+      if (tokens.length < 2) continue;
+
+      const esEncabezado = tokens.some((t) => headersPalabras.includes(t.toLowerCase()));
+      if (esEncabezado) continue;
+
+      const fechaNorm = this.normalizarFechaColombiana(tokens[0]);
+      let descripcion = '';
+      let referencia = '';
+      let tipo: 'DEBITO' | 'CREDITO' = 'CREDITO';
+      let valor = 0;
+
+      if (preset === 'BANCOLOMBIA') {
+        descripcion = tokens[1] || 'Movimiento Bancolombia';
+        referencia = tokens[2] || '';
+        const n = this.limpiarNumeroColombiano(tokens[3]);
+        valor = n.valor;
+        tipo = n.esNegativo ? 'DEBITO' : 'CREDITO';
+      } else if (preset === 'DAVIVIENDA') {
+        descripcion = tokens[1] || 'Movimiento Davivienda';
+        referencia = tokens[2] || '';
+        const ret = this.limpiarNumeroColombiano(tokens[3]);
+        const dep = this.limpiarNumeroColombiano(tokens[4]);
+        if (ret.valor > 0) {
+          tipo = 'DEBITO';
+          valor = ret.valor;
+        } else {
+          tipo = 'CREDITO';
+          valor = dep.valor;
+        }
+      } else if (preset === 'BOGOTA') {
+        descripcion = tokens[1] || 'Movimiento Banco de Bogotá';
+        referencia = tokens[2] || '';
+        const tokTipo = (tokens[3] || '').toUpperCase();
+        const n = this.limpiarNumeroColombiano(tokens[4] || tokens[3]);
+        valor = n.valor;
+        if (tokTipo === '-' || tokTipo.includes('D') || tokTipo.includes('RET')) {
+          tipo = 'DEBITO';
+        } else if (tokTipo === '+' || tokTipo.includes('C') || tokTipo.includes('ABO')) {
+          tipo = 'CREDITO';
+        } else {
+          tipo = n.esNegativo ? 'DEBITO' : 'CREDITO';
+        }
+      } else if (preset === 'GENERICO') {
+        descripcion = tokens[1] || 'Movimiento bancario';
+        referencia = tokens[2] || '';
+        const tokTipo = (tokens[3] || '').toUpperCase();
+        tipo = tokTipo.includes('DEB') || tokTipo === 'D' ? 'DEBITO' : 'CREDITO';
+        valor = this.limpiarNumeroColombiano(tokens[4]).valor;
+      } else {
+        // MODO AUTO
+        descripcion = tokens[1] || 'Movimiento bancario';
+        if (tokens.length === 3) {
+          const n = this.limpiarNumeroColombiano(tokens[2]);
+          valor = n.valor;
+          tipo = n.esNegativo ? 'DEBITO' : 'CREDITO';
+        } else if (tokens.length === 4) {
+          const tok2 = tokens[2].toUpperCase();
+          if (tok2.includes('DEB') || tok2.includes('CRED') || tok2 === 'D' || tok2 === 'C') {
+            tipo = tok2.includes('DEB') || tok2 === 'D' ? 'DEBITO' : 'CREDITO';
+            valor = this.limpiarNumeroColombiano(tokens[3]).valor;
+          } else {
+            referencia = tokens[2];
+            const n = this.limpiarNumeroColombiano(tokens[3]);
+            valor = n.valor;
+            tipo = n.esNegativo ? 'DEBITO' : 'CREDITO';
+          }
+        } else if (tokens.length === 5) {
+          const tok3 = tokens[3].toUpperCase();
+          if (tok3.includes('DEB') || tok3.includes('CRED') || tok3 === 'D' || tok3 === 'C') {
+            referencia = tokens[2];
+            tipo = tok3.includes('DEB') || tok3 === 'D' ? 'DEBITO' : 'CREDITO';
+            valor = this.limpiarNumeroColombiano(tokens[4]).valor;
+          } else {
+            const nRetiro = this.limpiarNumeroColombiano(tokens[2]);
+            const nDeposito = this.limpiarNumeroColombiano(tokens[3]);
+            if (nRetiro.valor > 0 && nDeposito.valor === 0) {
+              tipo = 'DEBITO';
+              valor = nRetiro.valor;
+            } else if (nDeposito.valor > 0 && nRetiro.valor === 0) {
+              tipo = 'CREDITO';
+              valor = nDeposito.valor;
+            } else {
+              referencia = tokens[2];
+              const n = this.limpiarNumeroColombiano(tokens[3]);
+              valor = n.valor;
+              tipo = n.esNegativo ? 'DEBITO' : 'CREDITO';
+            }
+          }
+        } else if (tokens.length >= 6) {
+          referencia = tokens[2];
+          const ret = this.limpiarNumeroColombiano(tokens[3]);
+          const dep = this.limpiarNumeroColombiano(tokens[4]);
+          if (ret.valor > 0) {
+            tipo = 'DEBITO';
+            valor = ret.valor;
+          } else if (dep.valor > 0) {
+            tipo = 'CREDITO';
+            valor = dep.valor;
+          } else {
+            const n = this.limpiarNumeroColombiano(tokens[3]);
+            valor = n.valor;
+            tipo = n.esNegativo ? 'DEBITO' : 'CREDITO';
+          }
+        }
+      }
+
+      const descUpper = (descripcion + ' ' + referencia).toUpperCase();
+      if (
+        descUpper.includes('GMF') ||
+        descUpper.includes('4X1000') ||
+        descUpper.includes('COMISION') ||
+        descUpper.includes('IVA COM') ||
+        descUpper.includes('CHEQUE PAG') ||
+        descUpper.includes('RETIRO CAJ') ||
+        descUpper.includes('COMPRA POS')
+      ) {
+        tipo = 'DEBITO';
+      } else if (
+        descUpper.includes('CONSIGNACION') ||
+        descUpper.includes('ABONO') ||
+        descUpper.includes('INTERES GAN') ||
+        descUpper.includes('RENDIMIENTO')
+      ) {
+        tipo = 'CREDITO';
+      }
+
+      parseadas.push({
+        fecha: fechaNorm,
+        descripcion: descripcion || 'Movimiento bancario',
+        referencia: referencia || '',
+        tipo_movimiento: tipo,
+        valor: Math.round(valor * 100) / 100,
+        valido: valor > 0 && !!fechaNorm,
+      });
+    }
+
+    this.lineasExtractoParseadas.set(parseadas);
   }
 
   guardarExtracto() {
@@ -1760,20 +2740,20 @@ export class TesoreriaAdminComponent implements OnInit {
       return;
     }
 
-    const lineasParseadas = this.rawTextoExtracto
-      .split('\n')
-      .map((l) => l.trim())
-      .filter((l) => l.length > 0)
-      .map((l) => {
-        const parts = l.split(',').map((p) => p.trim());
-        return {
-          fecha: parts[0] || new Date().toISOString().split('T')[0],
-          descripcion: parts[1] || 'Movimiento bancario',
-          referencia: parts[2] || '',
-          tipo_movimiento: (parts[3] || 'CREDITO').toUpperCase() as any,
-          valor: Number(parts[4] || 0),
-        };
-      });
+    const lineasValidas = this.lineasExtractoParseadas()
+      .filter((l) => l.valido && l.valor > 0)
+      .map((l) => ({
+        fecha: l.fecha,
+        descripcion: l.descripcion,
+        referencia: l.referencia,
+        tipo_movimiento: l.tipo_movimiento,
+        valor: l.valor,
+      }));
+
+    if (lineasValidas.length === 0) {
+      this.notificaciones.error('Sin Movimientos', 'No hay movimientos válidos detectados para importar.');
+      return;
+    }
 
     const payload = {
       cuenta_bancaria_id: this.cuentaSeleccionadaId(),
@@ -1782,13 +2762,13 @@ export class TesoreriaAdminComponent implements OnInit {
       fecha_corte: new Date().toISOString().split('T')[0],
       saldo_inicial: Number(this.formExtracto.get('saldo_inicial')?.value),
       saldo_final: Number(this.formExtracto.get('saldo_final')?.value),
-      nombre_archivo: 'extracto_bancario_oficial.csv',
-      lineas: lineasParseadas,
+      nombre_archivo: this.nombreArchivoExtractoCargado() || `extracto_${this.periodoAnio()}_${this.periodoMes()}.csv`,
+      lineas: lineasValidas,
     };
 
     this.tesoreriaService.importarExtracto(payload).subscribe({
       next: (res) => {
-        this.notificaciones.success('Extracto Importado', `Se importaron ${res.lineas?.length || 0} movimientos bancarios`);
+        this.notificaciones.success('Extracto Importado', `Se importaron ${res.lineas?.length || 0} movimientos bancarios exitosamente.`);
         this.modalImportarExtractoAbierto.set(false);
       },
       error: (err) => this.notificaciones.error('Error al importar extracto', err.error?.message || err.message),

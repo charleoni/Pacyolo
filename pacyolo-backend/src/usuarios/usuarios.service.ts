@@ -190,5 +190,18 @@ export class UsuariosService {
     membrecia.activo = false;
     await this.usuarioEmpresaRepo.save(membrecia);
   }
+
+  /**
+   * Actualizar contraseña de un usuario aplicando hash BCrypt
+   */
+  async actualizarPassword(usuarioId: string, nuevaPassword: string): Promise<void> {
+    const usuario = await this.usuarioRepo.findOne({ where: { id: usuarioId } });
+    if (!usuario) {
+      throw new NotFoundException(`Usuario con ID ${usuarioId} no encontrado.`);
+    }
+
+    const passwordHash = await bcrypt.hash(nuevaPassword, 10);
+    await this.usuarioRepo.update({ id: usuarioId }, { password_hash: passwordHash });
+  }
 }
 

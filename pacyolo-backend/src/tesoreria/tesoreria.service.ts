@@ -402,16 +402,33 @@ export class TesoreriaService {
   async registrarArqueo(empresaId: string, dto: CreateArqueoCajaMenorDto, usuario: any): Promise<CajaMenorArqueo> {
     const caja = await this.obtenerCajaMenorPorId(empresaId, dto.caja_menor_id);
 
-    // Obtener la suma real y snapshot inmutable de vales vigentes no reembolsados
-    const valesPendientes = await this.gastoRepo.find({
-      where: {
-        empresa_id: empresaId,
-        caja_menor_id: caja.id,
-        estado: EstadoGastoCajaMenor.LEGALIZADO,
-      },
-      relations: { tercero: true },
-      order: { fecha_gasto: 'ASC' },
-    });
+    // Obtener la suma real y snapshot inmutable de vales verificados no reembolsados
+    let valesPendientes: CajaMenorGasto[] = [];
+    if (dto.vales_ids && Array.isArray(dto.vales_ids)) {
+      if (dto.vales_ids.length > 0) {
+        valesPendientes = await this.gastoRepo.find({
+          where: {
+            id: In(dto.vales_ids),
+            empresa_id: empresaId,
+            caja_menor_id: caja.id,
+          },
+          relations: { tercero: true },
+          order: { fecha_gasto: 'ASC' },
+        });
+      } else {
+        valesPendientes = [];
+      }
+    } else {
+      valesPendientes = await this.gastoRepo.find({
+        where: {
+          empresa_id: empresaId,
+          caja_menor_id: caja.id,
+          estado: EstadoGastoCajaMenor.LEGALIZADO,
+        },
+        relations: { tercero: true },
+        order: { fecha_gasto: 'ASC' },
+      });
+    }
 
     const snapshotVales = valesPendientes.map((v) => ({
       id: v.id,
@@ -420,7 +437,7 @@ export class TesoreriaService {
       concepto: v.concepto,
       soporte_factura_ref: v.soporte_factura_ref || 'S/R',
       tercero_nombre: v.tercero?.razon_social || v.tercero?.nombre_completo || 'Sin Tercero',
-      tercero_documento: v.tercero?.numero_documento || '',
+      tercero_documento: (v.tercero as any)?.numero_identificacion || (v.tercero as any)?.numero_documento || '',
       subtotal: Number(v.subtotal || 0),
       iva: Number(v.iva || 0),
       retefuente: Number(v.retefuente || 0),
