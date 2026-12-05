@@ -16,6 +16,7 @@ import { ComprasAdminComponent } from './features/dashboard/compras/compras-admi
 import { VentasAdminComponent } from './features/dashboard/ventas/ventas-admin.component';
 import { CxcAdminComponent } from './features/dashboard/cxc/cxc-admin.component';
 import { TesoreriaAdminComponent } from './features/dashboard/tesoreria/tesoreria-admin.component';
+import { CierresLibrosAdminComponent } from './features/dashboard/cierres/cierres-libros-admin.component';
 
 export const routes: Routes = [
   {
@@ -81,6 +82,10 @@ export const routes: Routes = [
       {
         path: 'asientos',
         component: LibroDiarioComponent,
+      },
+      {
+        path: 'cierres',
+        component: CierresLibrosAdminComponent,
       },
       {
         path: 'borradores',

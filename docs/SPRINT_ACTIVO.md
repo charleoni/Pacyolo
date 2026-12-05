@@ -56,7 +56,7 @@
 
 ## 🔮 Backlog Estratégico de Sprints Futuros (Arquitectura ERP PACYOLO)
 
-### 📌 SPRINT 11: Libros Oficiales Registrados, Cierres Contables & Los 5 Estados Financieros NIIF `[ACTIVO]`
+### 📌 SPRINT 11: Libros Oficiales Registrados, Cierres Contables & Los 5 Estados Financieros NIIF `[CERRADO & CERTIFICADO]`
 - **Objetivo del Sprint:** Implementar el núcleo de gobierno contable periódico, libros oficiales de comercio y generación de los 5 estados financieros bajo estricto rigor NIIF (NIC 1, NIC 7, NIC 8, NIC 21) y los **4 Pilares de Gobernanza Contable Total de PACYOLO**:
   1. **Control de Períodos Contables & Candado de Seguridad:**
      - Entidad `PeriodoContable` con estados: `ABIERTO`, `CERRADO_MENSUAL`, `BLOQUEADO_AUDITORIA`.
@@ -104,7 +104,7 @@
 | **11.5** | Libros Oficiales: Mayor y Balances & Diario Columnario | Endpoints y generadores de Libro Mayor y Balances y Libro Diario Columnario con formato oficial exigido por Revisoría Fiscal. | 2h | `[X]` Completado | 2026-12-04 |
 | **11.6** | Libros Oficiales: Auxiliar Integral & Inventarios | Servicio de Libro Auxiliar Integral con saldo continuo por tercero/cuenta y Libro de Inventarios y Balances anual. | 2h | `[X]` Completado | 2026-12-04 |
 | **11.7** | Los 5 Estados Financieros NIIF (NIC 1 / NIC 7) | Endpoints de cálculo de Situación Financiera, Resultado Integral, Cambios en Patrimonio, Flujos de Efectivo y Notas de revelación. | 2h | `[X]` Completado | 2026-12-04 |
-| **11.8** | Frontend Angular: Cierres, Libros & Estados Financieros | Componentes Angular Signals: Panel de control de períodos, Asistente de Cierre Anual, Visor multinivel de Libros y Visor de Estados Financieros membretados. | 2h | `[ ]` Pendiente | — |
+| **11.8** | Frontend Angular: Cierres, Libros & Estados Financieros | Componentes Angular Signals: Panel de control de períodos, Asistente de Cierre Anual, Visor multinivel de Libros y Visor de Estados Financieros membretados. | 2h | `[X]` Completado | 2026-12-04 |
 - **Cierre y Bloqueo de Períodos Mensuales (Candado Contable):** Bloqueo formal de fechas auditado para blindar meses presentados o declarados ante modificaciones o inserciones extemporáneas.
 - **Motor de Cierre Anual NIIF (Comprobante `CIE` al 31 de Diciembre):**
   - Cancelación automática de todas las cuentas nominales de resultado (Clase 4 Ingresos Débito, Clase 5 Gastos Crédito, Clases 6 y 7 Costos Crédito) contra la cuenta intermedia `590505 Ganancias y Pérdidas`.
