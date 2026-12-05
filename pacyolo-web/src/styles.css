@@ -31,8 +31,40 @@ body {
     print-color-adjust: exact !important;
   }
 
-  header, nav, aside, button, .print\:hidden, app-table-pagination {
+  header, nav, aside, button, .print\:hidden, .no-print, app-table-pagination {
     display: none !important;
+  }
+
+  .fixed.inset-0 {
+    position: static !important;
+    background: #ffffff !important;
+    background-color: #ffffff !important;
+    padding: 0 !important;
+    overflow: visible !important;
+    display: block !important;
+  }
+
+  .max-w-2xl, .max-w-3xl, .max-w-4xl, .max-w-5xl, .max-w-6xl, .max-w-7xl {
+    max-width: 100% !important;
+    width: 100% !important;
+    margin: 0 !important;
+    border: none !important;
+    box-shadow: none !important;
+    border-radius: 0 !important;
+  }
+
+  .overflow-hidden, .overflow-x-auto, .overflow-y-auto {
+    overflow: visible !important;
+  }
+
+  table {
+    width: 100% !important;
+    border-collapse: collapse !important;
+  }
+
+  td.text-right, th.text-right, .font-mono {
+    white-space: nowrap !important;
+    font-variant-numeric: tabular-nums;
   }
 }
 

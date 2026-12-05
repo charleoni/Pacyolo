@@ -6,6 +6,7 @@ import { AuthService } from '../../../core/services/auth.service';
 import { ParametrosService, ParametroItem } from '../../../core/services/parametros.service';
 import { NotificationService } from '../../../core/services/notification.service';
 import { TablePaginationComponent } from '../../../shared/components/table-pagination.component';
+import { imprimirElementoAislado } from '../../../core/utils/print.util';
 import { TerceroLookupModalComponent } from '../../../shared/components/tercero-lookup-modal.component';
 
 interface ProveedorItem {
@@ -1176,7 +1177,7 @@ interface PagoHistorial {
             </div>
 
             <!-- Contenedor Membretado Impreso -->
-            <div class="p-8 sm:p-10 space-y-6 text-xs bg-white text-slate-900">
+            <div id="documento-cxp-oficial" class="p-8 sm:p-10 space-y-6 text-xs bg-white text-slate-900">
               <!-- Encabezado -->
               <div class="flex justify-between items-start border-b-2 border-slate-900 pb-5">
                 <div class="space-y-1">
@@ -2174,6 +2175,11 @@ export class CxpAdminComponent implements OnInit {
   }
 
   imprimirReporte(): void {
+    const doc = this.documentoCxpParaImprimir();
+    if (doc && document.getElementById('documento-cxp-oficial')) {
+      imprimirElementoAislado('documento-cxp-oficial', `${doc.titulo || 'Comprobante'} - ${doc.consecutivo || ''}`);
+      return;
+    }
     window.print();
   }
 }

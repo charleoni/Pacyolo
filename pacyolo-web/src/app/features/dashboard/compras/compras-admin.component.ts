@@ -7,6 +7,7 @@ import { InventariosService, ArticuloItem } from '../../../core/services/inventa
 import { ParametrosService, ParametroItem } from '../../../core/services/parametros.service';
 import { AuthService } from '../../../core/services/auth.service';
 import { NotificationService } from '../../../core/services/notification.service';
+import { imprimirElementoAislado } from '../../../core/utils/print.util';
 import { TerceroLookupModalComponent, TerceroItem } from '../../../shared/components/tercero-lookup-modal.component';
 import { ArticuloLookupModalComponent, ArticuloLookupItem } from '../../../shared/components/articulo-lookup-modal.component';
 import { TablePaginationComponent } from '../../../shared/components/table-pagination.component';
@@ -673,7 +674,7 @@ import { TablePaginationComponent } from '../../../shared/components/table-pagin
             </div>
 
             <!-- CONTENIDO MEMBRETADO DEL DOCUMENTO (Se imprime en blanco y negro / papel membretado) -->
-            <div class="flex-1 overflow-y-auto p-8 bg-white text-slate-900 space-y-6 print:p-6 print:overflow-visible font-sans">
+            <div id="documento-oc-oficial" class="flex-1 overflow-y-auto p-8 bg-white text-slate-900 space-y-6 print:p-6 print:overflow-visible font-sans">
               <!-- Encabezado Membretado -->
               <div class="flex items-start justify-between border-b-2 border-slate-900 pb-4">
                 <div class="space-y-1">
@@ -1247,6 +1248,11 @@ export class ComprasAdminComponent implements OnInit {
   }
 
   imprimirDocumento(): void {
+    const orden = this.mostrarModalImprimir();
+    if (orden && document.getElementById('documento-oc-oficial')) {
+      imprimirElementoAislado('documento-oc-oficial', `Orden de Compra ${orden.numero_orden}`);
+      return;
+    }
     window.print();
   }
 

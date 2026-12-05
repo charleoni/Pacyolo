@@ -18,6 +18,7 @@ import { TerceroLookupModalComponent } from '../../../shared/components/tercero-
 import { ArticuloLookupModalComponent } from '../../../shared/components/articulo-lookup-modal.component';
 import { OrdenCompraLookupModalComponent } from '../../../shared/components/orden-compra-lookup-modal.component';
 import { TablePaginationComponent } from '../../../shared/components/table-pagination.component';
+import { imprimirElementoAislado } from '../../../core/utils/print.util';
 
 @Component({
   selector: 'app-articulos-admin',
@@ -3042,6 +3043,10 @@ export class ArticulosAdminComponent implements OnInit {
   }
 
   imprimirDocumento(): void {
+    if (document.getElementById('hoja-impresion')) {
+      imprimirElementoAislado('hoja-impresion', 'Documento de Inventario');
+      return;
+    }
     window.print();
   }
 
