@@ -84,9 +84,13 @@ export class AuditoriaService {
 
       const secuencia = String((Number(ultimo?.secuencia_cadena || 0) || 0) + 1);
       const hashAnterior = ultimo?.hash_registro || 'GENESIS_PACYOLO_AUDIT_V1';
+      const rutaFinal = logData.ruta || '/internal';
+      const metodoFinal = logData.metodo_http || 'INTERNAL';
 
       const nuevoLog = this.auditRepo.create({
         ...logData,
+        metodo_http: metodoFinal,
+        ruta: rutaFinal,
         datos_anteriores: this.sanitizarPayload(logData.datos_anteriores),
         datos_nuevos: this.sanitizarPayload(logData.datos_nuevos),
         secuencia_cadena: secuencia,
@@ -97,7 +101,7 @@ export class AuditoriaService {
           accion: logData.accion || '',
           modulo: logData.modulo || '',
           entidad_id: logData.entidad_id ?? null,
-          ruta: logData.ruta || '',
+          ruta: rutaFinal,
           secuencia_cadena: secuencia,
           hash_anterior: hashAnterior,
         }),

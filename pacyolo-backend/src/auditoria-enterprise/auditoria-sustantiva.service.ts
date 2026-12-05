@@ -256,7 +256,7 @@ export class AuditoriaSustantivaService {
       .select(['a.id', 'a.tipo_comprobante', 'a.numero_comprobante', 'p.codigo'])
       .where('a.empresa_id = :empresaId', { empresaId })
       .andWhere('a.estado = :estado', { estado: EstadoAsiento.CONTABILIZADO })
-      .andWhere('p.es_tercero_obligatorio = true')
+      .andWhere('p.exige_tercero = true')
       .andWhere('l.tercero_id IS NULL')
       .limit(25)
       .getRawMany();
