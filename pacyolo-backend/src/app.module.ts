@@ -21,6 +21,10 @@ import { ComprasModule } from './compras/compras.module.js';
 import { VentasModule } from './ventas/ventas.module.js';
 import { CxcModule } from './cxc/cxc.module.js';
 import { TesoreriaModule } from './tesoreria/tesoreria.module.js';
+import { CierresModule } from './cierres/cierres.module.js';
+import { ActivosFijosModule } from './activos-fijos/activos-fijos.module.js';
+import { NominaModule } from './nomina/nomina.module.js';
+import { TributarioModule } from './tributario/tributario.module.js';
 
 @Module({
   imports: [
@@ -61,6 +65,10 @@ import { TesoreriaModule } from './tesoreria/tesoreria.module.js';
     VentasModule,
     CxcModule,
     TesoreriaModule,
+    CierresModule,
+    ActivosFijosModule,
+    NominaModule,
+    TributarioModule,
   ],
   controllers: [AppController],
   providers: [AppService],

@@ -150,6 +150,46 @@ import { EmpresaSesion } from '../../core/models/auth.model';
                 <span>📥</span>
                 <span>Borradores Integración</span>
               </a>
+
+              <a
+                routerLink="/dashboard/cierres"
+                routerLinkActive="bg-indigo-600/20 text-indigo-300 font-semibold border-l-2 border-indigo-500"
+                (click)="cerrarMenus()"
+                class="flex items-center gap-2.5 px-3 py-2 text-xs text-slate-300 hover:bg-slate-800/80 hover:text-white transition cursor-pointer"
+              >
+                <span>📊</span>
+                <span>Cierres, Libros & EEFF</span>
+              </a>
+
+              <a
+                routerLink="/dashboard/activos-fijos"
+                routerLinkActive="bg-indigo-600/20 text-indigo-300 font-semibold border-l-2 border-indigo-500"
+                (click)="cerrarMenus()"
+                class="flex items-center gap-2.5 px-3 py-2 text-xs text-slate-300 hover:bg-slate-800/80 hover:text-white transition cursor-pointer"
+              >
+                <span>🏢</span>
+                <span>Activos Fijos (PPE)</span>
+              </a>
+
+              <a
+                routerLink="/dashboard/nomina"
+                routerLinkActive="bg-indigo-600/20 text-indigo-300 font-semibold border-l-2 border-indigo-500"
+                (click)="cerrarMenus()"
+                class="flex items-center gap-2.5 px-3 py-2 text-xs text-slate-300 hover:bg-slate-800/80 hover:text-white transition cursor-pointer"
+              >
+                <span>🧾</span>
+                <span>Nómina Electrónica</span>
+              </a>
+
+              <a
+                routerLink="/dashboard/tributario"
+                routerLinkActive="bg-indigo-600/20 text-indigo-300 font-semibold border-l-2 border-indigo-500"
+                (click)="cerrarMenus()"
+                class="flex items-center gap-2.5 px-3 py-2 text-xs text-slate-300 hover:bg-slate-800/80 hover:text-white transition cursor-pointer"
+              >
+                <span>🏛️</span>
+                <span>Tributario & Exógena</span>
+              </a>
             </div>
           }
         </div>
@@ -340,7 +380,7 @@ import { EmpresaSesion } from '../../core/models/auth.model';
       </div>
 
       <!-- Contenedor Principal -->
-      <main class="flex-1 p-6 max-w-7xl w-full mx-auto">
+      <main class="flex-1 px-4 sm:px-6 lg:px-8 py-6 w-full max-w-[1920px] mx-auto">
         <router-outlet />
       </main>
     </div>
@@ -368,7 +408,11 @@ export class DashboardLayoutComponent {
       url.includes('/dashboard/terceros') ||
       url.includes('/dashboard/puc') ||
       url.includes('/dashboard/asientos') ||
-      url.includes('/dashboard/borradores')
+      url.includes('/dashboard/borradores') ||
+      url.includes('/dashboard/cierres') ||
+      url.includes('/dashboard/activos-fijos') ||
+      url.includes('/dashboard/nomina') ||
+      url.includes('/dashboard/tributario')
     );
   }
 

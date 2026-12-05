@@ -16,7 +16,13 @@ import { AuthService } from '../../../core/services/auth.service';
             <span class="text-2xl font-black text-white tracking-wider">PY</span>
           </div>
           <h1 class="text-2xl font-bold tracking-tight text-white">PACYOLO Core Ledger</h1>
-          <p class="text-xs text-slate-400 mt-1">Contabilidad NIIF Multi-tenant & API-First</p>
+          <p class="text-xs text-slate-400 mt-1">
+            @switch (modo()) {
+              @case ('login') { Contabilidad NIIF Multi-tenant & API-First }
+              @case ('solicitar') { Recuperación de Acceso — Solicitar Código }
+              @case ('restablecer') { Recuperación de Acceso — Nueva Contraseña }
+            }
+          </p>
         </div>
 
         @if (errorMensaje()) {
@@ -28,43 +34,196 @@ import { AuthService } from '../../../core/services/auth.service';
           </div>
         }
 
-        <form (ngSubmit)="onLogin()" class="space-y-5">
-          <div>
-            <label class="block text-xs font-semibold uppercase tracking-wider text-slate-300 mb-2">Correo Corporativo</label>
-            <input
-              type="email"
-              [(ngModel)]="email"
-              name="email"
-              required
-              placeholder="contador@empresa.com"
-              class="w-full px-4 py-2.5 bg-slate-800/80 border border-slate-700 rounded-xl text-sm text-white placeholder-slate-500 focus:outline-none focus:ring-2 focus:ring-indigo-500 focus:border-transparent transition"
-            />
+        @if (exitoMensaje()) {
+          <div class="mb-5 p-3.5 rounded-xl bg-emerald-500/10 border border-emerald-500/30 text-emerald-400 text-xs flex items-center gap-2">
+            <svg class="w-4 h-4 shrink-0" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+              <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 12l2 2 4-4m6 2a9 9 0 11-18 0 9 9 0 0118 0z" />
+            </svg>
+            <span>{{ exitoMensaje() }}</span>
           </div>
+        }
 
-          <div>
-            <label class="block text-xs font-semibold uppercase tracking-wider text-slate-300 mb-2">Contraseña</label>
-            <input
-              type="password"
-              [(ngModel)]="password"
-              name="password"
-              required
-              placeholder="••••••••••••"
-              class="w-full px-4 py-2.5 bg-slate-800/80 border border-slate-700 rounded-xl text-sm text-white placeholder-slate-500 focus:outline-none focus:ring-2 focus:ring-indigo-500 focus:border-transparent transition"
-            />
-          </div>
+        <!-- MODO 1: LOGIN NORMAL -->
+        @if (modo() === 'login') {
+          <form (ngSubmit)="onLogin()" class="space-y-5">
+            <div>
+              <label class="block text-xs font-semibold uppercase tracking-wider text-slate-300 mb-2">Correo Corporativo</label>
+              <input
+                type="email"
+                [(ngModel)]="email"
+                name="email"
+                required
+                placeholder="contador@empresa.com"
+                class="w-full px-4 py-2.5 bg-slate-800/80 border border-slate-700 rounded-xl text-sm text-white placeholder-slate-500 focus:outline-none focus:ring-2 focus:ring-indigo-500 focus:border-transparent transition"
+              />
+            </div>
 
-          <button
-            type="submit"
-            [disabled]="cargando()"
-            class="w-full py-3 px-4 bg-gradient-to-r from-indigo-500 to-emerald-500 hover:from-indigo-600 hover:to-emerald-600 text-white font-semibold rounded-xl text-sm shadow-lg shadow-indigo-500/25 transition disabled:opacity-50 cursor-pointer"
-          >
-            @if (cargando()) {
-              <span>Verificando credenciales...</span>
-            } @else {
-              <span>Iniciar Sesión en el Ledger</span>
-            }
-          </button>
-        </form>
+            <div>
+              <div class="flex items-center justify-between mb-2">
+                <label class="block text-xs font-semibold uppercase tracking-wider text-slate-300">Contraseña</label>
+                <button
+                  type="button"
+                  (click)="cambiarModo('solicitar')"
+                  class="text-xs text-indigo-400 hover:text-indigo-300 font-medium transition cursor-pointer"
+                >
+                  ¿Olvidaste tu contraseña?
+                </button>
+              </div>
+              <input
+                type="password"
+                [(ngModel)]="password"
+                name="password"
+                required
+                placeholder="••••••••••••"
+                class="w-full px-4 py-2.5 bg-slate-800/80 border border-slate-700 rounded-xl text-sm text-white placeholder-slate-500 focus:outline-none focus:ring-2 focus:ring-indigo-500 focus:border-transparent transition"
+              />
+            </div>
+
+            <button
+              type="submit"
+              [disabled]="cargando()"
+              class="w-full py-3 px-4 bg-gradient-to-r from-indigo-500 to-emerald-500 hover:from-indigo-600 hover:to-emerald-600 text-white font-semibold rounded-xl text-sm shadow-lg shadow-indigo-500/25 transition disabled:opacity-50 cursor-pointer"
+            >
+              @if (cargando()) {
+                <span>Verificando credenciales...</span>
+              } @else {
+                <span>Iniciar Sesión en el Ledger</span>
+              }
+            </button>
+          </form>
+        }
+
+        <!-- MODO 2: SOLICITAR CÓDIGO DE RECUPERACIÓN -->
+        @if (modo() === 'solicitar') {
+          <form (ngSubmit)="onSolicitarRecuperacion()" class="space-y-5">
+            <div>
+              <label class="block text-xs font-semibold uppercase tracking-wider text-slate-300 mb-2">Correo Registrado</label>
+              <input
+                type="email"
+                [(ngModel)]="email"
+                name="emailRecuperacion"
+                required
+                placeholder="usuario@empresa.com"
+                class="w-full px-4 py-2.5 bg-slate-800/80 border border-slate-700 rounded-xl text-sm text-white placeholder-slate-500 focus:outline-none focus:ring-2 focus:ring-indigo-500 focus:border-transparent transition"
+              />
+              <p class="text-[11px] text-slate-400 mt-2">
+                Se generará un código temporal de un solo uso válido por 15 minutos.
+              </p>
+            </div>
+
+            <button
+              type="submit"
+              [disabled]="cargando()"
+              class="w-full py-3 px-4 bg-gradient-to-r from-indigo-500 to-emerald-500 hover:from-indigo-600 hover:to-emerald-600 text-white font-semibold rounded-xl text-sm shadow-lg shadow-indigo-500/25 transition disabled:opacity-50 cursor-pointer"
+            >
+              @if (cargando()) {
+                <span>Generando código...</span>
+              } @else {
+                <span>Solicitar Código de Recuperación</span>
+              }
+            </button>
+
+            <div class="flex items-center justify-between text-xs pt-1">
+              <button
+                type="button"
+                (click)="cambiarModo('login')"
+                class="text-slate-400 hover:text-white transition cursor-pointer"
+              >
+                ← Volver al inicio de sesión
+              </button>
+              <button
+                type="button"
+                (click)="cambiarModo('restablecer')"
+                class="text-indigo-400 hover:text-indigo-300 font-medium transition cursor-pointer"
+              >
+                Ya tengo un código →
+              </button>
+            </div>
+          </form>
+        }
+
+        <!-- MODO 3: RESTABLECER CONTRASEÑA CON CÓDIGO -->
+        @if (modo() === 'restablecer') {
+          <form (ngSubmit)="onRestablecerClave()" class="space-y-4">
+            <div>
+              <label class="block text-xs font-semibold uppercase tracking-wider text-slate-300 mb-1.5">Correo Corporativo</label>
+              <input
+                type="email"
+                [(ngModel)]="email"
+                name="emailReset"
+                required
+                placeholder="usuario@empresa.com"
+                class="w-full px-4 py-2.5 bg-slate-800/80 border border-slate-700 rounded-xl text-sm text-white placeholder-slate-500 focus:outline-none focus:ring-2 focus:ring-indigo-500 focus:border-transparent transition"
+              />
+            </div>
+
+            <div>
+              <label class="block text-xs font-semibold uppercase tracking-wider text-slate-300 mb-1.5">Código de Recuperación</label>
+              <input
+                type="text"
+                [(ngModel)]="codigoRecuperacion"
+                name="codigoRecuperacion"
+                required
+                placeholder="Ej: A1B2C3D4"
+                class="w-full px-4 py-2.5 bg-slate-800/80 border border-slate-700 rounded-xl text-sm text-white font-mono uppercase placeholder-slate-500 focus:outline-none focus:ring-2 focus:ring-indigo-500 focus:border-transparent transition"
+              />
+            </div>
+
+            <div>
+              <label class="block text-xs font-semibold uppercase tracking-wider text-slate-300 mb-1.5">Nueva Contraseña</label>
+              <input
+                type="password"
+                [(ngModel)]="nuevaPassword"
+                name="nuevaPassword"
+                required
+                minlength="8"
+                placeholder="Mínimo 8 caracteres"
+                class="w-full px-4 py-2.5 bg-slate-800/80 border border-slate-700 rounded-xl text-sm text-white placeholder-slate-500 focus:outline-none focus:ring-2 focus:ring-indigo-500 focus:border-transparent transition"
+              />
+            </div>
+
+            <div>
+              <label class="block text-xs font-semibold uppercase tracking-wider text-slate-300 mb-1.5">Confirmar Nueva Contraseña</label>
+              <input
+                type="password"
+                [(ngModel)]="confirmarPassword"
+                name="confirmarPassword"
+                required
+                placeholder="Repita su nueva contraseña"
+                class="w-full px-4 py-2.5 bg-slate-800/80 border border-slate-700 rounded-xl text-sm text-white placeholder-slate-500 focus:outline-none focus:ring-2 focus:ring-indigo-500 focus:border-transparent transition"
+              />
+            </div>
+
+            <button
+              type="submit"
+              [disabled]="cargando()"
+              class="w-full py-3 px-4 bg-gradient-to-r from-indigo-500 to-emerald-500 hover:from-indigo-600 hover:to-emerald-600 text-white font-semibold rounded-xl text-sm shadow-lg shadow-indigo-500/25 transition disabled:opacity-50 cursor-pointer"
+            >
+              @if (cargando()) {
+                <span>Actualizando contraseña...</span>
+              } @else {
+                <span>Restablecer Contraseña</span>
+              }
+            </button>
+
+            <div class="flex items-center justify-between text-xs pt-1">
+              <button
+                type="button"
+                (click)="cambiarModo('solicitar')"
+                class="text-slate-400 hover:text-white transition cursor-pointer"
+              >
+                ← Solicitar otro código
+              </button>
+              <button
+                type="button"
+                (click)="cambiarModo('login')"
+                class="text-indigo-400 hover:text-indigo-300 font-medium transition cursor-pointer"
+              >
+                Ir al login
+              </button>
+            </div>
+          </form>
+        }
 
         <div class="mt-8 pt-6 border-t border-slate-800 text-center">
           <p class="text-[11px] text-slate-500">
@@ -76,15 +235,27 @@ import { AuthService } from '../../../core/services/auth.service';
   `,
 })
 export class LoginComponent {
+  modo = signal<'login' | 'solicitar' | 'restablecer'>('login');
   email = '';
   password = '';
+  codigoRecuperacion = '';
+  nuevaPassword = '';
+  confirmarPassword = '';
+
   cargando = signal(false);
   errorMensaje = signal<string | null>(null);
+  exitoMensaje = signal<string | null>(null);
 
   constructor(
     private readonly authService: AuthService,
     private readonly router: Router,
   ) {}
+
+  cambiarModo(nuevoModo: 'login' | 'solicitar' | 'restablecer'): void {
+    this.modo.set(nuevoModo);
+    this.errorMensaje.set(null);
+    this.exitoMensaje.set(null);
+  }
 
   onLogin(): void {
     if (!this.email || !this.password) {
@@ -94,6 +265,7 @@ export class LoginComponent {
 
     this.cargando.set(true);
     this.errorMensaje.set(null);
+    this.exitoMensaje.set(null);
 
     this.authService.login({ email: this.email, password: this.password }).subscribe({
       next: () => {
@@ -106,5 +278,73 @@ export class LoginComponent {
         this.errorMensaje.set(msg);
       },
     });
+  }
+
+  onSolicitarRecuperacion(): void {
+    if (!this.email) {
+      this.errorMensaje.set('Por favor ingrese su correo registrado.');
+      return;
+    }
+
+    this.cargando.set(true);
+    this.errorMensaje.set(null);
+    this.exitoMensaje.set(null);
+
+    this.authService.solicitarRecuperacion(this.email).subscribe({
+      next: (res) => {
+        this.cargando.set(false);
+        this.modo.set('restablecer');
+        this.exitoMensaje.set(res.message);
+      },
+      error: (err) => {
+        this.cargando.set(false);
+        const msg = err.error?.message || 'No se pudo procesar la solicitud de recuperación.';
+        this.errorMensaje.set(Array.isArray(msg) ? msg.join(' ') : msg);
+      },
+    });
+  }
+
+  onRestablecerClave(): void {
+    if (!this.email || !this.codigoRecuperacion || !this.nuevaPassword) {
+      this.errorMensaje.set('Complete todos los campos obligatorios.');
+      return;
+    }
+
+    if (this.nuevaPassword.length < 8) {
+      this.errorMensaje.set('La nueva contraseña debe tener al menos 8 caracteres.');
+      return;
+    }
+
+    if (this.nuevaPassword !== this.confirmarPassword) {
+      this.errorMensaje.set('Las contraseñas no coinciden.');
+      return;
+    }
+
+    this.cargando.set(true);
+    this.errorMensaje.set(null);
+    this.exitoMensaje.set(null);
+
+    this.authService
+      .restablecerClave({
+        email: this.email,
+        codigo: this.codigoRecuperacion,
+        nueva_password: this.nuevaPassword,
+      })
+      .subscribe({
+        next: (res) => {
+          this.cargando.set(false);
+          this.password = '';
+          this.codigoRecuperacion = '';
+          this.nuevaPassword = '';
+          this.confirmarPassword = '';
+          this.modo.set('login');
+          this.exitoMensaje.set(res.message);
+        },
+        error: (err) => {
+          this.cargando.set(false);
+          const msg = err.error?.message || 'Código inválido o expirado.';
+          this.errorMensaje.set(Array.isArray(msg) ? msg.join(' ') : msg);
+        },
+      });
   }
 }

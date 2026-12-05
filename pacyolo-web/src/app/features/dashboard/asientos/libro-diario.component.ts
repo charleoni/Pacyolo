@@ -6,6 +6,7 @@ import { AuthService } from '../../../core/services/auth.service';
 import { NotificationService } from '../../../core/services/notification.service';
 import { CrearAsientoModalComponent } from './crear-asiento-modal.component';
 import { TablePaginationComponent } from '../../../shared/components/table-pagination.component';
+import { ComprobanteImpresionModalComponent } from '../../../shared/components/comprobante-impresion-modal.component';
 
 interface AsientoLinea {
   id: string;
@@ -34,13 +35,16 @@ interface Asiento {
   total_credito: number;
   estado: string;
   motivo_anulacion?: string;
+  origen_sistema?: string;
+  origen_documento_tipo?: string;
+  origen_documento_id?: string;
   lineas?: AsientoLinea[];
 }
 
 @Component({
   selector: 'app-libro-diario',
   standalone: true,
-  imports: [CommonModule, FormsModule, CrearAsientoModalComponent, TablePaginationComponent],
+  imports: [CommonModule, FormsModule, CrearAsientoModalComponent, TablePaginationComponent, ComprobanteImpresionModalComponent],
   template: `
     <div class="space-y-6">
       <!-- Encabezado con Botón de Creación -->
@@ -73,34 +77,36 @@ interface Asiento {
           <table class="w-full text-left text-xs text-slate-300">
             <thead class="sticky top-0 z-10 bg-slate-950 text-slate-400 uppercase tracking-wider text-[11px] border-b border-slate-800">
               <tr>
-                <th class="py-3 px-4">Comprobante</th>
-                <th class="py-3 px-4">Tipo</th>
-                <th class="py-3 px-4">Fecha Contable</th>
-                <th class="py-3 px-4">Concepto / Glosa</th>
-                <th class="py-3 px-4 text-right">Débitos</th>
-                <th class="py-3 px-4 text-right">Créditos</th>
-                <th class="py-3 px-4 text-center">Estado</th>
-                <th class="py-3 px-4 text-right">Acciones</th>
+                <th class="py-3 px-4 text-left whitespace-nowrap">Comprobante</th>
+                <th class="py-3 px-4 text-left whitespace-nowrap">Tipo</th>
+                <th class="py-3 px-4 text-left whitespace-nowrap">Fecha Contable</th>
+                <th class="py-3 px-4 text-left min-w-[260px] max-w-md xl:max-w-xl">Concepto / Glosa</th>
+                <th class="py-3 px-4 text-right whitespace-nowrap">Débitos</th>
+                <th class="py-3 px-4 text-right whitespace-nowrap">Créditos</th>
+                <th class="py-3 px-4 text-center whitespace-nowrap">Estado</th>
+                <th class="py-3 px-4 text-right whitespace-nowrap w-[270px]">Acciones</th>
               </tr>
             </thead>
             <tbody class="divide-y divide-slate-800/60">
               @for (asiento of asientosPaginados(); track asiento.id) {
                 <tr class="hover:bg-slate-800/30 transition">
-                  <td class="py-3 px-4 font-mono font-bold text-white">{{ asiento.numero_comprobante }}</td>
-                  <td class="py-3 px-4">
+                  <td class="py-3 px-4 font-mono font-bold text-white whitespace-nowrap">{{ asiento.numero_comprobante }}</td>
+                  <td class="py-3 px-4 whitespace-nowrap">
                     <span class="px-2 py-0.5 rounded-full text-[10px] bg-indigo-500/10 text-indigo-400 border border-indigo-500/20 font-semibold">
                       {{ asiento.tipo_comprobante }}
                     </span>
                   </td>
-                  <td class="py-3 px-4 text-slate-400 font-mono">{{ asiento.fecha_contable }}</td>
-                  <td class="py-3 px-4 font-medium text-slate-200">{{ asiento.glosa_general }}</td>
-                  <td class="py-3 px-4 text-right font-mono text-emerald-400 font-semibold">
+                  <td class="py-3 px-4 text-slate-400 font-mono whitespace-nowrap">{{ asiento.fecha_contable }}</td>
+                  <td class="py-3 px-4 font-medium text-slate-200 max-w-xs md:max-w-md truncate" [title]="asiento.glosa_general">
+                    {{ asiento.glosa_general }}
+                  </td>
+                  <td class="py-3 px-4 text-right font-mono text-emerald-400 font-semibold whitespace-nowrap">
                     {{ asiento.total_debito | currency:'COP':'symbol-narrow':'1.0-0' }}
                   </td>
-                  <td class="py-3 px-4 text-right font-mono text-emerald-400 font-semibold">
+                  <td class="py-3 px-4 text-right font-mono text-emerald-400 font-semibold whitespace-nowrap">
                     {{ asiento.total_credito | currency:'COP':'symbol-narrow':'1.0-0' }}
                   </td>
-                  <td class="py-3 px-4 text-center">
+                  <td class="py-3 px-4 text-center whitespace-nowrap">
                     <span
                       [class]="asiento.estado === 'CONTABILIZADO' || asiento.estado === 'REGISTRADO' ? 'bg-emerald-500/10 text-emerald-400 border-emerald-500/20' : 'bg-rose-500/10 text-rose-400 border-rose-500/20'"
                       class="px-2.5 py-0.5 rounded-full text-[10px] font-semibold border"
@@ -108,23 +114,46 @@ interface Asiento {
                       {{ asiento.estado }}
                     </span>
                   </td>
-                  <td class="py-3 px-4 text-right whitespace-nowrap space-x-1.5">
-                    <button
-                      (click)="verDetalle(asiento)"
-                      class="px-2.5 py-1 text-xs text-slate-300 hover:text-white bg-slate-800 hover:bg-slate-700 rounded-lg border border-slate-700 transition"
-                      title="Ver líneas del asiento"
-                    >
-                      Líneas
-                    </button>
+                  <td class="py-3 px-4 text-right whitespace-nowrap w-[270px]">
+                    <div class="inline-flex items-center justify-end gap-1.5">
+                      <button
+                        (click)="imprimirComprobante(asiento)"
+                        class="w-20 py-1 text-xs text-indigo-300 hover:text-white bg-indigo-950/40 hover:bg-indigo-900/50 rounded-lg border border-indigo-800/40 transition inline-flex items-center justify-center gap-1 cursor-pointer shadow-sm"
+                        title="Imprimir Comprobante Oficial (Pilar 2)"
+                      >
+                        <span>🖨️</span>
+                        <span>Imprimir</span>
+                      </button>
 
-                    <button
-                      *ngIf="asiento.estado !== 'ANULADO'"
-                      (click)="abrirModalAnular(asiento)"
-                      class="px-2.5 py-1 text-xs text-rose-400 hover:text-rose-300 bg-rose-950/40 hover:bg-rose-900/50 rounded-lg border border-rose-800/40 transition"
-                      title="Anular con reversión NIIF"
-                    >
-                      Anular
-                    </button>
+                      <button
+                        (click)="verDetalle(asiento)"
+                        class="w-16 py-1 text-xs text-slate-300 hover:text-white bg-slate-800 hover:bg-slate-700 rounded-lg border border-slate-700 transition cursor-pointer shadow-sm inline-flex items-center justify-center"
+                        title="Ver líneas del asiento"
+                      >
+                        Líneas
+                      </button>
+
+                      @if (asiento.estado !== 'ANULADO') {
+                        @if (!asiento.origen_sistema || asiento.origen_sistema === 'MANUAL') {
+                          <button
+                            (click)="abrirModalAnular(asiento)"
+                            class="w-24 py-1 text-xs text-rose-400 hover:text-rose-300 bg-rose-950/40 hover:bg-rose-900/50 rounded-lg border border-rose-800/40 transition cursor-pointer shadow-sm inline-flex items-center justify-center"
+                            title="Anular comprobante manual con reversión NIIF"
+                          >
+                            Anular
+                          </button>
+                        } @else {
+                          <button
+                            (click)="explicarBloqueoAnulacion(asiento)"
+                            class="w-24 py-1 text-xs text-amber-300 hover:text-amber-200 bg-amber-950/40 hover:bg-amber-900/50 rounded-lg border border-amber-800/40 transition inline-flex items-center justify-center gap-1 cursor-pointer shadow-sm truncate"
+                            [title]="'Protegido por Pilar 5 (Integridad Causal): Originado por módulo ' + asiento.origen_sistema"
+                          >
+                            <span>🔒</span>
+                            <span class="truncate">{{ formatearOrigen(asiento.origen_sistema) }}</span>
+                          </button>
+                        }
+                      }
+                    </div>
                   </td>
                 </tr>
               } @empty {
@@ -216,7 +245,14 @@ interface Asiento {
             </div>
           </div>
 
-          <div class="flex justify-end pt-2">
+          <div class="flex justify-end gap-2 pt-2">
+            <button
+              (click)="imprimirComprobante(asientoDetalle()!)"
+              class="px-4 py-2 text-xs font-bold bg-emerald-600 hover:bg-emerald-500 text-white rounded-xl transition inline-flex items-center gap-1.5 cursor-pointer shadow-md"
+            >
+              <span>🖨️</span>
+              <span>Imprimir Comprobante Formal</span>
+            </button>
             <button
               (click)="asientoDetalle.set(null)"
               class="px-4 py-2 text-xs font-semibold bg-slate-800 hover:bg-slate-700 text-slate-200 rounded-xl transition"
@@ -269,6 +305,12 @@ interface Asiento {
           </div>
         </div>
       </div>
+
+      <!-- Modal de Impresión Oficial (Pilar 2 de Gobernanza) -->
+      <app-comprobante-impresion-modal
+        [asiento]="asientoParaImprimir()"
+        [(visible)]="mostrarModalImprimir"
+      />
     </div>
   `,
 })
@@ -286,6 +328,8 @@ export class LibroDiarioComponent implements OnInit {
   mostrarModalCrear = signal<boolean>(false);
   asientoDetalle = signal<Asiento | null>(null);
   asientoAAnular = signal<Asiento | null>(null);
+  asientoParaImprimir = signal<Asiento | null>(null);
+  mostrarModalImprimir = signal<boolean>(false);
   motivoAnulacion = '';
   anulando = signal<boolean>(false);
 
@@ -319,6 +363,40 @@ export class LibroDiarioComponent implements OnInit {
       next: (full) => this.asientoDetalle.set(full),
       error: (err) => console.error('Error cargando detalle de asiento:', err),
     });
+  }
+
+  formatearOrigen(origen?: string): string {
+    if (!origen) return 'Subsistema';
+    const up = origen.toUpperCase();
+    if (up.includes('VENTA')) return 'Ventas';
+    if (up.includes('TESORERIA') || up.includes('CAJA') || up.includes('BANCO')) return 'Tesorería';
+    if (up.includes('CXP') || up.includes('COMPRA')) return 'CxP';
+    if (up.includes('CXC') || up.includes('RECAUDO')) return 'CxC';
+    if (up.includes('INVENTARIO') || up.includes('KARDEX')) return 'Inventario';
+    return origen;
+  }
+
+  explicarBloqueoAnulacion(asiento: Asiento): void {
+    const modulo = this.formatearOrigen(asiento.origen_sistema);
+    this.notificationService.warning(
+      'Anulación Protegida (Pilar 5 de Gobernanza)',
+      `El comprobante ${asiento.numero_comprobante} fue generado automáticamente por el módulo de ${modulo}. Para salvaguardar la consistencia de inventarios, pagos y fondos, cualquier anulación debe gestionarse directamente desde dicho módulo.`
+    );
+  }
+
+  imprimirComprobante(asiento: Asiento): void {
+    if (asiento.lineas && asiento.lineas.length > 0) {
+      this.asientoParaImprimir.set(asiento);
+      this.mostrarModalImprimir.set(true);
+    } else {
+      this.http.get<Asiento>(`http://localhost:3000/api/v1/asientos/${asiento.id}`).subscribe({
+        next: (full) => {
+          this.asientoParaImprimir.set(full);
+          this.mostrarModalImprimir.set(true);
+        },
+        error: (err) => console.error('Error cargando comprobante para impresión:', err),
+      });
+    }
   }
 
   abrirModalAnular(asiento: Asiento): void {

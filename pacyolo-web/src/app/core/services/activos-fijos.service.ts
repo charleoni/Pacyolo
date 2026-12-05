@@ -1,0 +1,79 @@
+import { Injectable, inject } from '@angular/core';
+import { HttpClient, HttpParams } from '@angular/common/http';
+import { Observable } from 'rxjs';
+import { AuthService } from './auth.service';
+
+export interface ActivoFijoItem {
+  id: string;
+  codigo_placa: string;
+  nombre: string;
+  descripcion?: string;
+  categoria: string;
+  ubicacion_fisica?: string;
+  factura_compra_ref?: string;
+  fecha_adquisicion: string;
+  fecha_inicio_depreciacion: string;
+  costo_adquisicion: number;
+  valor_salvamento: number;
+  vida_util_meses: number;
+  depreciacion_acumulada: number;
+  deterioro_acumulado: number;
+  valor_en_libros: number;
+  estado: 'ACTIVO' | 'TOTALMENTE_DEPRECIADO' | 'DADO_DE_BAJA' | 'VENDIDO';
+  proveedor?: { id: string; razon_social?: string; nombre_completo?: string; numero_identificacion?: string };
+  cuenta_activo?: { id: string; codigo: string; nombre: string };
+  cuenta_depreciacion_gasto?: { id: string; codigo: string; nombre: string };
+  cuenta_depreciacion_acumulada?: { id: string; codigo: string; nombre: string };
+  created_at: string;
+}
+
+@Injectable({ providedIn: 'root' })
+export class ActivosFijosService {
+  private readonly http = inject(HttpClient);
+  private readonly authService = inject(AuthService);
+  private readonly apiUrl = 'http://localhost:3000/api/v1/activos-fijos';
+
+  private getEmpresaId(): string {
+    return this.authService.empresaActiva()?.empresa_id || '';
+  }
+
+  listarActivos(): Observable<ActivoFijoItem[]> {
+    const params = new HttpParams().set('empresa_id', this.getEmpresaId());
+    return this.http.get<ActivoFijoItem[]>(this.apiUrl, { params });
+  }
+
+  obtenerDetalle(id: string): Observable<any> {
+    const params = new HttpParams().set('empresa_id', this.getEmpresaId());
+    return this.http.get<any>(`${this.apiUrl}/${id}`, { params });
+  }
+
+  crearActivo(payload: any): Observable<ActivoFijoItem> {
+    return this.http.post<ActivoFijoItem>(this.apiUrl, {
+      ...payload,
+      empresa_id: this.getEmpresaId(),
+    });
+  }
+
+  ejecutarDepreciacionMensual(anio: number, mes: number, fecha_comprobante: string): Observable<any> {
+    return this.http.post<any>(`${this.apiUrl}/depreciar-mes`, {
+      empresa_id: this.getEmpresaId(),
+      anio,
+      mes,
+      fecha_comprobante,
+    });
+  }
+
+  registrarDeterioro(id: string, payload: any): Observable<any> {
+    return this.http.post<any>(`${this.apiUrl}/${id}/deterioro`, {
+      ...payload,
+      empresa_id: this.getEmpresaId(),
+    });
+  }
+
+  darDeBajaOEnajenar(id: string, payload: any): Observable<any> {
+    return this.http.post<any>(`${this.apiUrl}/${id}/baja`, {
+      ...payload,
+      empresa_id: this.getEmpresaId(),
+    });
+  }
+}
