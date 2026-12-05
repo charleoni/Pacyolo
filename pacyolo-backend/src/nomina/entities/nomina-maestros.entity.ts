@@ -1,0 +1,166 @@
+import {
+  Entity,
+  PrimaryGeneratedColumn,
+  Column,
+  CreateDateColumn,
+  UpdateDateColumn,
+  ManyToOne,
+  JoinColumn,
+  Unique,
+  Index,
+} from 'typeorm';
+import { Empresa } from '../../empresas/entities/empresa.entity.js';
+import { Tercero } from '../../terceros/entities/tercero.entity.js';
+
+@Entity({ name: 'nom_parametros_anuales', schema: 'contabilidad' })
+@Unique(['empresa_id', 'anio'])
+export class NominaParametroAnual {
+  @PrimaryGeneratedColumn('uuid')
+  id: string;
+
+  @Column({ type: 'uuid' })
+  empresa_id: string;
+
+  @ManyToOne(() => Empresa, { onDelete: 'CASCADE' })
+  @JoinColumn({ name: 'empresa_id' })
+  empresa: Empresa;
+
+  @Column({ type: 'int' })
+  anio: number;
+
+  @Column({ type: 'decimal', precision: 16, scale: 2, default: 1423500 })
+  smmlv: number;
+
+  @Column({ type: 'decimal', precision: 16, scale: 2, default: 200000 })
+  auxilio_transporte: number;
+
+  @Column({ type: 'decimal', precision: 16, scale: 2, default: 49799 })
+  uvt: number;
+
+  @Column({ type: 'boolean', default: true })
+  aplica_exoneracion_art_114_1: boolean;
+
+  @Column({ type: 'uuid', nullable: true })
+  cuenta_sueldos_gasto_id?: string | null; // 510506
+
+  @Column({ type: 'uuid', nullable: true })
+  cuenta_aux_transporte_gasto_id?: string | null; // 510527
+
+  @Column({ type: 'uuid', nullable: true })
+  cuenta_aportes_gasto_id?: string | null; // 510568 / 510570
+
+  @Column({ type: 'uuid', nullable: true })
+  cuenta_provisiones_gasto_id?: string | null; // 510530 / 510536
+
+  @Column({ type: 'uuid', nullable: true })
+  cuenta_salarios_por_pagar_id?: string | null; // 250505
+
+  @Column({ type: 'uuid', nullable: true })
+  cuenta_aportes_por_pagar_id?: string | null; // 237005 / 238030
+
+  @Column({ type: 'uuid', nullable: true })
+  cuenta_retefuente_laboral_id?: string | null; // 236505
+
+  @Column({ type: 'uuid', nullable: true })
+  cuenta_provisiones_pasivo_id?: string | null; // 261005
+
+  @CreateDateColumn({ type: 'timestamptz' })
+  created_at: Date;
+
+  @UpdateDateColumn({ type: 'timestamptz' })
+  updated_at: Date;
+}
+
+export enum TipoContratoLaboral {
+  TERMINO_FIJO = 'TERMINO_FIJO',
+  TERMINO_INDEFINIDO = 'TERMINO_INDEFINIDO',
+  OBRA_LABOR = 'OBRA_LABOR',
+  APRENDIZAJE_SENA = 'APRENDIZAJE_SENA',
+  PRACTICAS = 'PRACTICAS',
+}
+
+export enum NivelRiesgoArl {
+  I = 'I',
+  II = 'II',
+  III = 'III',
+  IV = 'IV',
+  V = 'V',
+}
+
+export enum EstadoContratoLaboral {
+  ACTIVO = 'ACTIVO',
+  RETIRADO = 'RETIRADO',
+}
+
+@Entity({ name: 'nom_contratos', schema: 'contabilidad' })
+@Unique(['empresa_id', 'codigo_contrato'])
+@Index(['empresa_id', 'estado'])
+export class NominaContrato {
+  @PrimaryGeneratedColumn('uuid')
+  id: string;
+
+  @Column({ type: 'uuid' })
+  empresa_id: string;
+
+  @ManyToOne(() => Empresa, { onDelete: 'CASCADE' })
+  @JoinColumn({ name: 'empresa_id' })
+  empresa: Empresa;
+
+  @Column({ type: 'uuid' })
+  tercero_id: string;
+
+  @ManyToOne(() => Tercero)
+  @JoinColumn({ name: 'tercero_id' })
+  empleado: Tercero;
+
+  @Column({ type: 'varchar', length: 40 })
+  codigo_contrato: string;
+
+  @Column({ type: 'enum', enum: TipoContratoLaboral, default: TipoContratoLaboral.TERMINO_INDEFINIDO })
+  tipo_contrato: TipoContratoLaboral;
+
+  @Column({ type: 'varchar', length: 120 })
+  cargo: string;
+
+  @Column({ type: 'decimal', precision: 16, scale: 2 })
+  salario_basico: number;
+
+  @Column({ type: 'boolean', default: false })
+  es_salario_integral: boolean;
+
+  @Column({ type: 'boolean', default: true })
+  aplica_auxilio_transporte: boolean;
+
+  @Column({ type: 'enum', enum: NivelRiesgoArl, default: NivelRiesgoArl.I })
+  nivel_riesgo_arl: NivelRiesgoArl;
+
+  @Column({ type: 'varchar', length: 120, nullable: true })
+  eps_nombre?: string | null;
+
+  @Column({ type: 'varchar', length: 120, nullable: true })
+  afp_nombre?: string | null;
+
+  @Column({ type: 'varchar', length: 120, nullable: true })
+  arl_nombre?: string | null;
+
+  @Column({ type: 'varchar', length: 120, nullable: true })
+  caja_compensacion_nombre?: string | null;
+
+  @Column({ type: 'date' })
+  fecha_ingreso: Date;
+
+  @Column({ type: 'date', nullable: true })
+  fecha_retiro?: Date | null;
+
+  @Column({ type: 'uuid', nullable: true })
+  centro_costo_id?: string | null;
+
+  @Column({ type: 'enum', enum: EstadoContratoLaboral, default: EstadoContratoLaboral.ACTIVO })
+  estado: EstadoContratoLaboral;
+
+  @CreateDateColumn({ type: 'timestamptz' })
+  created_at: Date;
+
+  @UpdateDateColumn({ type: 'timestamptz' })
+  updated_at: Date;
+}

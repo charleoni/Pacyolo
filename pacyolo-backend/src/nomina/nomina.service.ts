@@ -1,0 +1,422 @@
+import {
+  Injectable,
+  BadRequestException,
+  NotFoundException,
+  ConflictException,
+} from '@nestjs/common';
+import { InjectRepository } from '@nestjs/typeorm';
+import { Repository, Like } from 'typeorm';
+import {
+  NominaParametroAnual,
+  NominaContrato,
+  EstadoContratoLaboral,
+} from './entities/nomina-maestros.entity.js';
+import {
+  NominaPeriodo,
+  NominaDetalle,
+  EstadoNominaPeriodo,
+} from './entities/nomina-liquidacion.entity.js';
+import { PucCuenta } from '../puc/entities/puc.entity.js';
+import { Empresa } from '../empresas/entities/empresa.entity.js';
+import { AsientosService } from '../asientos/asientos.service.js';
+import { TipoComprobante } from '../asientos/entities/asiento.entity.js';
+import { AuditoriaService } from '../auditoria/auditoria.service.js';
+import {
+  UpsertParametroNominaDto,
+  CreateNominaContratoDto,
+  LiquidarNominaDto,
+  PagarNominaDto,
+} from './dto/nomina.dto.js';
+import {
+  liquidarDetalleEmpleado,
+  generarXmlYCuneNominaDian,
+} from './nomina-calculo.helper.js';
+
+@Injectable()
+export class NominaService {
+  constructor(
+    @InjectRepository(NominaParametroAnual)
+    private readonly paramRepo: Repository<NominaParametroAnual>,
+    @InjectRepository(NominaContrato)
+    private readonly contratoRepo: Repository<NominaContrato>,
+    @InjectRepository(NominaPeriodo)
+    private readonly periodoRepo: Repository<NominaPeriodo>,
+    @InjectRepository(NominaDetalle)
+    private readonly detalleRepo: Repository<NominaDetalle>,
+    @InjectRepository(PucCuenta)
+    private readonly pucRepo: Repository<PucCuenta>,
+    @InjectRepository(Empresa)
+    private readonly empresaRepo: Repository<Empresa>,
+    private readonly asientosService: AsientosService,
+    private readonly auditoriaService: AuditoriaService,
+  ) {}
+
+  private async resolverCuenta(
+    empresaId: string,
+    idExplicito: string | null | undefined,
+    codigosFallback: string[],
+    prefijoFallback: string,
+    etiqueta: string,
+  ): Promise<string> {
+    if (idExplicito) return idExplicito;
+    for (const cod of codigosFallback) {
+      const exacta = await this.pucRepo.findOne({
+        where: { empresa_id: empresaId, codigo: cod, permite_movimiento: true },
+      });
+      if (exacta) return exacta.id;
+    }
+    const porPrefijo = await this.pucRepo.findOne({
+      where: {
+        empresa_id: empresaId,
+        codigo: Like(`${prefijoFallback}%`),
+        permite_movimiento: true,
+      },
+      order: { codigo: 'ASC' },
+    });
+    if (!porPrefijo) {
+      throw new BadRequestException(
+        `No se encontró cuenta PUC auxiliar para [${etiqueta}] (${codigosFallback.join(' / ')}). Configúrela en Parámetros de Nómina.`,
+      );
+    }
+    return porPrefijo.id;
+  }
+
+  async obtenerParametros(empresaId: string, anio: number): Promise<NominaParametroAnual> {
+    let param = await this.paramRepo.findOne({ where: { empresa_id: empresaId, anio } });
+    if (!param) {
+      param = this.paramRepo.create({
+        empresa_id: empresaId,
+        anio,
+        smmlv: 1423500,
+        auxilio_transporte: 200000,
+        uvt: 49799,
+        aplica_exoneracion_art_114_1: true,
+      });
+    }
+    return param;
+  }
+
+  async guardarParametros(dto: UpsertParametroNominaDto): Promise<NominaParametroAnual> {
+    let param = await this.paramRepo.findOne({
+      where: { empresa_id: dto.empresa_id, anio: dto.anio },
+    });
+    if (!param) {
+      param = this.paramRepo.create({ ...dto });
+    } else {
+      Object.assign(param, dto);
+    }
+    return await this.paramRepo.save(param);
+  }
+
+  async listarContratos(empresaId: string): Promise<NominaContrato[]> {
+    return await this.contratoRepo.find({
+      where: { empresa_id: empresaId },
+      relations: { empleado: true },
+      order: { codigo_contrato: 'ASC' },
+    });
+  }
+
+  async crearContrato(dto: CreateNominaContratoDto, usuario?: any): Promise<NominaContrato> {
+    const existente = await this.contratoRepo.findOne({
+      where: { empresa_id: dto.empresa_id, codigo_contrato: dto.codigo_contrato.trim() },
+    });
+    if (existente) {
+      throw new ConflictException(`Ya existe un contrato con el código ${dto.codigo_contrato}.`);
+    }
+
+    const contrato = this.contratoRepo.create({
+      ...dto,
+      codigo_contrato: dto.codigo_contrato.trim(),
+      fecha_ingreso: new Date(dto.fecha_ingreso),
+      estado: EstadoContratoLaboral.ACTIVO,
+    });
+    const guardado = await this.contratoRepo.save(contrato);
+
+    await this.auditoriaService.registrarLog({
+      empresa_id: dto.empresa_id,
+      usuario_id: usuario?.id || usuario?.sub || null,
+      usuario_email: usuario?.email || 'sistema@pacyolo.com',
+      metodo_http: 'POST',
+      ruta: '/api/v1/nomina/contratos',
+      accion: 'CREAR_CONTRATO_NOMINA',
+      modulo: 'NOMINA',
+      entidad_id: guardado.id,
+      datos_nuevos: { codigo_contrato: guardado.codigo_contrato, salario_basico: guardado.salario_basico },
+    });
+
+    return guardado;
+  }
+
+  async listarPeriodos(empresaId: string): Promise<NominaPeriodo[]> {
+    return await this.periodoRepo.find({
+      where: { empresa_id: empresaId },
+      relations: { detalles: { contrato: { empleado: true } } },
+      order: { anio: 'DESC', mes: 'DESC', numero_periodo: 'DESC' },
+    });
+  }
+
+  async liquidarPeriodo(dto: LiquidarNominaDto, usuario?: any): Promise<NominaPeriodo> {
+    const contratos = await this.contratoRepo.find({
+      where: { empresa_id: dto.empresa_id, estado: EstadoContratoLaboral.ACTIVO },
+      relations: { empleado: true },
+    });
+
+    if (contratos.length === 0) {
+      throw new BadRequestException('No hay contratos laborales activos para liquidar.');
+    }
+
+    const param = await this.obtenerParametros(dto.empresa_id, dto.anio);
+    let periodo = await this.periodoRepo.findOne({
+      where: {
+        empresa_id: dto.empresa_id,
+        anio: dto.anio,
+        mes: dto.mes,
+        numero_periodo: dto.numero_periodo,
+      },
+      relations: { detalles: true },
+    });
+
+    if (periodo && periodo.estado !== EstadoNominaPeriodo.BORRADOR) {
+      throw new BadRequestException(
+        `El período de nómina ${dto.anio}-${dto.mes} (${dto.numero_periodo}) ya está en estado ${periodo.estado} y no puede recalcularse.`,
+      );
+    }
+
+    if (!periodo) {
+      periodo = this.periodoRepo.create({
+        empresa_id: dto.empresa_id,
+        anio: dto.anio,
+        mes: dto.mes,
+        numero_periodo: dto.numero_periodo,
+        frecuencia: dto.frecuencia,
+        fecha_inicio: new Date(dto.fecha_inicio),
+        fecha_fin: new Date(dto.fecha_fin),
+        fecha_pago: new Date(dto.fecha_pago),
+        estado: EstadoNominaPeriodo.BORRADOR,
+        created_by: usuario?.id || usuario?.sub || null,
+      });
+      periodo = await this.periodoRepo.save(periodo);
+    } else {
+      await this.detalleRepo.delete({ nomina_periodo_id: periodo.id });
+    }
+
+    const novedadesMap = new Map((dto.novedades || []).map((n) => [n.contrato_id, n]));
+    let totalDevengado = 0;
+    let totalDeducido = 0;
+    let totalNeto = 0;
+    let totalAportes = 0;
+    let totalProvisiones = 0;
+
+    const detallesGuardados: NominaDetalle[] = [];
+    for (const c of contratos) {
+      const nov = novedadesMap.get(c.id);
+      const calc = liquidarDetalleEmpleado(c, param, nov);
+      const det = this.detalleRepo.create({
+        nomina_periodo_id: periodo.id,
+        contrato_id: c.id,
+        ...calc,
+        estado_dian: 'PENDIENTE',
+      });
+      const savedDet = await this.detalleRepo.save(det);
+      detallesGuardados.push(savedDet);
+
+      totalDevengado += calc.total_devengado;
+      totalDeducido += calc.total_deducido;
+      totalNeto += calc.neto_pagar;
+      totalAportes += calc.total_aportes_patronales;
+      totalProvisiones += calc.total_provisiones;
+    }
+
+    periodo.total_devengado = Number(totalDevengado.toFixed(2));
+    periodo.total_deducido = Number(totalDeducido.toFixed(2));
+    periodo.total_neto_pagar = Number(totalNeto.toFixed(2));
+    periodo.total_aportes_patronales = Number(totalAportes.toFixed(2));
+    periodo.total_provisiones = Number(totalProvisiones.toFixed(2));
+    periodo.detalles = detallesGuardados;
+
+    return await this.periodoRepo.save(periodo);
+  }
+
+  /**
+   * Causa contablemente la nómina (CAU) y genera XML + CUNE DIAN por cada empleado
+   */
+  async causarPeriodo(empresaId: string, periodoId: string, usuario?: any) {
+    const periodo = await this.periodoRepo.findOne({
+      where: { id: periodoId, empresa_id: empresaId },
+      relations: { detalles: { contrato: { empleado: true } } },
+    });
+    if (!periodo) throw new NotFoundException(`Período de nómina ${periodoId} no encontrado.`);
+    if (periodo.estado !== EstadoNominaPeriodo.BORRADOR) {
+      throw new BadRequestException(`Solo se pueden causar nóminas en estado BORRADOR.`);
+    }
+
+    const param = await this.obtenerParametros(empresaId, periodo.anio);
+    const empresa = await this.empresaRepo.findOne({ where: { id: empresaId } });
+
+    const ctaSueldos = await this.resolverCuenta(empresaId, param.cuenta_sueldos_gasto_id, ['510506', '5105'], '5105', 'Gasto Sueldos');
+    const ctaAuxTransp = await this.resolverCuenta(empresaId, param.cuenta_aux_transporte_gasto_id, ['510527', '5105'], '5105', 'Gasto Auxilio Transporte');
+    const ctaAportesGasto = await this.resolverCuenta(empresaId, param.cuenta_aportes_gasto_id, ['510568', '510570', '5105'], '5105', 'Gasto Aportes');
+    const ctaProvGasto = await this.resolverCuenta(empresaId, param.cuenta_provisiones_gasto_id, ['510530', '5105'], '5105', 'Gasto Provisiones');
+    const ctaSalariosPagar = await this.resolverCuenta(empresaId, param.cuenta_salarios_por_pagar_id, ['250505', '2505'], '2505', 'Salarios por Pagar');
+    const ctaAportesPagar = await this.resolverCuenta(empresaId, param.cuenta_aportes_por_pagar_id, ['237005', '2370', '2380'], '2370', 'Aportes por Pagar');
+    const ctaRetefuente = await this.resolverCuenta(empresaId, param.cuenta_retefuente_laboral_id, ['236505', '2365'], '2365', 'Retefuente Laboral');
+    const ctaProvPasivo = await this.resolverCuenta(empresaId, param.cuenta_provisiones_pasivo_id, ['261005', '2610'], '2610', 'Provisiones Prestaciones');
+
+    const totalAux = Number(periodo.detalles.reduce((a, d) => a + Number(d.auxilio_transporte_periodo), 0).toFixed(2));
+    const totalSueldosYExtras = Number((Number(periodo.total_devengado) - totalAux).toFixed(2));
+    const totalAportesPat = Number(periodo.total_aportes_patronales);
+    const totalProv = Number(periodo.total_provisiones);
+    const totalRete = Number(periodo.detalles.reduce((a, d) => a + Number(d.deduccion_retefuente), 0).toFixed(2));
+    const totalDedSinRete = Number((Number(periodo.total_deducido) - totalRete).toFixed(2));
+    const totalAportesYPasivoSS = Number((totalDedSinRete + totalAportesPat).toFixed(2));
+    const totalNeto = Number(periodo.total_neto_pagar);
+
+    const refNom = `NOM-${periodo.anio}${String(periodo.mes).padStart(2, '0')}-${periodo.numero_periodo}`;
+    const lineas: any[] = [];
+
+    if (totalSueldosYExtras > 0) {
+      lineas.push({ cuenta_id: ctaSueldos, debito: totalSueldosYExtras, credito: 0, glosa_detalle: `Sueldos y devengos ${refNom}`, documento_referencia: refNom });
+    }
+    if (totalAux > 0) {
+      lineas.push({ cuenta_id: ctaAuxTransp, debito: totalAux, credito: 0, glosa_detalle: `Auxilio de transporte ${refNom}`, documento_referencia: refNom });
+    }
+    if (totalAportesPat > 0) {
+      lineas.push({ cuenta_id: ctaAportesGasto, debito: totalAportesPat, credito: 0, glosa_detalle: `Seguridad social y parafiscales ${refNom}`, documento_referencia: refNom });
+    }
+    if (totalProv > 0) {
+      lineas.push({ cuenta_id: ctaProvGasto, debito: totalProv, credito: 0, glosa_detalle: `Provisiones prestaciones sociales ${refNom}`, documento_referencia: refNom });
+    }
+    if (totalNeto > 0) {
+      lineas.push({ cuenta_id: ctaSalariosPagar, debito: 0, credito: totalNeto, glosa_detalle: `Salarios netos por pagar ${refNom}`, documento_referencia: refNom });
+    }
+    if (totalAportesYPasivoSS > 0) {
+      lineas.push({ cuenta_id: ctaAportesPagar, debito: 0, credito: totalAportesYPasivoSS, glosa_detalle: `Aportes SS, parafiscales y deducciones ${refNom}`, documento_referencia: refNom });
+    }
+    if (totalRete > 0) {
+      lineas.push({ cuenta_id: ctaRetefuente, debito: 0, credito: totalRete, glosa_detalle: `Retención en la fuente laboral ${refNom}`, documento_referencia: refNom });
+    }
+    if (totalProv > 0) {
+      lineas.push({ cuenta_id: ctaProvPasivo, debito: 0, credito: totalProv, glosa_detalle: `Pasivo provisiones prestaciones ${refNom}`, documento_referencia: refNom });
+    }
+
+    const fechaContable = new Date(periodo.fecha_fin).toISOString().split('T')[0];
+    const asiento = await this.asientosService.create({
+      empresa_id: empresaId,
+      tipo_comprobante: TipoComprobante.CAU,
+      fecha_contable: fechaContable,
+      glosa_general: `Causación Nómina Electrónica ${refNom} (${periodo.detalles.length} empleados)`,
+      origen_sistema: 'NOMINA',
+      origen_documento_tipo: 'CAUSACION_NOMINA',
+      origen_documento_id: periodo.id,
+      created_by: usuario?.id || usuario?.sub,
+      lineas,
+    });
+
+    // Generar XML DIAN + CUNE para cada detalle
+    for (const det of periodo.detalles) {
+      const { cune, xml } = generarXmlYCuneNominaDian({
+        empresaNit: empresa?.nit || '900000000',
+        empresaRazonSocial: empresa?.razon_social || 'EMPRESA',
+        numeroDocumento: `${refNom}-${det.contrato?.codigo_contrato || det.id.slice(0, 6)}`,
+        fechaGen: fechaContable,
+        empleadoDocumento: det.contrato?.empleado?.numero_identificacion || '0',
+        empleadoNombre: det.contrato?.empleado?.nombre_completo || 'EMPLEADO',
+        devengadoTotal: Number(det.total_devengado),
+        deducidoTotal: Number(det.total_deducido),
+        comprobanteTotal: Number(det.neto_pagar),
+      });
+      det.cune = cune;
+      det.xml_dian = xml;
+      det.estado_dian = 'GENERADO';
+      await this.detalleRepo.save(det);
+    }
+
+    periodo.asiento_causacion_id = asiento.id;
+    periodo.estado = EstadoNominaPeriodo.CAUSADA;
+    const guardado = await this.periodoRepo.save(periodo);
+
+    await this.auditoriaService.registrarLog({
+      empresa_id: empresaId,
+      usuario_id: usuario?.id || usuario?.sub || null,
+      usuario_email: usuario?.email || 'sistema@pacyolo.com',
+      metodo_http: 'POST',
+      ruta: `/api/v1/nomina/periodos/${periodoId}/causar`,
+      accion: 'CAUSAR_NOMINA_ELECTRONICA',
+      modulo: 'NOMINA',
+      entidad_id: periodo.id,
+      datos_nuevos: {
+        numero_comprobante: asiento.numero_comprobante,
+        total_neto_pagar: periodo.total_neto_pagar,
+      },
+    });
+
+    return { periodo: guardado, asiento };
+  }
+
+  /**
+   * Paga la nómina causada mediante Comprobante de Egreso (EGR) bancario
+   */
+  async pagarPeriodo(periodoId: string, dto: PagarNominaDto, usuario?: any) {
+    const periodo = await this.periodoRepo.findOne({
+      where: { id: periodoId, empresa_id: dto.empresa_id },
+    });
+    if (!periodo) throw new NotFoundException(`Período de nómina ${periodoId} no encontrado.`);
+    if (periodo.estado !== EstadoNominaPeriodo.CAUSADA) {
+      throw new BadRequestException('La nómina debe estar en estado CAUSADA antes de emitir el pago.');
+    }
+
+    const param = await this.obtenerParametros(dto.empresa_id, periodo.anio);
+    const ctaSalariosPagar = await this.resolverCuenta(dto.empresa_id, param.cuenta_salarios_por_pagar_id, ['250505', '2505'], '2505', 'Salarios por Pagar');
+    const neto = Number(periodo.total_neto_pagar);
+    const refNom = `NOM-${periodo.anio}${String(periodo.mes).padStart(2, '0')}-${periodo.numero_periodo}`;
+
+    const asientoPago = await this.asientosService.create({
+      empresa_id: dto.empresa_id,
+      tipo_comprobante: TipoComprobante.EGR,
+      fecha_contable: dto.fecha_egreso,
+      glosa_general: `Pago de Nómina ${refNom}`,
+      origen_sistema: 'NOMINA',
+      origen_documento_tipo: 'PAGO_NOMINA',
+      origen_documento_id: `PAGO-${periodo.id}`,
+      created_by: usuario?.id || usuario?.sub,
+      lineas: [
+        {
+          cuenta_id: ctaSalariosPagar,
+          debito: neto,
+          credito: 0,
+          glosa_detalle: `Cancelación salarios por pagar ${refNom}`,
+          documento_referencia: refNom,
+        },
+        {
+          cuenta_id: dto.cuenta_banco_pago_id,
+          debito: 0,
+          credito: neto,
+          glosa_detalle: `Giro bancario pago nómina ${refNom}`,
+          documento_referencia: refNom,
+        },
+      ],
+    });
+
+    periodo.asiento_pago_id = asientoPago.id;
+    periodo.estado = EstadoNominaPeriodo.PAGADA;
+    const guardado = await this.periodoRepo.save(periodo);
+
+    return { periodo: guardado, asiento: asientoPago };
+  }
+
+  async obtenerXmlDetalle(empresaId: string, detalleId: string) {
+    const det = await this.detalleRepo.findOne({
+      where: { id: detalleId },
+      relations: { periodo: true, contrato: { empleado: true } },
+    });
+    if (!det || det.periodo?.empresa_id !== empresaId) {
+      throw new NotFoundException(`Detalle de nómina ${detalleId} no encontrado.`);
+    }
+    return {
+      id: det.id,
+      cune: det.cune,
+      estado_dian: det.estado_dian,
+      xml_dian: det.xml_dian,
+    };
+  }
+}

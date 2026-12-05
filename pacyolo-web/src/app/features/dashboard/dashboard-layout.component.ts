@@ -170,6 +170,16 @@ import { EmpresaSesion } from '../../core/models/auth.model';
                 <span>🏢</span>
                 <span>Activos Fijos (PPE)</span>
               </a>
+
+              <a
+                routerLink="/dashboard/nomina"
+                routerLinkActive="bg-indigo-600/20 text-indigo-300 font-semibold border-l-2 border-indigo-500"
+                (click)="cerrarMenus()"
+                class="flex items-center gap-2.5 px-3 py-2 text-xs text-slate-300 hover:bg-slate-800/80 hover:text-white transition cursor-pointer"
+              >
+                <span>🧾</span>
+                <span>Nómina Electrónica</span>
+              </a>
             </div>
           }
         </div>
@@ -390,7 +400,8 @@ export class DashboardLayoutComponent {
       url.includes('/dashboard/asientos') ||
       url.includes('/dashboard/borradores') ||
       url.includes('/dashboard/cierres') ||
-      url.includes('/dashboard/activos-fijos')
+      url.includes('/dashboard/activos-fijos') ||
+      url.includes('/dashboard/nomina')
     );
   }
 

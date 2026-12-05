@@ -135,11 +135,11 @@
 - **Deterioro y Bajas:** Retiro por obsolescencia, deterioro NIC 36 y cálculo de utilidad/pérdida en enajenación de activos fijos (`[X]` Completado 2026-12-04).
 - **Frontend Angular (Signals + Enterprise Lookup + Impresión Ficha Técnica):** Vista `/dashboard/activos-fijos` (`[X]` Completado 2026-12-04).
 
-### 📌 SPRINT 13: Nómina Electrónica & Seguridad Social (UGPP / DIAN)
-- **Contratos Laborales & Devengos:** Sueldo básico, auxilio de transporte, horas extras diurnas/nocturnas/festivas, recargos y bonificaciones.
-- **Deducciones de Ley:** Salud (4%), Pensión (4%), Fondo de Solidaridad Pensional, retención en la fuente laboral (Procedimiento 1 / 2).
-- **Aportes Patronales & Provisiones:** EPS patronal, Pensión (12%), ARL, Parafiscales (SENA, ICBF, Caja) y provisión de Cesantías, Intereses, Prima y Vacaciones.
-- **Contabilización Automática & Transmisión DIAN:** Asiento contable de nómina y generación del XML / CUNE para la DIAN.
+### 📌 SPRINT 13: Nómina Electrónica & Seguridad Social (UGPP / DIAN) `[CERRADO & CERTIFICADO]`
+- **Contratos Laborales & Devengos:** Sueldo básico, auxilio de transporte, horas extras diurnas/nocturnas/festivas, recargos y bonificaciones (`[X]` Completado 2026-12-04).
+- **Deducciones de Ley:** Salud (4%), Pensión (4%), Fondo de Solidaridad Pensional, retención en la fuente laboral Art. 383 (`[X]` Completado 2026-12-04).
+- **Aportes Patronales & Provisiones:** EPS patronal (con exoneración Art. 114-1), Pensión (12%), ARL (I–V), Parafiscales y provisión de Cesantías, Intereses, Prima y Vacaciones (`[X]` Completado 2026-12-04).
+- **Contabilización Automática & Transmisión DIAN:** Asiento `CAU` de nómina, pago `EGR`, Desprendible imprimible y generación XML / CUNE SHA-384 (`[X]` Completado 2026-12-04).
 
 ### 📌 SPRINT 14: Módulo Tributario, Liquidación de Impuestos & Información Exógena DIAN (Medios Magnéticos)
 - **Mapeo de PUC a Conceptos DIAN:** Configuración de cuentas auxiliares hacia los conceptos de información exógena.
