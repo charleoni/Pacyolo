@@ -1,6 +1,7 @@
-import { Component, signal } from '@angular/core';
+import { Component, OnInit, inject, signal } from '@angular/core';
 import { CommonModule } from '@angular/common';
 import { FormsModule } from '@angular/forms';
+import { DomSanitizer, SafeUrl } from '@angular/platform-browser';
 import { Router } from '@angular/router';
 import { AuthService } from '../../../core/services/auth.service';
 
@@ -86,6 +87,43 @@ import { AuthService } from '../../../core/services/auth.service';
                 >
                   {{ verPassword() ? '🙈' : '👁️' }}
                 </button>
+              </div>
+            </div>
+
+            <!-- CAPTCHA 5 DÍGITOS -->
+            <div>
+              <div class="flex items-center justify-between mb-2">
+                <label class="block text-xs font-semibold uppercase tracking-wider text-slate-300">Verificación (5 Dígitos)</label>
+                <button
+                  type="button"
+                  (click)="cargarCaptcha()"
+                  class="text-xs text-indigo-400 hover:text-indigo-300 font-medium transition cursor-pointer"
+                >
+                  🔄 Nuevo código
+                </button>
+              </div>
+              <div class="flex items-center gap-3">
+                @if (captchaImgUrl()) {
+                  <img
+                    [src]="captchaImgUrl()"
+                    alt="Código CAPTCHA de 5 dígitos"
+                    class="h-[46px] w-[160px] rounded-xl border border-slate-700 shrink-0 select-none"
+                  />
+                } @else {
+                  <div class="h-[46px] w-[160px] rounded-xl border border-slate-700 bg-slate-950 flex items-center justify-center text-xs text-slate-500 shrink-0">
+                    Cargando...
+                  </div>
+                }
+                <input
+                  type="text"
+                  inputmode="numeric"
+                  maxlength="5"
+                  [(ngModel)]="captchaCodigo"
+                  name="captchaCodigo"
+                  required
+                  placeholder="5 dígitos"
+                  class="w-full px-4 py-2.5 bg-slate-800/80 border border-slate-700 rounded-xl text-center text-base font-mono font-bold tracking-[0.35em] text-white placeholder-slate-500 focus:outline-none focus:ring-2 focus:ring-indigo-500 focus:border-transparent transition"
+                />
               </div>
             </div>
 
@@ -262,10 +300,13 @@ import { AuthService } from '../../../core/services/auth.service';
     </div>
   `,
 })
-export class LoginComponent {
+export class LoginComponent implements OnInit {
   modo = signal<'login' | 'solicitar' | 'restablecer'>('login');
   email = '';
   password = '';
+  captchaCodigo = '';
+  captchaToken = '';
+  captchaImgUrl = signal<SafeUrl | null>(null);
   codigoRecuperacion = '';
   nuevaPassword = '';
   confirmarPassword = '';
@@ -277,15 +318,37 @@ export class LoginComponent {
   verNuevaPassword = signal(false);
   verConfirmarPassword = signal(false);
 
+  private readonly sanitizer = inject(DomSanitizer);
+
   constructor(
     private readonly authService: AuthService,
     private readonly router: Router,
   ) {}
 
+  ngOnInit(): void {
+    this.cargarCaptcha();
+  }
+
+  cargarCaptcha(): void {
+    this.captchaCodigo = '';
+    this.authService.obtenerCaptcha().subscribe({
+      next: (res) => {
+        this.captchaToken = res.captcha_token;
+        this.captchaImgUrl.set(this.sanitizer.bypassSecurityTrustUrl(res.svg_data_url));
+      },
+      error: () => {
+        this.captchaImgUrl.set(null);
+      },
+    });
+  }
+
   cambiarModo(nuevoModo: 'login' | 'solicitar' | 'restablecer'): void {
     this.modo.set(nuevoModo);
     this.errorMensaje.set(null);
     this.exitoMensaje.set(null);
+    if (nuevoModo === 'login') {
+      this.cargarCaptcha();
+    }
   }
 
   onLogin(): void {
@@ -293,22 +356,34 @@ export class LoginComponent {
       this.errorMensaje.set('Por favor ingrese su correo y contraseña.');
       return;
     }
+    if (!/^\d{5}$/.test((this.captchaCodigo || '').trim())) {
+      this.errorMensaje.set('Ingrese los 5 dígitos numéricos del código de verificación.');
+      return;
+    }
 
     this.cargando.set(true);
     this.errorMensaje.set(null);
     this.exitoMensaje.set(null);
 
-    this.authService.login({ email: this.email, password: this.password }).subscribe({
-      next: () => {
-        this.cargando.set(false);
-        this.router.navigate(['/dashboard']);
-      },
-      error: (err) => {
-        this.cargando.set(false);
-        const msg = err.error?.message || 'Error de autenticación. Verifique sus credenciales.';
-        this.errorMensaje.set(msg);
-      },
-    });
+    this.authService
+      .login({
+        email: this.email,
+        password: this.password,
+        captcha_token: this.captchaToken,
+        captcha_codigo: this.captchaCodigo.trim(),
+      })
+      .subscribe({
+        next: () => {
+          this.cargando.set(false);
+          this.router.navigate(['/dashboard']);
+        },
+        error: (err) => {
+          this.cargando.set(false);
+          const msg = err.error?.message || 'Error de autenticación. Verifique sus credenciales.';
+          this.errorMensaje.set(Array.isArray(msg) ? msg.join(' ') : msg);
+          this.cargarCaptcha();
+        },
+      });
   }
 
   onSolicitarRecuperacion(): void {

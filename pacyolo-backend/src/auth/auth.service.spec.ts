@@ -243,4 +243,24 @@ describe('AuthService', () => {
       expect(mockAuditoriaService.registrarLog).toHaveBeenCalled();
     });
   });
+
+  describe('CAPTCHA numérico de 5 dígitos', () => {
+    it('debe generar SVG base64 y validar el código de 5 dígitos firmado', () => {
+      const { captcha_token, svg_data_url } = authService.generarCaptcha();
+      expect(captcha_token).toContain('.');
+      expect(svg_data_url).toContain('data:image/svg+xml;base64,');
+
+      const svg = Buffer.from(svg_data_url.replace('data:image/svg+xml;base64,', ''), 'base64').toString('utf-8');
+      const digitos = Array.from(svg.matchAll(/<text[^>]*>(\d)<\/text>/g)).map((m) => m[1]).join('');
+      expect(digitos).toMatch(/^\d{5}$/);
+
+      expect(() => authService.validarCaptcha(captcha_token, digitos)).not.toThrow();
+    });
+
+    it('debe rechazar con BadRequestException si el código de 5 dígitos es incorrecto o expirado', () => {
+      const { captcha_token } = authService.generarCaptcha();
+      expect(() => authService.validarCaptcha(captcha_token, '00000')).toThrow(BadRequestException);
+      expect(() => authService.validarCaptcha('1000.firmafalsa', '12345')).toThrow(BadRequestException);
+    });
+  });
 });

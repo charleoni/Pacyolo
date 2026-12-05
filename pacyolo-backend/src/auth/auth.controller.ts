@@ -21,6 +21,12 @@ import { CambiarClaveDto } from './dto/cambiar-clave.dto.js';
 export class AuthController {
   constructor(private readonly authService: AuthService) {}
 
+  @Get('captcha')
+  @ApiOperation({ summary: 'Generar CAPTCHA numérico de 5 dígitos para el login' })
+  obtenerCaptcha() {
+    return this.authService.generarCaptcha();
+  }
+
   @Post('login')
   @HttpCode(HttpStatus.OK)
   @ApiOperation({

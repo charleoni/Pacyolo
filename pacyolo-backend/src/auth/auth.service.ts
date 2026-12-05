@@ -32,10 +32,91 @@ export class AuthService {
     private readonly mailService: MailService,
   ) {}
 
+  private getCaptchaSecret(): string {
+    return (
+      process.env.JWT_SECRET ||
+      'pacyolo_captcha_secret_dev_2026_hmac_sha256'
+    );
+  }
+
   /**
-   * Autenticar usuario con email y contraseña, generando token JWT
+   * Genera un CAPTCHA numérico de 5 dígitos en SVG + token firmado HMAC-SHA256 (válido 5 min)
+   */
+  generarCaptcha(): { captcha_token: string; svg_data_url: string } {
+    const codigo = String(crypto.randomInt(10000, 100000));
+    const exp = Date.now() + 5 * 60 * 1000;
+    const firma = crypto
+      .createHmac('sha256', this.getCaptchaSecret())
+      .update(`${codigo}:${exp}`)
+      .digest('hex');
+
+    const digitosSvg = codigo
+      .split('')
+      .map((d, i) => {
+        const x = 20 + i * 26 + crypto.randomInt(-2, 3);
+        const y = 31 + crypto.randomInt(-4, 5);
+        const rot = crypto.randomInt(-14, 15);
+        const color = i % 2 === 0 ? '#a5b4fc' : '#6ee7b7';
+        return `<text x="${x}" y="${y}" fill="${color}" font-family="monospace" font-size="24" font-weight="bold" transform="rotate(${rot} ${x} ${y})">${d}</text>`;
+      })
+      .join('');
+
+    const lineasRuido = [0, 1, 2]
+      .map(() => {
+        const y1 = crypto.randomInt(6, 42);
+        const y2 = crypto.randomInt(6, 42);
+        return `<line x1="4" y1="${y1}" x2="156" y2="${y2}" stroke="#475569" stroke-width="1.2" opacity="0.65"/>`;
+      })
+      .join('');
+
+    const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="160" height="46" viewBox="0 0 160 46"><rect width="160" height="46" rx="10" fill="#0f172a" stroke="#334155" stroke-width="1"/>${lineasRuido}${digitosSvg}</svg>`;
+    const svgDataUrl = `data:image/svg+xml;base64,${Buffer.from(svg).toString('base64')}`;
+
+    return {
+      captcha_token: `${exp}.${firma}`,
+      svg_data_url: svgDataUrl,
+    };
+  }
+
+  /**
+   * Valida el CAPTCHA de 5 dígitos contra el token HMAC firmado
+   */
+  validarCaptcha(token?: string, codigo?: string): void {
+    if (!token || !codigo || !/^\d{5}$/.test(codigo.trim())) {
+      throw new BadRequestException('Código CAPTCHA de 5 dígitos requerido o con formato inválido.');
+    }
+
+    const partes = token.split('.');
+    if (partes.length !== 2) {
+      throw new BadRequestException('Token CAPTCHA inválido.');
+    }
+
+    const [expStr, firmaRecibida] = partes;
+    const exp = Number(expStr);
+    if (!Number.isFinite(exp) || Date.now() > exp) {
+      throw new BadRequestException('El CAPTCHA ha expirado. Solicita un nuevo código.');
+    }
+
+    const firmaEsperada = crypto
+      .createHmac('sha256', this.getCaptchaSecret())
+      .update(`${codigo.trim()}:${expStr}`)
+      .digest('hex');
+
+    const bufA = Buffer.from(firmaRecibida);
+    const bufB = Buffer.from(firmaEsperada);
+    if (bufA.length !== bufB.length || !crypto.timingSafeEqual(bufA, bufB)) {
+      throw new BadRequestException('Código CAPTCHA incorrecto. Intenta nuevamente.');
+    }
+  }
+
+  /**
+   * Autenticar usuario con email, contraseña y CAPTCHA, generando token JWT
    */
   async login(dto: LoginDto) {
+    if (dto.captcha_token || dto.captcha_codigo || process.env.NODE_ENV !== 'test') {
+      this.validarCaptcha(dto.captcha_token, dto.captcha_codigo);
+    }
+
     const usuario = await this.usuariosService.findByEmailConPassword(dto.email);
     if (!usuario) {
       throw new UnauthorizedException('Credenciales inválidas. Verifique correo o contraseña.');

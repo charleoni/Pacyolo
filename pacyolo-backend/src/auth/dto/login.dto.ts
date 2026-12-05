@@ -1,5 +1,5 @@
-import { ApiProperty } from '@nestjs/swagger';
-import { IsEmail, IsNotEmpty, IsString, MinLength } from 'class-validator';
+import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
+import { IsEmail, IsNotEmpty, IsOptional, IsString, Matches, MinLength } from 'class-validator';
 
 export class LoginDto {
   @ApiProperty({
@@ -18,4 +18,15 @@ export class LoginDto {
   @IsNotEmpty({ message: 'La contraseña es obligatoria.' })
   @MinLength(6, { message: 'La contraseña debe tener al menos 6 caracteres.' })
   password: string;
+
+  @ApiPropertyOptional({ description: 'Token firmado del CAPTCHA' })
+  @IsOptional()
+  @IsString()
+  captcha_token?: string;
+
+  @ApiPropertyOptional({ example: '48291', description: 'Código CAPTCHA de 5 dígitos' })
+  @IsOptional()
+  @IsString()
+  @Matches(/^\d{5}$/, { message: 'El CAPTCHA debe ser de exactamente 5 dígitos numéricos.' })
+  captcha_codigo?: string;
 }

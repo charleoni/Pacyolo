@@ -25,7 +25,18 @@ export class AuthService {
     private readonly router: Router,
   ) {}
 
-  login(credentials: { email: string; password: string }): Observable<LoginResponse> {
+  obtenerCaptcha(): Observable<{ captcha_token: string; svg_data_url: string }> {
+    return this.http.get<{ captcha_token: string; svg_data_url: string }>(
+      `${this.apiUrl}/auth/captcha`,
+    );
+  }
+
+  login(credentials: {
+    email: string;
+    password: string;
+    captcha_token?: string;
+    captcha_codigo?: string;
+  }): Observable<LoginResponse> {
     return this.http.post<LoginResponse>(`${this.apiUrl}/auth/login`, credentials).pipe(
       tap((res) => {
         this.token.set(res.access_token);
