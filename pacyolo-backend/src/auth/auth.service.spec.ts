@@ -1,28 +1,50 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
-import { UnauthorizedException } from '@nestjs/common';
+import { UnauthorizedException, BadRequestException } from '@nestjs/common';
 import { AuthService } from './auth.service.js';
 import { UsuariosService } from '../usuarios/usuarios.service.js';
+import { AuditoriaService } from '../auditoria/auditoria.service.js';
+import { MailService } from './mail.service.js';
 import { JwtService } from '@nestjs/jwt';
 import * as bcrypt from 'bcrypt';
+import * as crypto from 'crypto';
 import { RolUsuario } from '../usuarios/enums/rol-usuario.enum.js';
 
 describe('AuthService', () => {
   let authService: AuthService;
   let mockUsuariosService: any;
   let mockJwtService: any;
+  let mockResetTokenRepo: any;
+  let mockAuditoriaService: any;
+  let mockMailService: any;
 
   beforeEach(() => {
     mockUsuariosService = {
       findByEmailConPassword: vi.fn(),
       findOne: vi.fn(),
+      actualizarPassword: vi.fn().mockResolvedValue(undefined),
     };
     mockJwtService = {
       sign: vi.fn().mockReturnValue('mock_jwt_token_xyz'),
+    };
+    mockResetTokenRepo = {
+      update: vi.fn().mockResolvedValue({ affected: 0 }),
+      create: vi.fn((data: any) => ({ id: 'tok-1', ...data })),
+      save: vi.fn(async (data: any) => data),
+      findOne: vi.fn(),
+    };
+    mockAuditoriaService = {
+      registrarLog: vi.fn().mockResolvedValue(null),
+    };
+    mockMailService = {
+      enviarCodigoRecuperacion: vi.fn().mockResolvedValue(true),
     };
 
     authService = new AuthService(
       mockUsuariosService as unknown as UsuariosService,
       mockJwtService as unknown as JwtService,
+      mockResetTokenRepo,
+      mockAuditoriaService as unknown as AuditoriaService,
+      mockMailService as unknown as MailService,
     );
   });
 
@@ -139,6 +161,86 @@ describe('AuthService', () => {
       expect(perfil.email).toBe('contador@correo.com');
       expect(perfil.empresas).toHaveLength(1);
       expect(perfil.empresas[0].razon_social).toBe('Acme SAS');
+    });
+  });
+
+  describe('recuperación de contraseña', () => {
+    it('debe retornar mensaje genérico sin generar token si el correo no existe', async () => {
+      mockUsuariosService.findByEmailConPassword.mockResolvedValue(null);
+
+      const res = await authService.solicitarRecuperacion({ email: 'noexiste@correo.com' });
+
+      expect(res.message).toContain('código de recuperación');
+      expect(mockResetTokenRepo.save).not.toHaveBeenCalled();
+    });
+
+    it('debe generar y guardar token hasheado cuando el usuario activo existe', async () => {
+      mockUsuariosService.findByEmailConPassword.mockResolvedValue({
+        id: 'usr-1',
+        email: 'cgharleoni@gmail.com',
+        activo: true,
+        empresas: [{ empresa_id: 'emp-1' }],
+      });
+
+      const res = await authService.solicitarRecuperacion({ email: 'cgharleoni@gmail.com' });
+
+      expect(res.message).toContain('código de recuperación');
+      expect(mockResetTokenRepo.update).toHaveBeenCalled();
+      expect(mockResetTokenRepo.save).toHaveBeenCalled();
+      expect(mockMailService.enviarCodigoRecuperacion).toHaveBeenCalledWith(
+        'cgharleoni@gmail.com',
+        expect.any(String),
+        undefined,
+      );
+      expect(mockAuditoriaService.registrarLog).toHaveBeenCalled();
+    });
+
+    it('debe rechazar restablecerClave con BadRequestException si el código es inválido o expirado', async () => {
+      mockUsuariosService.findByEmailConPassword.mockResolvedValue({
+        id: 'usr-1',
+        email: 'cgharleoni@gmail.com',
+        activo: true,
+      });
+      mockResetTokenRepo.findOne.mockResolvedValue(null);
+
+      await expect(
+        authService.restablecerClave({
+          email: 'cgharleoni@gmail.com',
+          codigo: 'INVALIDO',
+          nueva_password: 'NuevaClave2026*',
+        }),
+      ).rejects.toThrow(BadRequestException);
+    });
+
+    it('debe actualizar la contraseña y marcar el token como usado si el código es válido', async () => {
+      const codigo = 'AB12CD34';
+      const tokenHash = crypto.createHash('sha256').update(codigo).digest('hex');
+
+      mockUsuariosService.findByEmailConPassword.mockResolvedValue({
+        id: 'usr-1',
+        email: 'cgharleoni@gmail.com',
+        activo: true,
+        empresas: [{ empresa_id: 'emp-1' }],
+      });
+      mockResetTokenRepo.findOne.mockResolvedValue({
+        id: 'tok-1',
+        usuario_id: 'usr-1',
+        token_hash: tokenHash,
+        used_at: null,
+      });
+
+      const res = await authService.restablecerClave({
+        email: 'cgharleoni@gmail.com',
+        codigo,
+        nueva_password: 'NuevaClave2026*',
+      });
+
+      expect(res.message).toContain('actualizada correctamente');
+      expect(mockUsuariosService.actualizarPassword).toHaveBeenCalledWith('usr-1', 'NuevaClave2026*');
+      expect(mockResetTokenRepo.save).toHaveBeenCalledWith(
+        expect.objectContaining({ id: 'tok-1', used_at: expect.any(Date) }),
+      );
+      expect(mockAuditoriaService.registrarLog).toHaveBeenCalled();
     });
   });
 });

@@ -1,0 +1,62 @@
+import { Module, forwardRef } from '@nestjs/common';
+import { TypeOrmModule } from '@nestjs/typeorm';
+import { PeriodoContable } from './entities/periodo-contable.entity.js';
+import { CierreEjercicio } from './entities/cierre-ejercicio.entity.js';
+import { Asiento, AsientoLinea } from '../asientos/entities/asiento.entity.js';
+import { BorradorIntegracion } from '../integracion/entities/borrador-integracion.entity.js';
+import { PucCuenta } from '../puc/entities/puc.entity.js';
+import { PeriodosService } from './periodos.service.js';
+import { PeriodosController } from './periodos.controller.js';
+import { CierreAnualService } from './cierre-anual.service.js';
+import { CierreAnualController } from './cierre-anual.controller.js';
+import { DiferenciaCambioService } from './diferencia-cambio.service.js';
+import { DiferenciaCambioController } from './diferencia-cambio.controller.js';
+import { ConsultasJerarquicasService } from './consultas-jerarquicas.service.js';
+import { ConsultasJerarquicasController } from './consultas-jerarquicas.controller.js';
+import { LibrosOficialesService } from './libros-oficiales.service.js';
+import { LibrosOficialesController } from './libros-oficiales.controller.js';
+import { EstadosFinancierosService } from './estados-financieros.service.js';
+import { EstadosFinancierosController } from './estados-financieros.controller.js';
+import { AuditoriaModule } from '../auditoria/auditoria.module.js';
+import { AsientosModule } from '../asientos/asientos.module.js';
+
+@Module({
+  imports: [
+    TypeOrmModule.forFeature([
+      PeriodoContable,
+      CierreEjercicio,
+      Asiento,
+      AsientoLinea,
+      BorradorIntegracion,
+      PucCuenta,
+    ]),
+    AuditoriaModule,
+    forwardRef(() => AsientosModule),
+  ],
+  controllers: [
+    PeriodosController,
+    CierreAnualController,
+    DiferenciaCambioController,
+    ConsultasJerarquicasController,
+    LibrosOficialesController,
+    EstadosFinancierosController,
+  ],
+  providers: [
+    PeriodosService,
+    CierreAnualService,
+    DiferenciaCambioService,
+    ConsultasJerarquicasService,
+    LibrosOficialesService,
+    EstadosFinancierosService,
+  ],
+  exports: [
+    PeriodosService,
+    CierreAnualService,
+    DiferenciaCambioService,
+    ConsultasJerarquicasService,
+    LibrosOficialesService,
+    EstadosFinancierosService,
+    TypeOrmModule,
+  ],
+})
+export class CierresModule {}

@@ -56,7 +56,7 @@
 
 ## 🔮 Backlog Estratégico de Sprints Futuros (Arquitectura ERP PACYOLO)
 
-### 📌 SPRINT 11: Libros Oficiales Registrados, Cierres Contables & Los 5 Estados Financieros NIIF `[ACTIVO]`
+### 📌 SPRINT 11: Libros Oficiales Registrados, Cierres Contables & Los 5 Estados Financieros NIIF `[CERRADO & CERTIFICADO]`
 - **Objetivo del Sprint:** Implementar el núcleo de gobierno contable periódico, libros oficiales de comercio y generación de los 5 estados financieros bajo estricto rigor NIIF (NIC 1, NIC 7, NIC 8, NIC 21) y los **4 Pilares de Gobernanza Contable Total de PACYOLO**:
   1. **Control de Períodos Contables & Candado de Seguridad:**
      - Entidad `PeriodoContable` con estados: `ABIERTO`, `CERRADO_MENSUAL`, `BLOQUEADO_AUDITORIA`.
@@ -97,14 +97,14 @@
 
 | # | Bloque | Tarea / Entregable Técnico | Estimado | Estado | Fecha Realización |
 | :-: | :--- | :--- | :--- | :--- | :-: |
-| **11.1** | Modelo de Datos: Períodos Contables & Candado | Entidades `PeriodoContable` y `CierreEjercicio` en PostgreSQL (`contabilidad`) con validación de candado en `AsientosService`. | 2h | `[ ]` Pendiente | — |
-| **11.2** | Motor de Cierre Anual NIIF (`CIE`) | Servicio de liquidación automática de cuentas nominales contra `590505` y generación atómica del Comprobante `CIE` hacia `360505`/`361005`. | 2h | `[ ]` Pendiente | — |
-| **11.3** | Motor de Diferencia en Cambio (NIC 21) | Servicio de reexpresión de saldos en moneda extranjera según TRM de fin de mes con asiento automático en `530525`/`421020`. | 2h | `[ ]` Pendiente | — |
-| **11.4** | Motor de Consultas Jerárquicas del PUC (1-5) | Algoritmo optimizado de agregación por Clase, Grupo, Cuenta, Subcuenta y Auxiliar con soporte para drill-down analítico por tercero. | 2h | `[ ]` Pendiente | — |
-| **11.5** | Libros Oficiales: Mayor y Balances & Diario Columnario | Endpoints y generadores de Libro Mayor y Balances y Libro Diario Columnario con formato oficial exigido por Revisoría Fiscal. | 2h | `[ ]` Pendiente | — |
-| **11.6** | Libros Oficiales: Auxiliar Integral & Inventarios | Servicio de Libro Auxiliar Integral con saldo continuo por tercero/cuenta y Libro de Inventarios y Balances anual. | 2h | `[ ]` Pendiente | — |
-| **11.7** | Los 5 Estados Financieros NIIF (NIC 1 / NIC 7) | Endpoints de cálculo de Situación Financiera, Resultado Integral, Cambios en Patrimonio, Flujos de Efectivo y Notas de revelación. | 2h | `[ ]` Pendiente | — |
-| **11.8** | Frontend Angular: Cierres, Libros & Estados Financieros | Componentes Angular Signals: Panel de control de períodos, Asistente de Cierre Anual, Visor multinivel de Libros y Visor de Estados Financieros membretados. | 2h | `[ ]` Pendiente | — |
+| **11.1** | Modelo de Datos: Períodos Contables & Candado | Entidades `PeriodoContable` y `CierreEjercicio` en PostgreSQL (`contabilidad`) con validación de candado en `AsientosService`. | 2h | `[X]` Completado | 2026-12-04 |
+| **11.2** | Motor de Cierre Anual NIIF (`CIE`) & Pre-Cierre Mensual | Servicio de checklist de pre-cierre mensual, liquidación automática de cuentas nominales contra `590505` y generación atómica del Comprobante `CIE` hacia `360505`/`361005`. | 2h | `[X]` Completado | 2026-12-04 |
+| **11.3** | Motor de Diferencia en Cambio (NIC 21) | Servicio de reexpresión de saldos en moneda extranjera según TRM de fin de mes con asiento automático en `530525`/`421020`. | 2h | `[X]` Completado | 2026-12-04 |
+| **11.4** | Motor de Consultas Jerárquicas del PUC (1-5) | Algoritmo optimizado de agregación por Clase, Grupo, Cuenta, Subcuenta y Auxiliar con soporte para drill-down analítico por tercero. | 2h | `[X]` Completado | 2026-12-04 |
+| **11.5** | Libros Oficiales: Mayor y Balances & Diario Columnario | Endpoints y generadores de Libro Mayor y Balances y Libro Diario Columnario con formato oficial exigido por Revisoría Fiscal. | 2h | `[X]` Completado | 2026-12-04 |
+| **11.6** | Libros Oficiales: Auxiliar Integral & Inventarios | Servicio de Libro Auxiliar Integral con saldo continuo por tercero/cuenta y Libro de Inventarios y Balances anual. | 2h | `[X]` Completado | 2026-12-04 |
+| **11.7** | Los 5 Estados Financieros NIIF (NIC 1 / NIC 7) | Endpoints de cálculo de Situación Financiera, Resultado Integral, Cambios en Patrimonio, Flujos de Efectivo y Notas de revelación. | 2h | `[X]` Completado | 2026-12-04 |
+| **11.8** | Frontend Angular: Cierres, Libros & Estados Financieros | Componentes Angular Signals: Panel de control de períodos, Asistente de Cierre Anual, Visor multinivel de Libros y Visor de Estados Financieros membretados. | 2h | `[X]` Completado | 2026-12-04 |
 - **Cierre y Bloqueo de Períodos Mensuales (Candado Contable):** Bloqueo formal de fechas auditado para blindar meses presentados o declarados ante modificaciones o inserciones extemporáneas.
 - **Motor de Cierre Anual NIIF (Comprobante `CIE` al 31 de Diciembre):**
   - Cancelación automática de todas las cuentas nominales de resultado (Clase 4 Ingresos Débito, Clase 5 Gastos Crédito, Clases 6 y 7 Costos Crédito) contra la cuenta intermedia `590505 Ganancias y Pérdidas`.
@@ -129,33 +129,36 @@
   - Libro de Inventarios y Balances anual.
   - Libro Auxiliar Integral por Cuenta Contable y Tercero (NIT).
 
-### 📌 SPRINT 12: Activos Fijos & Propiedad, Planta y Equipo (NIC 16)
-- **Ficha Técnica de Activos:** Códigos de placa, ubicación física, centro de costos, proveedor, factura base, valor de salvamento y vida útil NIIF.
-- **Motor de Depreciación Mensual Automática:** Asiento de fin de mes `Débito 5160 / 5260 <-> Crédito 1592`.
-- **Deterioro y Bajas:** Retiro por obsolescencia y cálculo de utilidad/pérdida en enajenación de activos fijos.
+### 📌 SPRINT 12: Activos Fijos & Propiedad, Planta y Equipo (NIC 16) `[CERRADO & CERTIFICADO]`
+- **Ficha Técnica de Activos:** Códigos de placa, ubicación física, centro de costos, proveedor, factura base, valor de salvamento y vida útil NIIF (`[X]` Completado 2026-12-04).
+- **Motor de Depreciación Mensual Automática:** Asiento de fin de mes `Débito 5160 / 5260 <-> Crédito 1592` (`[X]` Completado 2026-12-04).
+- **Deterioro y Bajas:** Retiro por obsolescencia, deterioro NIC 36 y cálculo de utilidad/pérdida en enajenación de activos fijos (`[X]` Completado 2026-12-04).
+- **Frontend Angular (Signals + Enterprise Lookup + Impresión Ficha Técnica):** Vista `/dashboard/activos-fijos` (`[X]` Completado 2026-12-04).
 
-### 📌 SPRINT 13: Nómina Electrónica & Seguridad Social (UGPP / DIAN)
-- **Contratos Laborales & Devengos:** Sueldo básico, auxilio de transporte, horas extras diurnas/nocturnas/festivas, recargos y bonificaciones.
-- **Deducciones de Ley:** Salud (4%), Pensión (4%), Fondo de Solidaridad Pensional, retención en la fuente laboral (Procedimiento 1 / 2).
-- **Aportes Patronales & Provisiones:** EPS patronal, Pensión (12%), ARL, Parafiscales (SENA, ICBF, Caja) y provisión de Cesantías, Intereses, Prima y Vacaciones.
-- **Contabilización Automática & Transmisión DIAN:** Asiento contable de nómina y generación del XML / CUNE para la DIAN.
+### 📌 SPRINT 13: Nómina Electrónica & Seguridad Social (UGPP / DIAN) `[CERRADO & CERTIFICADO]`
+- **Contratos Laborales & Devengos:** Sueldo básico, auxilio de transporte, horas extras diurnas/nocturnas/festivas, recargos y bonificaciones (`[X]` Completado 2026-12-04).
+- **Deducciones de Ley:** Salud (4%), Pensión (4%), Fondo de Solidaridad Pensional, retención en la fuente laboral Art. 383 (`[X]` Completado 2026-12-04).
+- **Aportes Patronales & Provisiones:** EPS patronal (con exoneración Art. 114-1), Pensión (12%), ARL (I–V), Parafiscales y provisión de Cesantías, Intereses, Prima y Vacaciones (`[X]` Completado 2026-12-04).
+- **Contabilización Automática & Transmisión DIAN:** Asiento `CAU` de nómina, pago `EGR`, Desprendible imprimible y generación XML / CUNE SHA-384 (`[X]` Completado 2026-12-04).
 
-### 📌 SPRINT 14: Módulo Tributario, Liquidación de Impuestos & Información Exógena DIAN (Medios Magnéticos)
-- **Mapeo de PUC a Conceptos DIAN:** Configuración de cuentas auxiliares hacia los conceptos de información exógena.
-- **Borradores de Declaraciones Tributarias Oficiales:**
-  - Formulario 300 (IVA bimestral/cuatrimestral): bases gravadas (19%, 5%), exentas, excluidas, IVA generado vs descontable.
-  - Formulario 350 (Retención en la Fuente mensual): compras, servicios, honorarios, arrendamientos, salarios y autorretenciones.
-  - Declaración de ICA territorial (según municipio DANE y actividades gravadas).
-- **Motor de Información Exógena Nacional DIAN (Medios Magnéticos):**
-  - Generación y exportación a Excel / XML validable en el prevalidador DIAN:
+### ✅ SPRINT 14: Módulo Tributario, Liquidación de Impuestos & Información Exógena DIAN (Medios Magnéticos) — [CERRADO & CERTIFICADO]
+- [X] **Mapeo de PUC a Conceptos DIAN:** Configuración de cuentas auxiliares hacia los conceptos de información exógena (`ExogenaMapeoPuc`, lookup PUC, cuantías menores). Completado 2026-12-04.
+- [X] **Borradores de Declaraciones Tributarias Oficiales:** Completado 2026-12-04.
+  - [X] Formulario 300 (IVA bimestral/cuatrimestral): bases gravadas (19%, 5%), exentas, excluidas, IVA generado vs descontable, con cruce contable de cuenta `2408`.
+  - [X] Formulario 350 (Retención en la Fuente mensual): compras, servicios, honorarios, arrendamientos, salarios y **Autorretención Especial Decreto 2201**.
+  - [X] Declaración de **ICA territorial y ReteICA** (según municipio DANE y actividades gravadas).
+  - [X] **Provisión Impuesto de Renta F110** con verificación de **Tasa Mínima de Tributación (TTD 15% - Ley 2277/2022)**.
+- [X] **Motor de Información Exógena Nacional DIAN (Medios Magnéticos):** Completado 2026-12-04.
+  - [X] Generación, agrupación automática de **Cuantías Menores (`222222222`)**, y exportación en **XML (esquema DIAN) + CSV**:
     - Formato 1001: Pagos o abonos en cuenta y retenciones practicadas.
     - Formato 1003: Retenciones en la fuente que le practicaron a la empresa.
     - Formato 1005 / 1006: IVA descontable e IVA generado e Impoconsumo.
     - Formato 1007: Ingresos propios recibidos en el ejercicio.
     - Formato 1008 / 1009: Saldos de Cuentas por Cobrar (CxC) y Cuentas por Pagar (CxP) a 31 de diciembre.
+    - Formato 1010: Información de socios, accionistas, comuneros o cooperados.
     - Formato 1011 / 1012: Información de declaraciones y saldos en cuentas bancarias.
     - Formato 2276: Certificado de ingresos y retenciones por rentas de trabajo (nómina).
-- **Certificados Tributarios:** Certificados de retención en la fuente e IVA con firma digital para proveedores.
+- [X] **Certificados Tributarios:** Certificados imprimibles de Retefuente, ReteIVA, ReteICA y **Formulario 220** (empleados desde `NominaDetalle`) con impresión formal membretada. Completado 2026-12-04.
 
 ### 📌 SPRINT 15: Auditoría Contable, Exportación XBRL (Supersociedades) & Certificación Enterprise
 - **Taxonomía XBRL Oficial:** Exportación para el software STORM / XBRL Express de la Superintendencia de Sociedades.

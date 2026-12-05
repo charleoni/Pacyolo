@@ -1,0 +1,200 @@
+import { describe, it, expect, vi, beforeEach } from 'vitest';
+import { NominaService } from './nomina.service.js';
+import {
+  liquidarDetalleEmpleado,
+  generarXmlYCuneNominaDian,
+} from './nomina-calculo.helper.js';
+import {
+  NivelRiesgoArl,
+  TipoContratoLaboral,
+} from './entities/nomina-maestros.entity.js';
+import { EstadoNominaPeriodo } from './entities/nomina-liquidacion.entity.js';
+import { TipoComprobante } from '../asientos/entities/asiento.entity.js';
+
+describe('NominaService & Motor de Cálculo UGPP/DIAN (Sprint 13)', () => {
+  const param2026 = {
+    smmlv: 1423500,
+    auxilio_transporte: 200000,
+    uvt: 49799,
+    aplica_exoneracion_art_114_1: true,
+  };
+
+  it('debe liquidar empleado <= 2 SMMLV con auxilio de transporte, salud 4%, pensión 4%, exoneración Art 114-1 y provisiones', () => {
+    const contrato: any = {
+      salario_basico: 2000000,
+      es_salario_integral: false,
+      aplica_auxilio_transporte: true,
+      tipo_contrato: TipoContratoLaboral.TERMINO_INDEFINIDO,
+      nivel_riesgo_arl: NivelRiesgoArl.I,
+    };
+
+    const res = liquidarDetalleEmpleado(contrato, param2026);
+    expect(res.auxilio_transporte_periodo).toBe(200000);
+    expect(res.total_devengado).toBe(2200000);
+    expect(res.ibc_seguridad_social).toBe(2000000);
+    expect(res.deduccion_salud).toBe(80000);
+    expect(res.deduccion_pension).toBe(80000);
+    expect(res.deduccion_fsp).toBe(0);
+    expect(res.aporte_salud_patronal).toBe(0); // Exonerado Art. 114-1
+    expect(res.aporte_pension_patronal).toBe(240000);
+    expect(res.prov_cesantias).toBeGreaterThan(0);
+  });
+
+  it('debe aplicar Fondo de Solidaridad Pensional (1%) cuando IBC >= 4 SMMLV', () => {
+    const contrato: any = {
+      salario_basico: 7000000,
+      es_salario_integral: false,
+      aplica_auxilio_transporte: true,
+      tipo_contrato: TipoContratoLaboral.TERMINO_INDEFINIDO,
+      nivel_riesgo_arl: NivelRiesgoArl.II,
+    };
+
+    const res = liquidarDetalleEmpleado(contrato, param2026);
+    expect(res.auxilio_transporte_periodo).toBe(0);
+    expect(res.deduccion_fsp).toBe(70000);
+  });
+
+  it('debe generar XML DIAN NominaIndividual y CUNE SHA-384 válido (96 chars hex)', () => {
+    const { cune, xml } = generarXmlYCuneNominaDian({
+      empresaNit: '900123456',
+      empresaRazonSocial: 'Acme SAS',
+      numeroDocumento: 'NOM-202610-1-CTR-001',
+      fechaGen: '2026-10-30',
+      empleadoDocumento: '10203040',
+      empleadoNombre: 'Juan Perez',
+      devengadoTotal: 2200000,
+      deducidoTotal: 160000,
+      comprobanteTotal: 2040000,
+    });
+
+    expect(cune).toHaveLength(96);
+    expect(xml).toContain('<NominaIndividual');
+    expect(xml).toContain(`CUNE="${cune}"`);
+  });
+
+  it('debe causar nómina generando asiento CAU cuadrado al centavo (Débitos === Créditos)', async () => {
+    const mockParamRepo: any = {
+      findOne: vi.fn().mockResolvedValue({ ...param2026 }),
+      create: vi.fn((d: any) => d),
+    };
+    const mockPeriodoRepo: any = {
+      findOne: vi.fn().mockResolvedValue({
+        id: 'per-1',
+        empresa_id: 'emp-1',
+        anio: 2026,
+        mes: 10,
+        numero_periodo: 1,
+        fecha_fin: new Date('2026-10-30'),
+        estado: EstadoNominaPeriodo.BORRADOR,
+        total_devengado: 2200000,
+        total_deducido: 160000,
+        total_neto_pagar: 2040000,
+        total_aportes_patronales: 330440,
+        total_provisiones: 472920,
+        detalles: [
+          {
+            id: 'det-1',
+            auxilio_transporte_periodo: 200000,
+            deduccion_retefuente: 0,
+            total_devengado: 2200000,
+            total_deducido: 160000,
+            neto_pagar: 2040000,
+            contrato: {
+              codigo_contrato: 'CTR-01',
+              empleado: { numero_identificacion: '12345', nombre_completo: 'Juan' },
+            },
+          },
+        ],
+      }),
+      save: vi.fn(async (d: any) => d),
+    };
+    const mockDetalleRepo: any = { save: vi.fn(async (d: any) => d) };
+    const mockPucRepo: any = {
+      findOne: vi.fn(async ({ where }: any) => ({ id: `puc-${where.codigo}`, codigo: where.codigo })),
+    };
+    const mockEmpresaRepo: any = {
+      findOne: vi.fn().mockResolvedValue({ id: 'emp-1', nit: '900123456', razon_social: 'Acme' }),
+    };
+    const mockAsientosService: any = {
+      create: vi.fn(async (dto: any) => ({ id: 'cau-nom-1', numero_comprobante: 'CAU-000050', ...dto })),
+    };
+    const mockAuditoriaService: any = { registrarLog: vi.fn().mockResolvedValue(null) };
+
+    const service = new NominaService(
+      mockParamRepo,
+      {} as any,
+      mockPeriodoRepo,
+      mockDetalleRepo,
+      mockPucRepo,
+      mockEmpresaRepo,
+      mockAsientosService,
+      mockAuditoriaService,
+    );
+
+    const res = await service.causarPeriodo('emp-1', 'per-1', { id: 'usr-1' });
+    expect(res.periodo.estado).toBe(EstadoNominaPeriodo.CAUSADA);
+    expect(mockAsientosService.create).toHaveBeenCalledWith(
+      expect.objectContaining({
+        tipo_comprobante: TipoComprobante.CAU,
+        origen_sistema: 'NOMINA',
+      }),
+    );
+
+    const lineas = mockAsientosService.create.mock.calls[0][0].lineas;
+    const sumDeb = Number(lineas.reduce((a: number, l: any) => a + l.debito, 0).toFixed(2));
+    const sumCred = Number(lineas.reduce((a: number, l: any) => a + l.credito, 0).toFixed(2));
+    expect(sumDeb).toBe(sumCred);
+  });
+
+  it('debe ejecutar liquidación definitiva de contrato cerrándolo como RETIRADO con asiento CAU cuadrado', async () => {
+    const mockParamRepo: any = {
+      findOne: vi.fn().mockResolvedValue({ ...param2026 }),
+      create: vi.fn((d: any) => d),
+    };
+    const mockContratoRepo: any = {
+      findOne: vi.fn().mockResolvedValue({
+        id: 'ctr-1',
+        empresa_id: 'emp-1',
+        tercero_id: 'ter-1',
+        codigo_contrato: 'CTR-01',
+        salario_basico: 3600000,
+        es_salario_integral: false,
+        fecha_ingreso: new Date('2026-01-01'),
+        estado: 'ACTIVO',
+        empleado: { nombre_completo: 'Carlos' },
+      }),
+      save: vi.fn(async (d: any) => d),
+    };
+    const mockPucRepo: any = {
+      findOne: vi.fn(async ({ where }: any) => ({ id: `puc-${where.codigo}`, codigo: where.codigo })),
+    };
+    const mockAsientosService: any = {
+      create: vi.fn(async (dto: any) => ({ id: 'cau-liq-1', numero_comprobante: 'CAU-000051', ...dto })),
+    };
+    const mockAuditoriaService: any = { registrarLog: vi.fn().mockResolvedValue(null) };
+
+    const service = new NominaService(
+      mockParamRepo,
+      mockContratoRepo,
+      {} as any,
+      {} as any,
+      mockPucRepo,
+      {} as any,
+      mockAsientosService,
+      mockAuditoriaService,
+    );
+
+    const res = await service.liquidarDefinitivaContrato('ctr-1', {
+      empresa_id: 'emp-1',
+      fecha_retiro: '2026-06-30',
+      indemnizacion: 500000,
+    });
+
+    expect(res.contrato.estado).toBe('RETIRADO');
+    expect(res.resumen.total_liquidacion).toBeGreaterThan(500000);
+    const lineas = mockAsientosService.create.mock.calls[0][0].lineas;
+    const sumDeb = Number(lineas.reduce((a: number, l: any) => a + l.debito, 0).toFixed(2));
+    const sumCred = Number(lineas.reduce((a: number, l: any) => a + l.credito, 0).toFixed(2));
+    expect(sumDeb).toBe(sumCred);
+  });
+});

@@ -12,6 +12,8 @@ import { ApiTags, ApiOperation, ApiResponse, ApiBearerAuth } from '@nestjs/swagg
 import { AuthGuard } from '@nestjs/passport';
 import { AuthService } from './auth.service.js';
 import { LoginDto } from './dto/login.dto.js';
+import { SolicitarRecuperacionDto } from './dto/solicitar-recuperacion.dto.js';
+import { RestablecerClaveDto } from './dto/restablecer-clave.dto.js';
 
 @ApiTags('Autenticación & Sesión (JWT)')
 @Controller('auth')
@@ -47,5 +49,28 @@ export class AuthController {
   @ApiResponse({ status: 401, description: 'Token no proporcionado o expirado' })
   async getPerfil(@Request() req: any) {
     return await this.authService.getPerfil(req.user.sub);
+  }
+
+  @Post('solicitar-recuperacion')
+  @HttpCode(HttpStatus.OK)
+  @ApiOperation({
+    summary: 'Solicitar código temporal de recuperación de contraseña',
+    description: 'Genera un código de un solo uso válido por 15 minutos y lo registra en auditoría.',
+  })
+  @ApiResponse({ status: 200, description: 'Solicitud procesada.' })
+  async solicitarRecuperacion(@Body() dto: SolicitarRecuperacionDto) {
+    return await this.authService.solicitarRecuperacion(dto);
+  }
+
+  @Post('restablecer-clave')
+  @HttpCode(HttpStatus.OK)
+  @ApiOperation({
+    summary: 'Restablecer contraseña usando el código de recuperación',
+    description: 'Valida el código temporal y actualiza la contraseña con hash BCrypt.',
+  })
+  @ApiResponse({ status: 200, description: 'Contraseña restablecida exitosamente.' })
+  @ApiResponse({ status: 400, description: 'Código inválido o expirado.' })
+  async restablecerClave(@Body() dto: RestablecerClaveDto) {
+    return await this.authService.restablecerClave(dto);
   }
 }

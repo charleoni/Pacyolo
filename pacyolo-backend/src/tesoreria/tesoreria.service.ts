@@ -86,7 +86,7 @@ export class TesoreriaService {
     if (dto.cuenta_banco_origen_id) {
       let cuentaBanco = await this.pucRepo.findOne({ where: { id: dto.cuenta_banco_origen_id } });
       if (!cuentaBanco) {
-        const ctaBancaria = await this.cuentaRepo.findOne({ where: { id: dto.cuenta_banco_origen_id } });
+        const ctaBancaria = await this.cuentaBancariaRepo.findOne({ where: { id: dto.cuenta_banco_origen_id } });
         if (ctaBancaria) {
           cuentaBanco = await this.pucRepo.findOne({ where: { id: ctaBancaria.cuenta_puc_id } });
         }
@@ -102,6 +102,9 @@ export class TesoreriaService {
           tipo_comprobante: TipoComprobante.EGR,
           fecha_contable: new Date().toISOString().split('T')[0],
           glosa_general: `Constitución de fondo fijo ${dto.nombre} (${dto.codigo})`,
+          origen_sistema: 'TESORERIA',
+          origen_documento_tipo: 'CAJA_MENOR_APERTURA',
+          origen_documento_id: dto.codigo,
           lineas: [
             {
               cuenta_id: cuentaPuc.id,
@@ -274,7 +277,7 @@ export class TesoreriaService {
 
     let cuentaBanco = await this.pucRepo.findOne({ where: { id: dto.cuenta_banco_pago_id } });
     if (!cuentaBanco) {
-      const ctaBancaria = await this.cuentaRepo.findOne({ where: { id: dto.cuenta_banco_pago_id } });
+      const ctaBancaria = await this.cuentaBancariaRepo.findOne({ where: { id: dto.cuenta_banco_pago_id } });
       if (ctaBancaria) {
         cuentaBanco = await this.pucRepo.findOne({ where: { id: ctaBancaria.cuenta_puc_id } });
       }
@@ -362,6 +365,9 @@ export class TesoreriaService {
       tipo_comprobante: TipoComprobante.EGR,
       fecha_contable: dto.fecha_egreso,
       glosa_general: `Reposición de Caja Menor ${caja.nombre} - ${gastos.length} vales legalizados`,
+      origen_sistema: 'TESORERIA',
+      origen_documento_tipo: 'CAJA_MENOR_REEMBOLSO',
+      origen_documento_id: caja.id,
       lineas: lineasAsiento,
     });
 
@@ -396,16 +402,50 @@ export class TesoreriaService {
   async registrarArqueo(empresaId: string, dto: CreateArqueoCajaMenorDto, usuario: any): Promise<CajaMenorArqueo> {
     const caja = await this.obtenerCajaMenorPorId(empresaId, dto.caja_menor_id);
 
-    // Obtener la suma real de vales vigentes no reembolsados
-    const valesPendientes = await this.gastoRepo.find({
-      where: {
-        empresa_id: empresaId,
-        caja_menor_id: caja.id,
-        estado: EstadoGastoCajaMenor.LEGALIZADO,
-      },
-    });
+    // Obtener la suma real y snapshot inmutable de vales verificados no reembolsados
+    let valesPendientes: CajaMenorGasto[] = [];
+    if (dto.vales_ids && Array.isArray(dto.vales_ids)) {
+      if (dto.vales_ids.length > 0) {
+        valesPendientes = await this.gastoRepo.find({
+          where: {
+            id: In(dto.vales_ids),
+            empresa_id: empresaId,
+            caja_menor_id: caja.id,
+          },
+          relations: { tercero: true },
+          order: { fecha_gasto: 'ASC' },
+        });
+      } else {
+        valesPendientes = [];
+      }
+    } else {
+      valesPendientes = await this.gastoRepo.find({
+        where: {
+          empresa_id: empresaId,
+          caja_menor_id: caja.id,
+          estado: EstadoGastoCajaMenor.LEGALIZADO,
+        },
+        relations: { tercero: true },
+        order: { fecha_gasto: 'ASC' },
+      });
+    }
 
-    const totalVales = valesPendientes.reduce((acc, curr) => acc + Number(curr.total), 0);
+    const snapshotVales = valesPendientes.map((v) => ({
+      id: v.id,
+      consecutivo: v.consecutivo,
+      fecha_gasto: v.fecha_gasto,
+      concepto: v.concepto,
+      soporte_factura_ref: v.soporte_factura_ref || 'S/R',
+      tercero_nombre: v.tercero?.razon_social || v.tercero?.nombre_completo || 'Sin Tercero',
+      tercero_documento: (v.tercero as any)?.numero_identificacion || (v.tercero as any)?.numero_documento || '',
+      subtotal: Number(v.subtotal || 0),
+      iva: Number(v.iva || 0),
+      retefuente: Number(v.retefuente || 0),
+      total: Number(v.total),
+      estado: v.estado,
+    }));
+
+    const totalVales = snapshotVales.reduce((acc, curr) => acc + curr.total, 0);
     const totalEfectivo = Number(dto.total_efectivo_fisico);
     const totalFondoContado = Number((totalEfectivo + totalVales).toFixed(2));
     const montoFijo = Number(caja.monto_fondo_fijo);
@@ -501,6 +541,7 @@ export class TesoreriaService {
       auditor_id: usuario?.id,
       custodio_id: caja.responsable_id,
       desglose_efectivo: dto.desglose_efectivo || {},
+      vales_incluidos: snapshotVales,
       total_efectivo_fisico: totalEfectivo,
       total_vales_comprobantes: totalVales,
       total_fondo_contado: totalFondoContado,

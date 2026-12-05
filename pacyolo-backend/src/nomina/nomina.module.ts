@@ -1,0 +1,35 @@
+import { Module } from '@nestjs/common';
+import { TypeOrmModule } from '@nestjs/typeorm';
+import {
+  NominaParametroAnual,
+  NominaContrato,
+} from './entities/nomina-maestros.entity.js';
+import {
+  NominaPeriodo,
+  NominaDetalle,
+} from './entities/nomina-liquidacion.entity.js';
+import { PucCuenta } from '../puc/entities/puc.entity.js';
+import { Empresa } from '../empresas/entities/empresa.entity.js';
+import { NominaService } from './nomina.service.js';
+import { NominaController } from './nomina.controller.js';
+import { AsientosModule } from '../asientos/asientos.module.js';
+import { AuditoriaModule } from '../auditoria/auditoria.module.js';
+
+@Module({
+  imports: [
+    TypeOrmModule.forFeature([
+      NominaParametroAnual,
+      NominaContrato,
+      NominaPeriodo,
+      NominaDetalle,
+      PucCuenta,
+      Empresa,
+    ]),
+    AsientosModule,
+    AuditoriaModule,
+  ],
+  controllers: [NominaController],
+  providers: [NominaService],
+  exports: [NominaService, TypeOrmModule],
+})
+export class NominaModule {}
