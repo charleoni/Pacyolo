@@ -19,6 +19,7 @@ import { TesoreriaAdminComponent } from './features/dashboard/tesoreria/tesoreri
 import { CierresLibrosAdminComponent } from './features/dashboard/cierres/cierres-libros-admin.component';
 import { ActivosFijosAdminComponent } from './features/dashboard/activos-fijos/activos-fijos-admin.component';
 import { NominaAdminComponent } from './features/dashboard/nomina/nomina-admin.component';
+import { TributarioAdminComponent } from './features/dashboard/tributario/tributario-admin.component';
 
 export const routes: Routes = [
   {
@@ -96,6 +97,10 @@ export const routes: Routes = [
       {
         path: 'nomina',
         component: NominaAdminComponent,
+      },
+      {
+        path: 'tributario',
+        component: TributarioAdminComponent,
       },
       {
         path: 'borradores',

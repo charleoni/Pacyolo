@@ -24,6 +24,7 @@ import { TesoreriaModule } from './tesoreria/tesoreria.module.js';
 import { CierresModule } from './cierres/cierres.module.js';
 import { ActivosFijosModule } from './activos-fijos/activos-fijos.module.js';
 import { NominaModule } from './nomina/nomina.module.js';
+import { TributarioModule } from './tributario/tributario.module.js';
 
 @Module({
   imports: [
@@ -67,6 +68,7 @@ import { NominaModule } from './nomina/nomina.module.js';
     CierresModule,
     ActivosFijosModule,
     NominaModule,
+    TributarioModule,
   ],
   controllers: [AppController],
   providers: [AppService],

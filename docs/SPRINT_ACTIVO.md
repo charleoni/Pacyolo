@@ -141,22 +141,24 @@
 - **Aportes Patronales & Provisiones:** EPS patronal (con exoneración Art. 114-1), Pensión (12%), ARL (I–V), Parafiscales y provisión de Cesantías, Intereses, Prima y Vacaciones (`[X]` Completado 2026-12-04).
 - **Contabilización Automática & Transmisión DIAN:** Asiento `CAU` de nómina, pago `EGR`, Desprendible imprimible y generación XML / CUNE SHA-384 (`[X]` Completado 2026-12-04).
 
-### 📌 SPRINT 14: Módulo Tributario, Liquidación de Impuestos & Información Exógena DIAN (Medios Magnéticos)
-- **Mapeo de PUC a Conceptos DIAN:** Configuración de cuentas auxiliares hacia los conceptos de información exógena.
-- **Borradores de Declaraciones Tributarias Oficiales:**
-  - Formulario 300 (IVA bimestral/cuatrimestral): bases gravadas (19%, 5%), exentas, excluidas, IVA generado vs descontable.
-  - Formulario 350 (Retención en la Fuente mensual): compras, servicios, honorarios, arrendamientos, salarios y autorretenciones.
-  - Declaración de ICA territorial (según municipio DANE y actividades gravadas).
-- **Motor de Información Exógena Nacional DIAN (Medios Magnéticos):**
-  - Generación y exportación a Excel / XML validable en el prevalidador DIAN:
+### ✅ SPRINT 14: Módulo Tributario, Liquidación de Impuestos & Información Exógena DIAN (Medios Magnéticos) — [CERRADO & CERTIFICADO]
+- [X] **Mapeo de PUC a Conceptos DIAN:** Configuración de cuentas auxiliares hacia los conceptos de información exógena (`ExogenaMapeoPuc`, lookup PUC, cuantías menores). Completado 2026-12-04.
+- [X] **Borradores de Declaraciones Tributarias Oficiales:** Completado 2026-12-04.
+  - [X] Formulario 300 (IVA bimestral/cuatrimestral): bases gravadas (19%, 5%), exentas, excluidas, IVA generado vs descontable, con cruce contable de cuenta `2408`.
+  - [X] Formulario 350 (Retención en la Fuente mensual): compras, servicios, honorarios, arrendamientos, salarios y **Autorretención Especial Decreto 2201**.
+  - [X] Declaración de **ICA territorial y ReteICA** (según municipio DANE y actividades gravadas).
+  - [X] **Provisión Impuesto de Renta F110** con verificación de **Tasa Mínima de Tributación (TTD 15% - Ley 2277/2022)**.
+- [X] **Motor de Información Exógena Nacional DIAN (Medios Magnéticos):** Completado 2026-12-04.
+  - [X] Generación, agrupación automática de **Cuantías Menores (`222222222`)**, y exportación en **XML (esquema DIAN) + CSV**:
     - Formato 1001: Pagos o abonos en cuenta y retenciones practicadas.
     - Formato 1003: Retenciones en la fuente que le practicaron a la empresa.
     - Formato 1005 / 1006: IVA descontable e IVA generado e Impoconsumo.
     - Formato 1007: Ingresos propios recibidos en el ejercicio.
     - Formato 1008 / 1009: Saldos de Cuentas por Cobrar (CxC) y Cuentas por Pagar (CxP) a 31 de diciembre.
+    - Formato 1010: Información de socios, accionistas, comuneros o cooperados.
     - Formato 1011 / 1012: Información de declaraciones y saldos en cuentas bancarias.
     - Formato 2276: Certificado de ingresos y retenciones por rentas de trabajo (nómina).
-- **Certificados Tributarios:** Certificados de retención en la fuente e IVA con firma digital para proveedores.
+- [X] **Certificados Tributarios:** Certificados imprimibles de Retefuente, ReteIVA, ReteICA y **Formulario 220** (empleados desde `NominaDetalle`) con impresión formal membretada. Completado 2026-12-04.
 
 ### 📌 SPRINT 15: Auditoría Contable, Exportación XBRL (Supersociedades) & Certificación Enterprise
 - **Taxonomía XBRL Oficial:** Exportación para el software STORM / XBRL Express de la Superintendencia de Sociedades.
