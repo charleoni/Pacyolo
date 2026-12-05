@@ -340,6 +340,78 @@ export const ESTILOS_IMPRESION_CORPORATIVA = `
     font-size: 8px;
     color: #64748b;
   }
+
+  /* 7. ESTILOS UNIVERSALES PARA REPORTES Y TABLAS TAILWIND EN IMPRESIÓN FORMAL */
+  .no-print, .print\\:hidden, button, [data-no-print] {
+    display: none !important;
+  }
+
+  .hidden.print\\:block {
+    display: block !important;
+  }
+
+  table {
+    width: 100%;
+    border-collapse: collapse;
+    margin-top: 8px;
+    margin-bottom: 10px;
+    font-size: 9.5px;
+  }
+
+  thead {
+    display: table-header-group;
+  }
+
+  thead tr {
+    background: #0f172a !important;
+    color: #ffffff !important;
+  }
+
+  th {
+    padding: 6px 7px;
+    font-size: 8.5px;
+    font-weight: 700;
+    text-transform: uppercase;
+    letter-spacing: 0.3px;
+    border: 1px solid #334155;
+    color: #ffffff !important;
+  }
+
+  td {
+    padding: 5px 7px;
+    border: 1px solid #cbd5e1;
+    color: #0f172a !important;
+    vertical-align: middle;
+  }
+
+  tbody tr:nth-child(even) {
+    background: #f8fafc !important;
+  }
+
+  tr {
+    break-inside: avoid;
+    page-break-inside: avoid;
+  }
+
+  td.text-right, th.text-right, .font-mono {
+    white-space: nowrap !important;
+    font-variant-numeric: tabular-nums;
+  }
+
+  .flex { display: flex; }
+  .justify-between { justify-content: space-between; }
+  .items-start { align-items: flex-start; }
+  .items-center { align-items: center; }
+  .grid { display: grid; gap: 10px; }
+  .grid-cols-2 { grid-template-columns: repeat(2, 1fr); }
+  .grid-cols-3 { grid-template-columns: repeat(3, 1fr); }
+  .grid-cols-4 { grid-template-columns: repeat(4, 1fr); }
+  .font-bold, .font-semibold { font-weight: 700; }
+  .text-xs { font-size: 9.5px; }
+  .text-sm { font-size: 10.5px; }
+  .text-lg, .text-xl { font-size: 13px; font-weight: 800; }
+  .border-b, .border-b-2 { border-bottom: 1.5px solid #0f172a; padding-bottom: 6px; margin-bottom: 8px; }
+  .border-t { border-top: 1px solid #475569; padding-top: 4px; }
 `;
 
 export function imprimirElementoAislado(elementoId: string, tituloDocumento: string): void {
@@ -348,6 +420,10 @@ export function imprimirElementoAislado(elementoId: string, tituloDocumento: str
     window.print();
     return;
   }
+
+  // Clonar el nodo y eliminar botones / columnas de acción interactivas (.no-print, button)
+  const clon = el.cloneNode(true) as HTMLElement;
+  clon.querySelectorAll('.no-print, [data-no-print], button, .print\\:hidden').forEach((n) => n.remove());
 
   const iframe = document.createElement('iframe');
   iframe.name = 'pacyolo_print_frame';
@@ -379,7 +455,7 @@ export function imprimirElementoAislado(elementoId: string, tituloDocumento: str
       </head>
       <body>
         <div class="doc-wrapper">
-          ${el.innerHTML}
+          ${clon.innerHTML}
         </div>
       </body>
     </html>

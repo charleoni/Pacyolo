@@ -442,7 +442,7 @@ import { imprimirElementoAislado } from '../../../core/utils/print.util';
                     <th class="py-2 px-3 text-right">Débitos</th>
                     <th class="py-2 px-3 text-right">Créditos</th>
                     <th class="py-2 px-3 text-right">Saldo Final</th>
-                    <th class="py-2 px-3 text-center">Terceros</th>
+                    <th class="py-2 px-3 text-center no-print">Terceros</th>
                   </tr>
                 </thead>
                 <tbody>
@@ -454,7 +454,7 @@ import { imprimirElementoAislado } from '../../../core/utils/print.util';
                       <td class="py-1.5 px-3 text-right font-mono">$ {{ n.debitos_periodo | number:'1.2-2' }}</td>
                       <td class="py-1.5 px-3 text-right font-mono">$ {{ n.creditos_periodo | number:'1.2-2' }}</td>
                       <td class="py-1.5 px-3 text-right font-mono">$ {{ n.saldo_final | number:'1.2-2' }}</td>
-                      <td class="py-1.5 px-3 text-center">
+                      <td class="py-1.5 px-3 text-center no-print">
                         <button
                           (click)="verDrillDownTerceros(n)"
                           class="px-2 py-0.5 bg-indigo-100 hover:bg-indigo-200 text-indigo-800 rounded text-[10px] font-semibold cursor-pointer"
