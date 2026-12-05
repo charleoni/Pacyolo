@@ -156,7 +156,8 @@ export interface Tercero {
               </tr>
             </thead>
             <tbody class="divide-y divide-slate-800/60 font-sans">
-              <tr *ngFor="let t of tercerosPaginados()" class="hover:bg-slate-800/40 transition">
+              @for (t of tercerosPaginados(); track t.id) {
+                <tr class="hover:bg-slate-800/40 transition">
                 <td class="py-3 px-4">
                   <div class="font-mono text-white font-semibold">
                     {{ t.tipo_identificacion }}: {{ t.numero_identificacion }}
@@ -223,12 +224,14 @@ export interface Tercero {
                     Ficha Completa
                   </button>
                 </td>
-              </tr>
-              <tr *ngIf="tercerosFiltrados().length === 0">
-                <td colspan="6" class="py-8 text-center text-slate-500 italic">
-                  No se encontraron terceros registrados en la empresa activa.
-                </td>
-              </tr>
+                </tr>
+              } @empty {
+                <tr>
+                  <td colspan="6" class="py-8 text-center text-slate-500 italic">
+                    No se encontraron terceros registrados en la empresa activa.
+                  </td>
+                </tr>
+              }
             </tbody>
           </table>
         </div>
@@ -1142,9 +1145,18 @@ export class TercerosAdminComponent implements OnInit {
   abrirFichaEditar(tercero: Tercero): void {
     this.esEdicion.set(true);
     this.pestanaFichaActiva = 'general';
-    this.fichaTercero = { ...tercero };
+    this.fichaTercero = JSON.parse(JSON.stringify(tercero));
     this.errorMsg.set(null);
     this.mostrarModalFicha.set(true);
+
+    // Refrescar ficha exacta desde el backend por ID para garantizar datos al día
+    this.http.get<Tercero>(`http://localhost:3000/api/v1/terceros/${tercero.id}`).subscribe({
+      next: (fresco) => {
+        if (fresco && this.fichaTercero?.id === fresco.id) {
+          this.fichaTercero = JSON.parse(JSON.stringify(fresco));
+        }
+      },
+    });
   }
 
   onCambioIdentificacionFicha(): void {
