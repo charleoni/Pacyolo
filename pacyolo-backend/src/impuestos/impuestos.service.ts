@@ -267,9 +267,10 @@ export class ImpuestosService {
     const detalles: DetalleImpuestoCalculadoDto[] = [];
     const lineasSugeridas: LineaSugeridaDto[] = [];
 
+    let yaAutoSembro = false;
     for (const item of dto.reglas) {
       const esUuid = uuidRegex.test(item.regla_id_o_codigo);
-      const regla = await this.impuestoRepo.findOne({
+      let regla = await this.impuestoRepo.findOne({
         where: esUuid
           ? { id: item.regla_id_o_codigo, empresa_id: dto.empresa_id }
           : { codigo: item.regla_id_o_codigo, empresa_id: dto.empresa_id },
@@ -278,6 +279,22 @@ export class ImpuestosService {
           cuenta_debito: true,
         },
       });
+
+      if (!regla && !esUuid && !yaAutoSembro) {
+        yaAutoSembro = true;
+        try {
+          await this.sembrarReglasEstandar(dto.empresa_id);
+          regla = await this.impuestoRepo.findOne({
+            where: { codigo: item.regla_id_o_codigo, empresa_id: dto.empresa_id },
+            relations: {
+              cuenta_credito: true,
+              cuenta_debito: true,
+            },
+          });
+        } catch {
+          // Ignorar si no tiene PUC aún
+        }
+      }
 
       if (!regla) {
         throw new NotFoundException(
