@@ -69,3 +69,13 @@
   - Autenticación robusta con JSON Web Tokens (JWT) firmados, resguardo de contraseñas mediante hashing bcrypt con salt y validación granular mediante Guards (`JwtAuthGuard`, `RolesGuard`).
 - **Inmutabilidad y Auditoría de Seguridad**:
   - Cada inserción, anulación o modificación sensible queda sellada con timestamp inmutable y el identificador del usuario que ejecutó la acción en la bitácora de auditoría (`aud_pistas`).
+
+## 9. Gobernanza Multi-Tenant, Semillas y Consistencia UI/DTO
+- **Herencia Obligatoria en Nuevos Tenants (`EmpresasService.create`)**:
+  - Todo módulo que dependa de catálogos o reglas por empresa (PUC NIIF, Impuestos, Plantillas de Mapeo, Parámetros de Nómina) DEBE sembrarse automáticamente al crear cualquier nueva empresa (`sembrarPlantillasBaseTenant`) y contar con auto-siembra defensiva en tiempo de ejecución para tenants existentes.
+- **Sanitización de Tablas y Formularios en Frontend**:
+  - Toda lista tabular en Angular DEBE usar `@for (...; track item.id)` (prohibido `*ngFor` sin `trackBy`) y clonar profundamente el registro seleccionado al abrir modales de edición.
+  - Todo formulario `PATCH` DEBE omitir campos inmutables/de relación (`id`, `empresa_id`, `empresa`, `created_at`, `updated_at`) y normalizar strings vacíos (`''` → `undefined`) para compatibilidad estricta con `forbidNonWhitelisted: true`.
+  - Al cambiar de empresa (Tenant) en sesión o desde el Login, el estado de la vista DEBE recargarse limpiamente para impedir mezcla de datos entre empresas.
+- **Impresión Formal Transversal**:
+  - Todos los documentos e informes del sistema deben imprimirse mediante `imprimirElementoAislado` y respetar reglas `@media print` globales sin desbordamiento horizontal ni botones interactivos visibles.
