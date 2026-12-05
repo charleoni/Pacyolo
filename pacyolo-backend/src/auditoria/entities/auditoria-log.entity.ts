@@ -56,6 +56,15 @@ export class AuditoriaLog {
   @Column({ type: 'int', nullable: true })
   duracion_ms: number | null;
 
+  @Column({ type: 'bigint', nullable: true })
+  secuencia_cadena: string | null;
+
+  @Column({ type: 'varchar', length: 64, nullable: true })
+  hash_anterior: string | null;
+
+  @Column({ type: 'varchar', length: 64, nullable: true })
+  hash_registro: string | null;
+
   @CreateDateColumn({ type: 'timestamptz' })
   created_at: Date;
 }

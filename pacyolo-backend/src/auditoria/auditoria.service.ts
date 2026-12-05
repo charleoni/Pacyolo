@@ -1,5 +1,6 @@
 import { Injectable, Logger } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
+import { createHash } from 'crypto';
 import { Repository, Between, LessThanOrEqual, MoreThanOrEqual } from 'typeorm';
 import { AuditoriaLog } from './entities/auditoria-log.entity.js';
 import { ConsultaAuditoriaDto } from './dto/consulta-auditoria.dto.js';
@@ -38,14 +39,68 @@ export class AuditoriaService {
   }
 
   /**
-   * Registra una pista de auditoría inmutable de manera asíncrona y segura.
+   * Calcula el sello SHA-256 determinístico encadenado de una pista de auditoría.
+   */
+  calcularHashPista(
+    payload: {
+      empresa_id: string | null;
+      usuario_id: string | null;
+      accion: string;
+      modulo: string;
+      entidad_id: string | null;
+      ruta: string;
+      secuencia_cadena: string;
+      hash_anterior: string;
+    },
+  ): string {
+    const base = [
+      payload.secuencia_cadena,
+      payload.hash_anterior,
+      payload.empresa_id || 'GLOBAL',
+      payload.usuario_id || 'ANONIMO',
+      payload.accion || '',
+      payload.modulo || '',
+      payload.entidad_id || '',
+      payload.ruta || '',
+    ].join('|');
+    return createHash('sha256').update(base).digest('hex');
+  }
+
+  /**
+   * Registra una pista de auditoría inmutable encadenada con SHA-256.
    */
   async registrarLog(logData: Partial<AuditoriaLog>): Promise<AuditoriaLog | null> {
     try {
+      let ultimo: AuditoriaLog | null = null;
+      try {
+        ultimo =
+          (await this.auditRepo.findOne?.({
+            where: {},
+            order: { created_at: 'DESC', id: 'DESC' },
+          })) ?? null;
+      } catch {
+        ultimo = null;
+      }
+
+      const secuencia = String((Number(ultimo?.secuencia_cadena || 0) || 0) + 1);
+      const hashAnterior = ultimo?.hash_registro || 'GENESIS_PACYOLO_AUDIT_V1';
+
       const nuevoLog = this.auditRepo.create({
         ...logData,
         datos_anteriores: this.sanitizarPayload(logData.datos_anteriores),
         datos_nuevos: this.sanitizarPayload(logData.datos_nuevos),
+        secuencia_cadena: secuencia,
+        hash_anterior: hashAnterior,
+        hash_registro: this.calcularHashPista({
+          empresa_id: logData.empresa_id ?? null,
+          usuario_id: logData.usuario_id ?? null,
+          accion: logData.accion || '',
+          modulo: logData.modulo || '',
+          entidad_id: logData.entidad_id ?? null,
+          ruta: logData.ruta || '',
+          secuencia_cadena: secuencia,
+          hash_anterior: hashAnterior,
+        }),
       });
 
       return await this.auditRepo.save(nuevoLog);

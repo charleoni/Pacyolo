@@ -160,10 +160,10 @@
     - Formato 2276: Certificado de ingresos y retenciones por rentas de trabajo (nómina).
 - [X] **Certificados Tributarios:** Certificados imprimibles de Retefuente, ReteIVA, ReteICA y **Formulario 220** (empleados desde `NominaDetalle`) con impresión formal membretada. Completado 2026-12-04.
 
-### 📌 SPRINT 15: Auditoría Contable, Exportación XBRL (Supersociedades) & Certificación Enterprise
-- **Taxonomía XBRL Oficial:** Exportación para el software STORM / XBRL Express de la Superintendencia de Sociedades.
-- **Motor de Pruebas de Consistencia de Partida Doble:** Verificación automatizada de Sumas Iguales en el 100% de los asientos históricos.
-- **Certificación de Inmutabilidad:** Validación de pistas de auditoría (`aud_pistas`) e integridad de sellos temporales.
+### ✅ SPRINT 15: Auditoría Contable, Exportación XBRL (Supersociedades) & Certificación Enterprise — [CERRADO & CERTIFICADO]
+- [X] **Taxonomía XBRL Oficial:** Exportación XML compatible con STORM / XBRL Express (Supersociedades) para **Grupo 1 (NIIF Plenas)** y **Grupo 2 (NIIF Pymes)** con carátula institucional, contextos y mapeo configurable PUC → XBRL. Completado 2026-12-04.
+- [X] **Motor de Pruebas Sustantivas de Revisoría Fiscal:** Verificación automatizada de **Partida Doble (Sumas Iguales)** al 100%, **Continuidad de Consecutivos**, **Cuadre Contabilidad vs. Auxiliares** (CxC, CxP, Inventarios, Activos Fijos) y **Banderas Rojas (Red Flags)**. Completado 2026-12-04.
+- [X] **Certificación de Inmutabilidad SHA-256:** Cadena criptográfica encadenada (`secuencia_cadena`, `hash_anterior`, `hash_registro`) en `core_audit_logs` y emisión de **Certificado de Auditoría Enterprise** imprimible con dictamen y puntaje de salud contable. Completado 2026-12-04.
 
 ---
 

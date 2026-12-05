@@ -190,6 +190,16 @@ import { EmpresaSesion } from '../../core/models/auth.model';
                 <span>🏛️</span>
                 <span>Tributario & Exógena</span>
               </a>
+
+              <a
+                routerLink="/dashboard/auditoria-enterprise"
+                routerLinkActive="bg-indigo-600/20 text-indigo-300 font-semibold border-l-2 border-indigo-500"
+                (click)="cerrarMenus()"
+                class="flex items-center gap-2.5 px-3 py-2 text-xs text-slate-300 hover:bg-slate-800/80 hover:text-white transition cursor-pointer"
+              >
+                <span>🛡️</span>
+                <span>Auditoría & XBRL</span>
+              </a>
             </div>
           }
         </div>
@@ -412,7 +422,8 @@ export class DashboardLayoutComponent {
       url.includes('/dashboard/cierres') ||
       url.includes('/dashboard/activos-fijos') ||
       url.includes('/dashboard/nomina') ||
-      url.includes('/dashboard/tributario')
+      url.includes('/dashboard/tributario') ||
+      url.includes('/dashboard/auditoria-enterprise')
     );
   }
 
