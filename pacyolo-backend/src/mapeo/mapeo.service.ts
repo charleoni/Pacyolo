@@ -94,13 +94,29 @@ export class MapeoService {
   }
 
   async findByCodigo(empresa_id: string, codigo_concepto: string): Promise<PlantillaMapeo> {
-    const plantilla = await this.mapeoRepo.findOne({
+    let plantilla = await this.mapeoRepo.findOne({
       where: { empresa_id, codigo_concepto },
       relations: {
         cuenta_debito: true,
         cuenta_credito: true,
       },
     });
+
+    // Auto-siembra defensiva si la empresa aún no tenía las plantillas estándar sembradas
+    if (!plantilla) {
+      try {
+        await this.sembrarPlantillasEstandar(empresa_id);
+        plantilla = await this.mapeoRepo.findOne({
+          where: { empresa_id, codigo_concepto },
+          relations: {
+            cuenta_debito: true,
+            cuenta_credito: true,
+          },
+        });
+      } catch {
+        // Ignorar si la empresa aún no tiene PUC sembrado
+      }
+    }
 
     if (!plantilla) {
       throw new NotFoundException(

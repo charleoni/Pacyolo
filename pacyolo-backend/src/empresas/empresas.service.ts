@@ -2,19 +2,29 @@ import {
   Injectable,
   ConflictException,
   NotFoundException,
+  Optional,
+  Logger,
 } from '@nestjs/common';
+import { ModuleRef } from '@nestjs/core';
 import { InjectRepository } from '@nestjs/typeorm';
 import { Repository } from 'typeorm';
 import { randomBytes } from 'crypto';
 import { Empresa } from './entities/empresa.entity.js';
 import { CreateEmpresaDto } from './dto/create-empresa.dto.js';
 import { calcularDigitoVerificacion } from '../common/utils/dian-nit.util.js';
+import { PucService } from '../puc/puc.service.js';
+import { ImpuestosService } from '../impuestos/impuestos.service.js';
+import { MapeoService } from '../mapeo/mapeo.service.js';
 
 @Injectable()
 export class EmpresasService {
+  private readonly logger = new Logger(EmpresasService.name);
+
   constructor(
     @InjectRepository(Empresa)
     private readonly empresaRepo: Repository<Empresa>,
+    @Optional()
+    private readonly moduleRef?: ModuleRef,
   ) {}
 
   async create(dto: CreateEmpresaDto): Promise<Empresa> {
@@ -34,7 +44,29 @@ export class EmpresasService {
       api_key_integracion: apiKey,
     });
 
-    return await this.empresaRepo.save(nueva);
+    const guardada = await this.empresaRepo.save(nueva);
+    await this.sembrarPlantillasBaseTenant(guardada.id);
+    return guardada;
+  }
+
+  /**
+   * Bootstrap automático Multi-Tenant: siembra PUC NIIF, Impuestos y Plantillas de Mapeo
+   * para que toda nueva empresa nazca 100% operativa.
+   */
+  private async sembrarPlantillasBaseTenant(empresaId: string): Promise<void> {
+    if (!this.moduleRef) return;
+    try {
+      const pucService = this.moduleRef.get(PucService, { strict: false });
+      if (pucService) await pucService.sembrarPucEmpresa(empresaId);
+
+      const impuestosService = this.moduleRef.get(ImpuestosService, { strict: false });
+      if (impuestosService) await impuestosService.sembrarReglasEstandar(empresaId);
+
+      const mapeoService = this.moduleRef.get(MapeoService, { strict: false });
+      if (mapeoService) await mapeoService.sembrarPlantillasEstandar(empresaId);
+    } catch (err: any) {
+      this.logger.warn(`Bootstrap automático parcial para empresa ${empresaId}: ${err?.message}`);
+    }
   }
 
   async findAll(): Promise<Empresa[]> {
