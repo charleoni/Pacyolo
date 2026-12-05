@@ -20,6 +20,7 @@ import { AuthService } from '../../../core/services/auth.service';
           <p class="text-xs text-slate-400 mt-1">
             @switch (modo()) {
               @case ('login') { Contabilidad NIIF Multi-tenant & API-First }
+              @case ('seleccionar-empresa') { Selecciona la Empresa (Tenant) a Operar }
               @case ('solicitar') { Recuperación de Acceso — Solicitar Código }
               @case ('restablecer') { Recuperación de Acceso — Nueva Contraseña }
             }
@@ -139,6 +140,37 @@ import { AuthService } from '../../../core/services/auth.service';
               }
             </button>
           </form>
+        }
+
+        <!-- MODO 1B: SELECCIONAR EMPRESA (MULTI-TENANT) -->
+        @if (modo() === 'seleccionar-empresa') {
+          <div class="space-y-3">
+            <p class="text-xs text-slate-400 text-center mb-2">
+              Tu usuario tiene acceso a {{ empresasDisponibles().length }} empresas. Elige con cuál deseas trabajar en esta sesión:
+            </p>
+            <div class="space-y-2.5 max-h-72 overflow-y-auto pr-1">
+              @for (emp of empresasDisponibles(); track emp.empresa_id) {
+                <button
+                  type="button"
+                  (click)="entrarConEmpresa(emp)"
+                  class="w-full text-left p-3.5 rounded-xl bg-slate-800/80 hover:bg-indigo-600/20 border border-slate-700 hover:border-indigo-500 transition flex items-center justify-between gap-3 cursor-pointer group"
+                >
+                  <div>
+                    <div class="text-sm font-bold text-white group-hover:text-indigo-300">{{ emp.razon_social }}</div>
+                    <div class="text-xs text-slate-400 font-mono mt-0.5">NIT: {{ emp.nit }} · Rol: {{ emp.rol }}</div>
+                  </div>
+                  <span class="text-emerald-400 text-sm font-bold">Entrar →</span>
+                </button>
+              }
+            </div>
+            <button
+              type="button"
+              (click)="cambiarModo('login')"
+              class="w-full py-2 text-xs text-slate-400 hover:text-white transition cursor-pointer mt-2"
+            >
+              ← Volver / Cambiar de usuario
+            </button>
+          </div>
         }
 
         <!-- MODO 2: SOLICITAR CÓDIGO DE RECUPERACIÓN -->
@@ -301,12 +333,13 @@ import { AuthService } from '../../../core/services/auth.service';
   `,
 })
 export class LoginComponent implements OnInit {
-  modo = signal<'login' | 'solicitar' | 'restablecer'>('login');
+  modo = signal<'login' | 'seleccionar-empresa' | 'solicitar' | 'restablecer'>('login');
   email = '';
   password = '';
   captchaCodigo = '';
   captchaToken = '';
   captchaImgUrl = signal<SafeUrl | null>(null);
+  empresasDisponibles = signal<any[]>([]);
   codigoRecuperacion = '';
   nuevaPassword = '';
   confirmarPassword = '';
@@ -342,13 +375,18 @@ export class LoginComponent implements OnInit {
     });
   }
 
-  cambiarModo(nuevoModo: 'login' | 'solicitar' | 'restablecer'): void {
+  cambiarModo(nuevoModo: 'login' | 'seleccionar-empresa' | 'solicitar' | 'restablecer'): void {
     this.modo.set(nuevoModo);
     this.errorMensaje.set(null);
     this.exitoMensaje.set(null);
     if (nuevoModo === 'login') {
       this.cargarCaptcha();
     }
+  }
+
+  entrarConEmpresa(emp: any): void {
+    this.authService.seleccionarEmpresa(emp);
+    this.router.navigate(['/dashboard']);
   }
 
   onLogin(): void {
@@ -373,8 +411,14 @@ export class LoginComponent implements OnInit {
         captcha_codigo: this.captchaCodigo.trim(),
       })
       .subscribe({
-        next: () => {
+        next: (res) => {
           this.cargando.set(false);
+          const empresas = res?.usuario?.empresas || [];
+          if (empresas.length > 1) {
+            this.empresasDisponibles.set(empresas);
+            this.modo.set('seleccionar-empresa');
+            return;
+          }
           this.router.navigate(['/dashboard']);
         },
         error: (err) => {

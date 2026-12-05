@@ -40,8 +40,8 @@ import { EmpresaSesion } from '../../core/models/auth.model';
           <div class="relative flex items-center gap-2 bg-slate-800/80 border border-slate-700/80 rounded-xl px-3 py-1.5">
             <span class="text-xs text-slate-400">Tenant:</span>
             <select
-              [value]="authService.empresaActiva()?.empresa_id"
-              (change)="onCambiarEmpresa($event)"
+              [ngModel]="authService.empresaActiva()?.empresa_id"
+              (ngModelChange)="onCambiarEmpresaId($event)"
               class="bg-transparent text-xs font-semibold text-emerald-400 focus:outline-none cursor-pointer"
             >
               @for (emp of authService.usuario()?.empresas || []; track emp.empresa_id) {
@@ -568,11 +568,11 @@ export class DashboardLayoutComponent {
     }
   }
 
-  onCambiarEmpresa(event: Event): void {
-    const empresaId = (event.target as HTMLSelectElement).value;
+  onCambiarEmpresaId(empresaId: string): void {
     const emp = this.authService.usuario()?.empresas.find((e) => e.empresa_id === empresaId);
-    if (emp) {
+    if (emp && emp.empresa_id !== this.authService.empresaActiva()?.empresa_id) {
       this.authService.seleccionarEmpresa(emp);
+      window.location.reload();
     }
   }
 

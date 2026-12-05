@@ -44,8 +44,10 @@ export class AuthService {
         localStorage.setItem(this.TOKEN_KEY, res.access_token);
         localStorage.setItem(this.USER_KEY, JSON.stringify(res.usuario));
 
-        // Asignar primera empresa por defecto si existe
-        if (res.usuario.empresas && res.usuario.empresas.length > 0) {
+        // Asignar primera empresa solo si tiene exactamente 1; si tiene varias, el Login permite elegir
+        if (res.usuario.empresas && res.usuario.empresas.length === 1) {
+          this.seleccionarEmpresa(res.usuario.empresas[0]);
+        } else if (!this.empresaActiva() && res.usuario.empresas?.length > 0) {
           this.seleccionarEmpresa(res.usuario.empresas[0]);
         }
       }),
