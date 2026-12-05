@@ -352,11 +352,13 @@ export const ESTILOS_IMPRESION_CORPORATIVA = `
   }
 
   table {
-    width: 100%;
+    width: 100% !important;
+    max-width: 100% !important;
     border-collapse: collapse;
     margin-top: 8px;
     margin-bottom: 10px;
-    font-size: 9.5px;
+    font-size: 8.5px;
+    table-layout: auto;
   }
 
   thead {
@@ -369,20 +371,24 @@ export const ESTILOS_IMPRESION_CORPORATIVA = `
   }
 
   th {
-    padding: 6px 7px;
-    font-size: 8.5px;
+    padding: 4px 5px;
+    font-size: 7.5px;
     font-weight: 700;
     text-transform: uppercase;
-    letter-spacing: 0.3px;
+    letter-spacing: 0.2px;
     border: 1px solid #334155;
     color: #ffffff !important;
+    white-space: normal;
   }
 
   td {
-    padding: 5px 7px;
+    padding: 4px 5px;
     border: 1px solid #cbd5e1;
     color: #0f172a !important;
     vertical-align: middle;
+    white-space: normal;
+    overflow-wrap: anywhere;
+    word-break: break-word;
   }
 
   tbody tr:nth-child(even) {
@@ -394,8 +400,11 @@ export const ESTILOS_IMPRESION_CORPORATIVA = `
     page-break-inside: avoid;
   }
 
-  td.text-right, th.text-right, .font-mono {
+  td.text-right, th.text-right {
     white-space: nowrap !important;
+    word-break: normal !important;
+    overflow-wrap: normal !important;
+    width: 1%;
     font-variant-numeric: tabular-nums;
   }
 

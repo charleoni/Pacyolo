@@ -59,11 +59,22 @@ body {
 
   table {
     width: 100% !important;
+    max-width: 100% !important;
     border-collapse: collapse !important;
+    font-size: 8.5px !important;
   }
 
-  td.text-right, th.text-right, .font-mono {
+  th, td {
+    padding: 4px 5px !important;
+    overflow-wrap: anywhere;
+    word-break: break-word;
+  }
+
+  td.text-right, th.text-right {
     white-space: nowrap !important;
+    word-break: normal !important;
+    overflow-wrap: normal !important;
+    width: 1%;
     font-variant-numeric: tabular-nums;
   }
 }
