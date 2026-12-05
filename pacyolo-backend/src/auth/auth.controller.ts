@@ -14,6 +14,7 @@ import { AuthService } from './auth.service.js';
 import { LoginDto } from './dto/login.dto.js';
 import { SolicitarRecuperacionDto } from './dto/solicitar-recuperacion.dto.js';
 import { RestablecerClaveDto } from './dto/restablecer-clave.dto.js';
+import { CambiarClaveDto } from './dto/cambiar-clave.dto.js';
 
 @ApiTags('Autenticación & Sesión (JWT)')
 @Controller('auth')
@@ -72,5 +73,19 @@ export class AuthController {
   @ApiResponse({ status: 400, description: 'Código inválido o expirado.' })
   async restablecerClave(@Body() dto: RestablecerClaveDto) {
     return await this.authService.restablecerClave(dto);
+  }
+
+  @Post('cambiar-clave')
+  @UseGuards(AuthGuard('jwt'))
+  @ApiBearerAuth()
+  @HttpCode(HttpStatus.OK)
+  @ApiOperation({
+    summary: 'Cambiar contraseña del usuario autenticado',
+    description: 'Valida la contraseña actual y actualiza la contraseña con hash BCrypt.',
+  })
+  @ApiResponse({ status: 200, description: 'Contraseña actualizada exitosamente.' })
+  @ApiResponse({ status: 400, description: 'Contraseña actual incorrecta.' })
+  async cambiarClave(@Request() req: any, @Body() dto: CambiarClaveDto) {
+    return await this.authService.cambiarClave(req.user.sub, dto);
   }
 }

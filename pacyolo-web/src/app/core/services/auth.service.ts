@@ -70,6 +70,13 @@ export class AuthService {
     return this.http.post<{ message: string }>(`${this.apiUrl}/auth/restablecer-clave`, payload);
   }
 
+  cambiarClave(payload: {
+    clave_actual: string;
+    nueva_clave: string;
+  }): Observable<{ message: string }> {
+    return this.http.post<{ message: string }>(`${this.apiUrl}/auth/cambiar-clave`, payload);
+  }
+
   private getStoredToken(): string | null {
     if (typeof localStorage === 'undefined') return null;
     const token = localStorage.getItem(this.TOKEN_KEY);

@@ -16,6 +16,7 @@ import { PasswordResetToken } from './entities/password-reset-token.entity.js';
 import { LoginDto } from './dto/login.dto.js';
 import { SolicitarRecuperacionDto } from './dto/solicitar-recuperacion.dto.js';
 import { RestablecerClaveDto } from './dto/restablecer-clave.dto.js';
+import { CambiarClaveDto } from './dto/cambiar-clave.dto.js';
 import { JwtPayload, JwtPayloadEmpresa } from './interfaces/jwt-payload.interface.js';
 
 @Injectable()
@@ -226,5 +227,38 @@ export class AuthService {
     return {
       message: 'Contraseña actualizada correctamente. Ya puede iniciar sesión con su nueva clave.',
     };
+  }
+
+  /**
+   * Cambiar contraseña del usuario autenticado verificando su clave actual
+   */
+  async cambiarClave(userId: string, dto: CambiarClaveDto): Promise<{ message: string }> {
+    const perfil = await this.getPerfil(userId);
+    const usuario = await this.usuariosService.findByEmailConPassword(perfil.email);
+    if (!usuario || !usuario.activo) {
+      throw new UnauthorizedException('Usuario no autorizado o inactivo.');
+    }
+
+    const valida = await bcrypt.compare(dto.clave_actual, usuario.password_hash);
+    if (!valida) {
+      throw new BadRequestException('La contraseña actual es incorrecta.');
+    }
+
+    await this.usuariosService.actualizarPassword(usuario.id, dto.nueva_clave);
+
+    const empresaIdPrincipal = usuario.empresas?.[0]?.empresa_id ?? null;
+    await this.auditoriaService.registrarLog({
+      empresa_id: empresaIdPrincipal,
+      usuario_id: usuario.id,
+      usuario_email: usuario.email,
+      metodo_http: 'POST',
+      ruta: '/api/v1/auth/cambiar-clave',
+      accion: 'CAMBIAR_CLAVE',
+      modulo: 'AUTH',
+      entidad_id: usuario.id,
+      datos_nuevos: { email: usuario.email },
+    });
+
+    return { message: 'Contraseña actualizada correctamente.' };
   }
 }

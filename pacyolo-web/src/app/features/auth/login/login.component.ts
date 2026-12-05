@@ -69,14 +69,24 @@ import { AuthService } from '../../../core/services/auth.service';
                   ¿Olvidaste tu contraseña?
                 </button>
               </div>
-              <input
-                type="password"
-                [(ngModel)]="password"
-                name="password"
-                required
-                placeholder="••••••••••••"
-                class="w-full px-4 py-2.5 bg-slate-800/80 border border-slate-700 rounded-xl text-sm text-white placeholder-slate-500 focus:outline-none focus:ring-2 focus:ring-indigo-500 focus:border-transparent transition"
-              />
+              <div class="relative">
+                <input
+                  [type]="verPassword() ? 'text' : 'password'"
+                  [(ngModel)]="password"
+                  name="password"
+                  required
+                  placeholder="••••••••••••"
+                  class="w-full px-4 py-2.5 pr-11 bg-slate-800/80 border border-slate-700 rounded-xl text-sm text-white placeholder-slate-500 focus:outline-none focus:ring-2 focus:ring-indigo-500 focus:border-transparent transition"
+                />
+                <button
+                  type="button"
+                  (click)="verPassword.set(!verPassword())"
+                  class="absolute inset-y-0 right-3 flex items-center text-slate-400 hover:text-white cursor-pointer"
+                  [attr.aria-label]="verPassword() ? 'Ocultar contraseña' : 'Ver contraseña'"
+                >
+                  {{ verPassword() ? '🙈' : '👁️' }}
+                </button>
+              </div>
             </div>
 
             <button
@@ -171,27 +181,45 @@ import { AuthService } from '../../../core/services/auth.service';
 
             <div>
               <label class="block text-xs font-semibold uppercase tracking-wider text-slate-300 mb-1.5">Nueva Contraseña</label>
-              <input
-                type="password"
-                [(ngModel)]="nuevaPassword"
-                name="nuevaPassword"
-                required
-                minlength="8"
-                placeholder="Mínimo 8 caracteres"
-                class="w-full px-4 py-2.5 bg-slate-800/80 border border-slate-700 rounded-xl text-sm text-white placeholder-slate-500 focus:outline-none focus:ring-2 focus:ring-indigo-500 focus:border-transparent transition"
-              />
+              <div class="relative">
+                <input
+                  [type]="verNuevaPassword() ? 'text' : 'password'"
+                  [(ngModel)]="nuevaPassword"
+                  name="nuevaPassword"
+                  required
+                  minlength="8"
+                  placeholder="Mínimo 8 caracteres"
+                  class="w-full px-4 py-2.5 pr-11 bg-slate-800/80 border border-slate-700 rounded-xl text-sm text-white placeholder-slate-500 focus:outline-none focus:ring-2 focus:ring-indigo-500 focus:border-transparent transition"
+                />
+                <button
+                  type="button"
+                  (click)="verNuevaPassword.set(!verNuevaPassword())"
+                  class="absolute inset-y-0 right-3 flex items-center text-slate-400 hover:text-white cursor-pointer"
+                >
+                  {{ verNuevaPassword() ? '🙈' : '👁️' }}
+                </button>
+              </div>
             </div>
 
             <div>
               <label class="block text-xs font-semibold uppercase tracking-wider text-slate-300 mb-1.5">Confirmar Nueva Contraseña</label>
-              <input
-                type="password"
-                [(ngModel)]="confirmarPassword"
-                name="confirmarPassword"
-                required
-                placeholder="Repita su nueva contraseña"
-                class="w-full px-4 py-2.5 bg-slate-800/80 border border-slate-700 rounded-xl text-sm text-white placeholder-slate-500 focus:outline-none focus:ring-2 focus:ring-indigo-500 focus:border-transparent transition"
-              />
+              <div class="relative">
+                <input
+                  [type]="verConfirmarPassword() ? 'text' : 'password'"
+                  [(ngModel)]="confirmarPassword"
+                  name="confirmarPassword"
+                  required
+                  placeholder="Repita su nueva contraseña"
+                  class="w-full px-4 py-2.5 pr-11 bg-slate-800/80 border border-slate-700 rounded-xl text-sm text-white placeholder-slate-500 focus:outline-none focus:ring-2 focus:ring-indigo-500 focus:border-transparent transition"
+                />
+                <button
+                  type="button"
+                  (click)="verConfirmarPassword.set(!verConfirmarPassword())"
+                  class="absolute inset-y-0 right-3 flex items-center text-slate-400 hover:text-white cursor-pointer"
+                >
+                  {{ verConfirmarPassword() ? '🙈' : '👁️' }}
+                </button>
+              </div>
             </div>
 
             <button
@@ -245,6 +273,9 @@ export class LoginComponent {
   cargando = signal(false);
   errorMensaje = signal<string | null>(null);
   exitoMensaje = signal<string | null>(null);
+  verPassword = signal(false);
+  verNuevaPassword = signal(false);
+  verConfirmarPassword = signal(false);
 
   constructor(
     private readonly authService: AuthService,

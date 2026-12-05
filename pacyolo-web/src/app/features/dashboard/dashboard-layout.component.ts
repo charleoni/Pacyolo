@@ -1,13 +1,15 @@
 import { Component, signal, HostListener, inject, ElementRef } from '@angular/core';
 import { CommonModule } from '@angular/common';
+import { FormsModule } from '@angular/forms';
 import { RouterOutlet, RouterLink, RouterLinkActive, Router } from '@angular/router';
 import { AuthService } from '../../core/services/auth.service';
+import { NotificationService } from '../../core/services/notification.service';
 import { EmpresaSesion } from '../../core/models/auth.model';
 
 @Component({
   selector: 'app-dashboard-layout',
   standalone: true,
-  imports: [CommonModule, RouterOutlet, RouterLink, RouterLinkActive],
+  imports: [CommonModule, FormsModule, RouterOutlet, RouterLink, RouterLinkActive],
   template: `
     <div class="min-h-screen flex flex-col bg-slate-950 text-slate-100">
       <!-- Backdrop invisible para captura global de clics al desplegar menú -->
@@ -61,6 +63,14 @@ import { EmpresaSesion } from '../../core/models/auth.model';
               {{ authService.empresaActiva()?.rol || 'SUPER_ADMIN' }}
             </span>
           </div>
+
+          <button
+            type="button"
+            (click)="abrirModalClave()"
+            class="px-3 py-1.5 rounded-lg border border-slate-700 hover:bg-slate-800 text-xs text-slate-300 hover:text-white transition cursor-pointer"
+          >
+            🔑 Cambiar Clave
+          </button>
 
           <button
             (click)="authService.logout()"
@@ -393,6 +403,101 @@ import { EmpresaSesion } from '../../core/models/auth.model';
       <main class="flex-1 px-4 sm:px-6 lg:px-8 py-6 w-full max-w-[1920px] mx-auto">
         <router-outlet />
       </main>
+
+      <!-- Modal Cambiar Contraseña -->
+      @if (modalClaveAbierto()) {
+        <div class="fixed inset-0 z-50 bg-slate-950/80 backdrop-blur-sm flex items-center justify-center p-4">
+          <div class="w-full max-w-md bg-slate-900 border border-slate-700 rounded-2xl p-6 shadow-2xl space-y-4">
+            <div class="flex items-center justify-between border-b border-slate-800 pb-3">
+              <h3 class="text-base font-bold text-white">🔑 Cambiar Contraseña</h3>
+              <button
+                type="button"
+                (click)="modalClaveAbierto.set(false)"
+                class="text-slate-400 hover:text-white cursor-pointer"
+              >
+                ✕
+              </button>
+            </div>
+
+            <div class="space-y-3">
+              <div>
+                <label class="block text-xs text-slate-400 mb-1">Contraseña Actual</label>
+                <div class="relative">
+                  <input
+                    [type]="verClaveActual() ? 'text' : 'password'"
+                    [(ngModel)]="claveActual"
+                    placeholder="Ingresa tu contraseña actual"
+                    class="w-full px-3 py-2 pr-10 bg-slate-950 border border-slate-700 rounded-lg text-sm text-white"
+                  />
+                  <button
+                    type="button"
+                    (click)="verClaveActual.set(!verClaveActual())"
+                    class="absolute inset-y-0 right-2.5 flex items-center text-slate-400 hover:text-white cursor-pointer"
+                  >
+                    {{ verClaveActual() ? '🙈' : '👁️' }}
+                  </button>
+                </div>
+              </div>
+
+              <div>
+                <label class="block text-xs text-slate-400 mb-1">Nueva Contraseña (mín. 8 caracteres)</label>
+                <div class="relative">
+                  <input
+                    [type]="verNuevaClave() ? 'text' : 'password'"
+                    [(ngModel)]="nuevaClave"
+                    placeholder="Nueva contraseña"
+                    class="w-full px-3 py-2 pr-10 bg-slate-950 border border-slate-700 rounded-lg text-sm text-white"
+                  />
+                  <button
+                    type="button"
+                    (click)="verNuevaClave.set(!verNuevaClave())"
+                    class="absolute inset-y-0 right-2.5 flex items-center text-slate-400 hover:text-white cursor-pointer"
+                  >
+                    {{ verNuevaClave() ? '🙈' : '👁️' }}
+                  </button>
+                </div>
+              </div>
+
+              <div>
+                <label class="block text-xs text-slate-400 mb-1">Confirmar Nueva Contraseña</label>
+                <div class="relative">
+                  <input
+                    [type]="verConfirmarClave() ? 'text' : 'password'"
+                    [(ngModel)]="confirmarNuevaClave"
+                    placeholder="Repite la nueva contraseña"
+                    class="w-full px-3 py-2 pr-10 bg-slate-950 border border-slate-700 rounded-lg text-sm text-white"
+                  />
+                  <button
+                    type="button"
+                    (click)="verConfirmarClave.set(!verConfirmarClave())"
+                    class="absolute inset-y-0 right-2.5 flex items-center text-slate-400 hover:text-white cursor-pointer"
+                  >
+                    {{ verConfirmarClave() ? '🙈' : '👁️' }}
+                  </button>
+                </div>
+              </div>
+            </div>
+
+            <div class="flex justify-end gap-2 pt-2">
+              <button
+                type="button"
+                (click)="modalClaveAbierto.set(false)"
+                class="px-4 py-2 rounded-lg border border-slate-700 text-xs text-slate-300 hover:bg-slate-800 cursor-pointer"
+              >
+                Cancelar
+              </button>
+              <button
+                type="button"
+                (click)="guardarNuevaClave()"
+                [disabled]="cambiandoClave()"
+                class="px-4 py-2 rounded-lg bg-indigo-600 hover:bg-indigo-500 text-xs font-semibold text-white disabled:opacity-50 cursor-pointer"
+              >
+                {{ cambiandoClave() ? 'Guardando...' : 'Actualizar Clave' }}
+              </button>
+            </div>
+          </div>
+        </div>
+      }
     </div>
   `,
 })
@@ -469,5 +574,50 @@ export class DashboardLayoutComponent {
     if (emp) {
       this.authService.seleccionarEmpresa(emp);
     }
+  }
+
+  private readonly notify = inject(NotificationService);
+  modalClaveAbierto = signal(false);
+  cambiandoClave = signal(false);
+  claveActual = '';
+  nuevaClave = '';
+  confirmarNuevaClave = '';
+  verClaveActual = signal(false);
+  verNuevaClave = signal(false);
+  verConfirmarClave = signal(false);
+
+  abrirModalClave(): void {
+    this.claveActual = '';
+    this.nuevaClave = '';
+    this.confirmarNuevaClave = '';
+    this.verClaveActual.set(false);
+    this.verNuevaClave.set(false);
+    this.verConfirmarClave.set(false);
+    this.modalClaveAbierto.set(true);
+  }
+
+  guardarNuevaClave(): void {
+    if (!this.claveActual || this.nuevaClave.length < 8) {
+      this.notify.warning('Ingresa tu clave actual y una nueva clave de al menos 8 caracteres.');
+      return;
+    }
+    if (this.nuevaClave !== this.confirmarNuevaClave) {
+      this.notify.error('Las contraseñas nuevas no coinciden.');
+      return;
+    }
+    this.cambiandoClave.set(true);
+    this.authService
+      .cambiarClave({ clave_actual: this.claveActual, nueva_clave: this.nuevaClave })
+      .subscribe({
+        next: (res) => {
+          this.cambiandoClave.set(false);
+          this.modalClaveAbierto.set(false);
+          this.notify.success(res.message || 'Contraseña actualizada correctamente.');
+        },
+        error: (err) => {
+          this.cambiandoClave.set(false);
+          this.notify.error(err?.error?.message || 'No se pudo cambiar la contraseña.');
+        },
+      });
   }
 }
