@@ -211,9 +211,9 @@ export function numeroALetras(valor: number): string {
                     <tr>
                       <th style="width: 14%;" class="font-mono">Código PUC</th>
                       <th style="width: 36%;">Nombre de Cuenta Contable</th>
-                      <th style="width: 26%;">Tercero / Referencia</th>
-                      <th style="width: 12%;" class="text-right font-mono">Débito</th>
-                      <th style="width: 12%;" class="text-right font-mono">Crédito</th>
+                      <th style="width: 20%;">Tercero / Referencia</th>
+                      <th style="width: 15%;" class="text-right font-mono">Débito</th>
+                      <th style="width: 15%;" class="text-right font-mono">Crédito</th>
                     </tr>
                   </thead>
                   <tbody>
@@ -244,11 +244,11 @@ export function numeroALetras(valor: number): string {
                       <td colspan="3" class="text-right" style="font-size: 9px; text-transform: uppercase; letter-spacing: 0.5px;">
                         Sumas Iguales (Partida Doble NIIF):
                       </td>
-                      <td class="text-right font-mono" style="font-size: 11px; color: #166534;">
-                        $ {{ Number(asiento()?.total_debito || montoTotal()) | number:'1.2-2' }}
+                      <td class="text-right font-mono" style="font-size: 11px; color: #166534; white-space: nowrap;">
+                        {{ '$' + (Number(asiento()?.total_debito || montoTotal()) | number:'1.2-2') }}
                       </td>
-                      <td class="text-right font-mono" style="font-size: 11px; color: #166534;">
-                        $ {{ Number(asiento()?.total_credito || montoTotal()) | number:'1.2-2' }}
+                      <td class="text-right font-mono" style="font-size: 11px; color: #166534; white-space: nowrap;">
+                        {{ '$' + (Number(asiento()?.total_credito || montoTotal()) | number:'1.2-2') }}
                       </td>
                     </tr>
                   </tfoot>

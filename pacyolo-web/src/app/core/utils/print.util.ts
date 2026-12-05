@@ -249,6 +249,7 @@ export const ESTILOS_IMPRESION_CORPORATIVA = `
     border-bottom: 2px solid #0f172a;
     padding: 7px 8px;
     font-size: 10px;
+    white-space: nowrap !important;
   }
 
   .text-right {
