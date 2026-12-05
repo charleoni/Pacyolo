@@ -129,10 +129,11 @@
   - Libro de Inventarios y Balances anual.
   - Libro Auxiliar Integral por Cuenta Contable y Tercero (NIT).
 
-### 📌 SPRINT 12: Activos Fijos & Propiedad, Planta y Equipo (NIC 16)
-- **Ficha Técnica de Activos:** Códigos de placa, ubicación física, centro de costos, proveedor, factura base, valor de salvamento y vida útil NIIF.
-- **Motor de Depreciación Mensual Automática:** Asiento de fin de mes `Débito 5160 / 5260 <-> Crédito 1592`.
-- **Deterioro y Bajas:** Retiro por obsolescencia y cálculo de utilidad/pérdida en enajenación de activos fijos.
+### 📌 SPRINT 12: Activos Fijos & Propiedad, Planta y Equipo (NIC 16) `[CERRADO & CERTIFICADO]`
+- **Ficha Técnica de Activos:** Códigos de placa, ubicación física, centro de costos, proveedor, factura base, valor de salvamento y vida útil NIIF (`[X]` Completado 2026-12-04).
+- **Motor de Depreciación Mensual Automática:** Asiento de fin de mes `Débito 5160 / 5260 <-> Crédito 1592` (`[X]` Completado 2026-12-04).
+- **Deterioro y Bajas:** Retiro por obsolescencia, deterioro NIC 36 y cálculo de utilidad/pérdida en enajenación de activos fijos (`[X]` Completado 2026-12-04).
+- **Frontend Angular (Signals + Enterprise Lookup + Impresión Ficha Técnica):** Vista `/dashboard/activos-fijos` (`[X]` Completado 2026-12-04).
 
 ### 📌 SPRINT 13: Nómina Electrónica & Seguridad Social (UGPP / DIAN)
 - **Contratos Laborales & Devengos:** Sueldo básico, auxilio de transporte, horas extras diurnas/nocturnas/festivas, recargos y bonificaciones.

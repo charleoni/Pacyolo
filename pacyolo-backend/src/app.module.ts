@@ -22,6 +22,7 @@ import { VentasModule } from './ventas/ventas.module.js';
 import { CxcModule } from './cxc/cxc.module.js';
 import { TesoreriaModule } from './tesoreria/tesoreria.module.js';
 import { CierresModule } from './cierres/cierres.module.js';
+import { ActivosFijosModule } from './activos-fijos/activos-fijos.module.js';
 
 @Module({
   imports: [
@@ -63,6 +64,7 @@ import { CierresModule } from './cierres/cierres.module.js';
     CxcModule,
     TesoreriaModule,
     CierresModule,
+    ActivosFijosModule,
   ],
   controllers: [AppController],
   providers: [AppService],
