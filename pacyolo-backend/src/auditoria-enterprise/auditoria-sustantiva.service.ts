@@ -210,8 +210,8 @@ export class AuditoriaSustantivaService {
         saldo_auxiliar: Number(Number(cxcRows?.total || 0).toFixed(2)),
       },
       {
-        modulo: 'Proveedores CxP (22 / 23)',
-        saldo_contable: saldoPrefijo(['22', '23'], false),
+        modulo: 'Proveedores CxP (22 / 2335)',
+        saldo_contable: saldoPrefijo(['22', '2335'], false),
         saldo_auxiliar: Number(Number(cxpRows?.total || 0).toFixed(2)),
       },
       {

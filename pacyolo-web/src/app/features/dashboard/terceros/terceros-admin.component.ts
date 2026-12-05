@@ -673,6 +673,7 @@ export interface Tercero {
                   <label class="block font-semibold text-slate-300 mb-1">País *</label>
                   <input
                     type="text"
+                    maxlength="5"
                     [(ngModel)]="fichaTercero.pais_codigo"
                     placeholder="CO"
                     class="w-full bg-slate-950 border border-slate-800 rounded-xl px-3 py-2 text-white font-mono focus:outline-none focus:border-indigo-500 uppercase"
@@ -1233,6 +1234,10 @@ export class TercerosAdminComponent implements OnInit {
       nombre_completo: (this.fichaTercero.nombre_completo || '').trim(),
       email: limpiarVacio(datosTercero.email),
       telefono: limpiarVacio(datosTercero.telefono),
+      pais_codigo:
+        String(datosTercero.pais_codigo || 'CO').trim().toUpperCase() === 'COLOMBIA'
+          ? 'CO'
+          : String(datosTercero.pais_codigo || 'CO').trim().toUpperCase().slice(0, 5),
       direccion: limpiarVacio(datosTercero.direccion),
       codigo_postal: limpiarVacio(datosTercero.codigo_postal),
       primer_nombre: limpiarVacio(datosTercero.primer_nombre),

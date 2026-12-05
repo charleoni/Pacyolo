@@ -68,6 +68,7 @@ export class CreateTerceroDto {
 
   @ApiPropertyOptional({ example: 'CO', default: 'CO' })
   @IsString()
+  @MaxLength(5, { message: 'pais_codigo debe ser código ISO máximo de 5 caracteres (ej: CO).' })
   @IsOptional()
   pais_codigo?: string;
 
