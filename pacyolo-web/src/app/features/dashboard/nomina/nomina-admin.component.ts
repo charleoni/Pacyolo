@@ -28,14 +28,14 @@ import { imprimirElementoAislado } from '../../../core/utils/print.util';
             <span>🧾</span> Nómina Electrónica & Seguridad Social (UGPP / DIAN)
           </h1>
           <p class="text-sm text-slate-400">
-            Liquidación de devengos, deducciones de ley, aportes patronales, provisiones NIIF y XML/CUNE DIAN
+            Liquidación con novedades, deducciones, aportes, provisiones, prima semestral, liquidación definitiva y XML/CUNE DIAN
           </p>
         </div>
 
         <div class="flex flex-wrap gap-2">
           <button (click)="pestana.set('liquidacion')" [class]="pestana() === 'liquidacion' ? 'bg-indigo-600 text-white' : 'bg-slate-800 text-slate-300'" class="px-3.5 py-2 rounded-xl text-xs font-bold cursor-pointer">💵 Liquidación & Pagos</button>
           <button (click)="pestana.set('contratos')" [class]="pestana() === 'contratos' ? 'bg-indigo-600 text-white' : 'bg-slate-800 text-slate-300'" class="px-3.5 py-2 rounded-xl text-xs font-bold cursor-pointer">📋 Contratos Laborales</button>
-          <button (click)="pestana.set('parametros')" [class]="pestana() === 'parametros' ? 'bg-indigo-600 text-white' : 'bg-slate-800 text-slate-300'" class="px-3.5 py-2 rounded-xl text-xs font-bold cursor-pointer">⚙️ Parámetros Ley</button>
+          <button (click)="pestana.set('parametros')" [class]="pestana() === 'parametros' ? 'bg-indigo-600 text-white' : 'bg-slate-800 text-slate-300'" class="px-3.5 py-2 rounded-xl text-xs font-bold cursor-pointer">⚙️ Parámetros Ley & PUC</button>
         </div>
       </div>
 
@@ -69,9 +69,14 @@ import { imprimirElementoAislado } from '../../../core/utils/print.util';
               </div>
             </div>
 
-            <button (click)="liquidar()" class="px-5 py-2.5 bg-emerald-600 hover:bg-emerald-500 text-white rounded-xl text-xs font-bold shadow-lg shadow-emerald-600/20 cursor-pointer">
-              ⚡ Liquidar Nómina del Período
-            </button>
+            <div class="flex gap-2">
+              <button (click)="modalPrimaAbierto.set(true)" class="px-4 py-2.5 bg-amber-600/20 hover:bg-amber-600/30 text-amber-300 border border-amber-500/30 rounded-xl text-xs font-bold cursor-pointer">
+                🎁 Prima Semestral
+              </button>
+              <button (click)="abrirModalNovedades()" class="px-5 py-2.5 bg-emerald-600 hover:bg-emerald-500 text-white rounded-xl text-xs font-bold shadow-lg shadow-emerald-600/20 cursor-pointer">
+                ⚡ Liquidar Nómina (Novedades)
+              </button>
+            </div>
           </div>
 
           @for (p of periodos(); track p.id) {
@@ -102,6 +107,7 @@ import { imprimirElementoAislado } from '../../../core/utils/print.util';
                   <thead class="bg-slate-950 text-slate-400 uppercase text-[10px] border-b border-slate-800">
                     <tr>
                       <th class="py-2 px-3">Empleado</th>
+                      <th class="py-2 px-3 text-right">Días</th>
                       <th class="py-2 px-3 text-right">Devengado</th>
                       <th class="py-2 px-3 text-right">Salud + Pensión + FSP</th>
                       <th class="py-2 px-3 text-right">Retefuente</th>
@@ -117,6 +123,7 @@ import { imprimirElementoAislado } from '../../../core/utils/print.util';
                           <div class="font-bold text-white">{{ d.contrato?.empleado?.nombre_completo || d.contrato?.codigo_contrato }}</div>
                           <div class="text-[10px] text-slate-400">{{ d.contrato?.cargo }}</div>
                         </td>
+                        <td class="py-2 px-3 text-right font-mono">{{ d.dias_trabajados }}</td>
                         <td class="py-2 px-3 text-right font-mono">$ {{ Number(d.total_devengado) | number:'1.2-2' }}</td>
                         <td class="py-2 px-3 text-right font-mono text-rose-300">$ {{ (Number(d.deduccion_salud) + Number(d.deduccion_pension) + Number(d.deduccion_fsp)) | number:'1.2-2' }}</td>
                         <td class="py-2 px-3 text-right font-mono">$ {{ Number(d.deduccion_retefuente) | number:'1.2-2' }}</td>
@@ -140,7 +147,7 @@ import { imprimirElementoAislado } from '../../../core/utils/print.util';
             </div>
           } @empty {
             <div class="py-10 text-center text-slate-500 text-xs">
-              Aún no hay nóminas liquidadas. Configura al menos un contrato laboral y haz clic en "Liquidar Nómina del Período".
+              Aún no hay nóminas liquidadas. Configura al menos un contrato laboral y haz clic en "Liquidar Nómina".
             </div>
           }
         </div>
@@ -150,7 +157,7 @@ import { imprimirElementoAislado } from '../../../core/utils/print.util';
       @if (pestana() === 'contratos') {
         <div class="bg-slate-900 border border-slate-800 rounded-2xl p-6 shadow-xl space-y-5">
           <div class="flex justify-between items-center border-b border-slate-800 pb-4">
-            <h2 class="text-lg font-bold text-white">Contratos Laborales Activos</h2>
+            <h2 class="text-lg font-bold text-white">Contratos Laborales</h2>
             <button (click)="modalContratoAbierto.set(true)" class="px-4 py-2 bg-emerald-600 hover:bg-emerald-500 text-white rounded-xl text-xs font-bold cursor-pointer">+ Nuevo Contrato</button>
           </div>
 
@@ -163,7 +170,8 @@ import { imprimirElementoAislado } from '../../../core/utils/print.util';
                   <th class="py-2.5 px-4">Cargo</th>
                   <th class="py-2.5 px-4">Tipo Contrato</th>
                   <th class="py-2.5 px-4 text-right">Salario Básico</th>
-                  <th class="py-2.5 px-4 text-center">ARL</th>
+                  <th class="py-2.5 px-4 text-center">Estado</th>
+                  <th class="py-2.5 px-4 text-right">Acciones</th>
                 </tr>
               </thead>
               <tbody class="divide-y divide-slate-800/60">
@@ -174,10 +182,17 @@ import { imprimirElementoAislado } from '../../../core/utils/print.util';
                     <td class="py-2.5 px-4">{{ c.cargo }}</td>
                     <td class="py-2.5 px-4">{{ c.tipo_contrato }}</td>
                     <td class="py-2.5 px-4 text-right font-mono font-bold text-emerald-400">$ {{ Number(c.salario_basico) | number:'1.2-2' }}</td>
-                    <td class="py-2.5 px-4 text-center">{{ c.nivel_riesgo_arl }}</td>
+                    <td class="py-2.5 px-4 text-center">
+                      <span class="px-2 py-0.5 rounded-full text-[10px] font-bold" [class]="c.estado === 'ACTIVO' ? 'bg-emerald-500/10 text-emerald-400' : 'bg-rose-500/10 text-rose-400'">{{ c.estado }}</span>
+                    </td>
+                    <td class="py-2.5 px-4 text-right">
+                      @if (c.estado === 'ACTIVO') {
+                        <button (click)="abrirModalDefinitiva(c)" class="px-2.5 py-1 bg-rose-600/20 hover:bg-rose-600/30 text-rose-300 border border-rose-500/30 rounded-lg text-xs font-semibold cursor-pointer">🏁 Liquidación Definitiva</button>
+                      }
+                    </td>
                   </tr>
                 } @empty {
-                  <tr><td colspan="6" class="py-8 text-center text-slate-500">Sin contratos laborales registrados.</td></tr>
+                  <tr><td colspan="7" class="py-8 text-center text-slate-500">Sin contratos laborales registrados.</td></tr>
                 }
               </tbody>
             </table>
@@ -185,17 +200,17 @@ import { imprimirElementoAislado } from '../../../core/utils/print.util';
         </div>
       }
 
-      <!-- PESTAÑA 3: PARÁMETROS LEGALES -->
+      <!-- PESTAÑA 3: PARÁMETROS LEGALES & MAPEO PUC -->
       @if (pestana() === 'parametros') {
-        <div class="bg-slate-900 border border-slate-800 rounded-2xl p-6 shadow-xl max-w-2xl space-y-4 text-xs">
-          <h2 class="text-lg font-bold text-white">Parámetros Legales de Nómina — Año {{ paramAnio }}</h2>
-          <div class="grid grid-cols-2 gap-4">
+        <div class="bg-slate-900 border border-slate-800 rounded-2xl p-6 shadow-xl max-w-3xl space-y-5 text-xs">
+          <h2 class="text-lg font-bold text-white">Parámetros Legales & Cuentas PUC de Nómina — Año {{ paramAnio }}</h2>
+          <div class="grid grid-cols-2 md:grid-cols-4 gap-4">
             <div>
               <label class="block text-slate-400 mb-1">SMMLV ($)</label>
               <input type="number" [(ngModel)]="paramSmmlv" class="w-full bg-slate-800 border border-slate-700 text-white rounded-xl px-3 py-2 font-mono" />
             </div>
             <div>
-              <label class="block text-slate-400 mb-1">Auxilio de Transporte ($)</label>
+              <label class="block text-slate-400 mb-1">Auxilio Transporte ($)</label>
               <input type="number" [(ngModel)]="paramAux" class="w-full bg-slate-800 border border-slate-700 text-white rounded-xl px-3 py-2 font-mono" />
             </div>
             <div>
@@ -204,13 +219,139 @@ import { imprimirElementoAislado } from '../../../core/utils/print.util';
             </div>
             <div class="flex items-center gap-2 pt-5">
               <input type="checkbox" [(ngModel)]="paramExoneracion" class="rounded bg-slate-800 border-slate-700" />
-              <span class="text-slate-200 font-semibold">Exoneración Art. 114-1 E.T. (&lt; 10 SMMLV)</span>
+              <span class="text-slate-200 font-semibold">Exoneración Art. 114-1</span>
             </div>
           </div>
-          <button (click)="guardarParametros()" class="px-5 py-2 bg-indigo-600 hover:bg-indigo-500 text-white rounded-xl font-bold cursor-pointer">Guardar Parámetros</button>
+
+          <div class="border-t border-slate-800 pt-4 space-y-3">
+            <h3 class="font-bold text-indigo-300 uppercase tracking-wider text-[11px]">Mapeo Personalizado de Cuentas PUC (Enterprise Lookup)</h3>
+            <div class="grid grid-cols-1 md:grid-cols-2 gap-3">
+              <button type="button" (click)="abrirLookupPucParam('sueldos')" class="bg-slate-800 border border-slate-700 rounded-xl px-3 py-2 text-left text-slate-200 truncate cursor-pointer hover:border-indigo-500">
+                Gasto Sueldos (510506): <strong>{{ nombreCuentaPuc(paramCtaSueldos()) }}</strong>
+              </button>
+              <button type="button" (click)="abrirLookupPucParam('salarios')" class="bg-slate-800 border border-slate-700 rounded-xl px-3 py-2 text-left text-slate-200 truncate cursor-pointer hover:border-indigo-500">
+                Salarios por Pagar (250505): <strong>{{ nombreCuentaPuc(paramCtaSalarios()) }}</strong>
+              </button>
+              <button type="button" (click)="abrirLookupPucParam('aportes')" class="bg-slate-800 border border-slate-700 rounded-xl px-3 py-2 text-left text-slate-200 truncate cursor-pointer hover:border-indigo-500">
+                Aportes por Pagar (237005): <strong>{{ nombreCuentaPuc(paramCtaAportes()) }}</strong>
+              </button>
+              <button type="button" (click)="abrirLookupPucParam('retefuente')" class="bg-slate-800 border border-slate-700 rounded-xl px-3 py-2 text-left text-slate-200 truncate cursor-pointer hover:border-indigo-500">
+                Retefuente Laboral (236505): <strong>{{ nombreCuentaPuc(paramCtaRetefuente()) }}</strong>
+              </button>
+              <button type="button" (click)="abrirLookupPucParam('provisiones')" class="bg-slate-800 border border-slate-700 rounded-xl px-3 py-2 text-left text-slate-200 truncate cursor-pointer hover:border-indigo-500">
+                Provisiones Pasivo (261005): <strong>{{ nombreCuentaPuc(paramCtaProvisiones()) }}</strong>
+              </button>
+            </div>
+          </div>
+
+          <button (click)="guardarParametros()" class="px-5 py-2.5 bg-indigo-600 hover:bg-indigo-500 text-white rounded-xl font-bold cursor-pointer">Guardar Parámetros</button>
         </div>
       }
     </div>
+
+    <!-- MODAL REJILLA DE NOVEDADES ANTES DE LIQUIDAR -->
+    @if (modalNovedadesAbierto()) {
+      <div class="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/80 backdrop-blur-sm">
+        <div class="bg-slate-900 border border-slate-800 rounded-2xl w-full max-w-5xl p-6 space-y-4 text-xs max-h-[90vh] flex flex-col">
+          <div class="flex justify-between items-center border-b border-slate-800 pb-3">
+            <div>
+              <h3 class="text-base font-bold text-white">Captura de Novedades — Nómina {{ liqAnio }}-{{ liqMes }}</h3>
+              <p class="text-slate-400">Ajusta días trabajados, horas extras, recargos, comisiones y deducciones antes de liquidar</p>
+            </div>
+            <button (click)="modalNovedadesAbierto.set(false)" class="text-slate-400 hover:text-white text-xl cursor-pointer">✕</button>
+          </div>
+
+          <div class="overflow-x-auto flex-1 overflow-y-auto">
+            <table class="w-full text-left border-collapse">
+              <thead class="bg-slate-950 text-slate-400 uppercase text-[10px] sticky top-0">
+                <tr>
+                  <th class="py-2 px-2">Empleado</th>
+                  <th class="py-2 px-2 w-20">Días (1-30)</th>
+                  <th class="py-2 px-2">H.E. Diurnas ($)</th>
+                  <th class="py-2 px-2">H.E. Nocturnas ($)</th>
+                  <th class="py-2 px-2">Recargos/Fest ($)</th>
+                  <th class="py-2 px-2">Comisiones ($)</th>
+                  <th class="py-2 px-2">Otras Ded. ($)</th>
+                </tr>
+              </thead>
+              <tbody class="divide-y divide-slate-800">
+                @for (n of novedadesBuffer; track n.contrato_id) {
+                  <tr>
+                    <td class="py-2 px-2 font-semibold text-white">{{ n.empleado_nombre }}</td>
+                    <td class="py-2 px-2"><input type="number" min="1" max="30" [(ngModel)]="n.dias_trabajados" class="w-16 bg-slate-800 border border-slate-700 text-white rounded px-2 py-1 font-mono" /></td>
+                    <td class="py-2 px-2"><input type="number" min="0" [(ngModel)]="n.horas_extras_diurnas_valor" class="w-24 bg-slate-800 border border-slate-700 text-white rounded px-2 py-1 font-mono" /></td>
+                    <td class="py-2 px-2"><input type="number" min="0" [(ngModel)]="n.horas_extras_nocturnas_valor" class="w-24 bg-slate-800 border border-slate-700 text-white rounded px-2 py-1 font-mono" /></td>
+                    <td class="py-2 px-2"><input type="number" min="0" [(ngModel)]="n.recargos_nocturnos_festivos_valor" class="w-24 bg-slate-800 border border-slate-700 text-white rounded px-2 py-1 font-mono" /></td>
+                    <td class="py-2 px-2"><input type="number" min="0" [(ngModel)]="n.comisiones_bonificaciones" class="w-24 bg-slate-800 border border-slate-700 text-white rounded px-2 py-1 font-mono" /></td>
+                    <td class="py-2 px-2"><input type="number" min="0" [(ngModel)]="n.otras_deducciones" class="w-24 bg-slate-800 border border-slate-700 text-white rounded px-2 py-1 font-mono" /></td>
+                  </tr>
+                }
+              </tbody>
+            </table>
+          </div>
+
+          <div class="flex justify-end gap-2 pt-3 border-t border-slate-800">
+            <button (click)="modalNovedadesAbierto.set(false)" class="px-4 py-2 bg-slate-800 text-slate-300 rounded-xl font-semibold">Cancelar</button>
+            <button (click)="confirmarLiquidacionConNovedades()" class="px-5 py-2 bg-emerald-600 hover:bg-emerald-500 text-white rounded-xl font-bold cursor-pointer">Calcular & Guardar Liquidación</button>
+          </div>
+        </div>
+      </div>
+    }
+
+    <!-- MODAL PRIMA SEMESTRAL -->
+    @if (modalPrimaAbierto()) {
+      <div class="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/80 backdrop-blur-sm">
+        <div class="bg-slate-900 border border-slate-800 rounded-2xl w-full max-w-md p-6 space-y-4 text-xs">
+          <h3 class="text-base font-bold text-white">Liquidar Prima de Servicios Semestral</h3>
+          <div class="grid grid-cols-2 gap-3">
+            <div>
+              <label class="block text-slate-400 mb-1">Año</label>
+              <input type="number" [(ngModel)]="primaAnio" class="w-full bg-slate-800 border border-slate-700 text-white rounded-xl px-3 py-2 font-mono" />
+            </div>
+            <div>
+              <label class="block text-slate-400 mb-1">Semestre</label>
+              <select [(ngModel)]="primaSemestre" class="w-full bg-slate-800 border border-slate-700 text-white rounded-xl px-3 py-2">
+                <option [value]="1">Semestre 1 (Junio)</option>
+                <option [value]="2">Semestre 2 (Diciembre)</option>
+              </select>
+            </div>
+          </div>
+          <div>
+            <label class="block text-slate-400 mb-1">Fecha Causación</label>
+            <input type="date" [(ngModel)]="primaFecha" class="w-full bg-slate-800 border border-slate-700 text-white rounded-xl px-3 py-2 font-mono" />
+          </div>
+          <div class="flex justify-end gap-2">
+            <button (click)="modalPrimaAbierto.set(false)" class="px-4 py-2 bg-slate-800 text-slate-300 rounded-xl font-semibold">Cancelar</button>
+            <button (click)="confirmarPrimaSemestral()" class="px-5 py-2 bg-amber-600 text-white rounded-xl font-bold cursor-pointer">Causar Prima Semestral</button>
+          </div>
+        </div>
+      </div>
+    }
+
+    <!-- MODAL LIQUIDACIÓN DEFINITIVA DE CONTRATO -->
+    @if (modalDefinitivaAbierto() && contratoRetiro()) {
+      <div class="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/80 backdrop-blur-sm">
+        <div class="bg-slate-900 border border-slate-800 rounded-2xl w-full max-w-md p-6 space-y-4 text-xs">
+          <h3 class="text-base font-bold text-white">Liquidación Definitiva — {{ contratoRetiro()!.codigo_contrato }}</h3>
+          <div>
+            <label class="block text-slate-400 mb-1">Fecha de Retiro</label>
+            <input type="date" [(ngModel)]="retiroFecha" class="w-full bg-slate-800 border border-slate-700 text-white rounded-xl px-3 py-2 font-mono" />
+          </div>
+          <div>
+            <label class="block text-slate-400 mb-1">Indemnización (Opcional $)</label>
+            <input type="number" min="0" [(ngModel)]="retiroIndemnizacion" class="w-full bg-slate-800 border border-slate-700 text-white rounded-xl px-3 py-2 font-mono" />
+          </div>
+          <div>
+            <label class="block text-slate-400 mb-1">Motivo de Retiro</label>
+            <input type="text" [(ngModel)]="retiroMotivo" placeholder="Renuncia voluntaria / Terminación" class="w-full bg-slate-800 border border-slate-700 text-white rounded-xl px-3 py-2" />
+          </div>
+          <div class="flex justify-end gap-2">
+            <button (click)="modalDefinitivaAbierto.set(false)" class="px-4 py-2 bg-slate-800 text-slate-300 rounded-xl font-semibold">Cancelar</button>
+            <button (click)="confirmarLiquidacionDefinitiva()" class="px-5 py-2 bg-rose-600 text-white rounded-xl font-bold cursor-pointer">Liquidar y Retirar</button>
+          </div>
+        </div>
+      </div>
+    }
 
     <!-- MODAL NUEVO CONTRATO -->
     @if (modalContratoAbierto()) {
@@ -284,7 +425,7 @@ import { imprimirElementoAislado } from '../../../core/utils/print.util';
           <h3 class="text-base font-bold text-white">Pagar Nómina (EGR) — $ {{ Number(periodoAPagar()!.total_neto_pagar) | number:'1.2-2' }}</h3>
           <div>
             <label class="block text-slate-400 mb-1">Cuenta Bancaria de Giro (1110) *</label>
-            <button type="button" (click)="modalPucBancoVisible.set(true)" class="w-full bg-slate-800 border border-slate-700 rounded-xl px-3 py-2 text-left text-slate-200 cursor-pointer">
+            <button type="button" (click)="abrirLookupPucBanco()" class="w-full bg-slate-800 border border-slate-700 rounded-xl px-3 py-2 text-left text-slate-200 cursor-pointer">
               {{ bancoPagoSeleccionado() ? bancoPagoSeleccionado()!.codigo + ' - ' + bancoPagoSeleccionado()!.nombre : '🔍 Buscar Banco 1110' }}
             </button>
           </div>
@@ -300,7 +441,7 @@ import { imprimirElementoAislado } from '../../../core/utils/print.util';
       </div>
     }
 
-    <!-- MODAL DESPRENDIBLE DE NÓMINA IMPRIMIBLE (PILAR 2) -->
+    <!-- MODAL DESPRENDIBLE DE NÓMINA IMPRIMIBLE -->
     @if (desprendibleActual()) {
       <div class="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/80 backdrop-blur-sm">
         <div class="bg-slate-900 border border-slate-800 rounded-2xl w-full max-w-3xl overflow-hidden flex flex-col max-h-[90vh]">
@@ -334,6 +475,8 @@ import { imprimirElementoAislado } from '../../../core/utils/print.util';
                   <h4 class="font-bold border-b pb-1 mb-2 uppercase">Devengados</h4>
                   <div class="flex justify-between"><span>Sueldo Básico:</span><span class="font-mono">$ {{ Number(desprendibleActual()!.detalle.sueldo_basico_periodo) | number:'1.2-2' }}</span></div>
                   <div class="flex justify-between"><span>Auxilio Transporte:</span><span class="font-mono">$ {{ Number(desprendibleActual()!.detalle.auxilio_transporte_periodo) | number:'1.2-2' }}</span></div>
+                  <div class="flex justify-between"><span>H. Extras & Recargos:</span><span class="font-mono">$ {{ (Number(desprendibleActual()!.detalle.horas_extras_diurnas_valor) + Number(desprendibleActual()!.detalle.horas_extras_nocturnas_valor) + Number(desprendibleActual()!.detalle.recargos_nocturnos_festivos_valor)) | number:'1.2-2' }}</span></div>
+                  <div class="flex justify-between"><span>Comisiones / Bonif.:</span><span class="font-mono">$ {{ Number(desprendibleActual()!.detalle.comisiones_bonificaciones) | number:'1.2-2' }}</span></div>
                   <div class="flex justify-between font-bold border-t mt-2 pt-1"><span>Total Devengado:</span><span class="font-mono">$ {{ Number(desprendibleActual()!.detalle.total_devengado) | number:'1.2-2' }}</span></div>
                 </div>
                 <div class="border rounded p-3">
@@ -342,6 +485,7 @@ import { imprimirElementoAislado } from '../../../core/utils/print.util';
                   <div class="flex justify-between"><span>Pensión (4%):</span><span class="font-mono">$ {{ Number(desprendibleActual()!.detalle.deduccion_pension) | number:'1.2-2' }}</span></div>
                   <div class="flex justify-between"><span>Fondo Solidaridad:</span><span class="font-mono">$ {{ Number(desprendibleActual()!.detalle.deduccion_fsp) | number:'1.2-2' }}</span></div>
                   <div class="flex justify-between"><span>Retención Fuente:</span><span class="font-mono">$ {{ Number(desprendibleActual()!.detalle.deduccion_retefuente) | number:'1.2-2' }}</span></div>
+                  <div class="flex justify-between"><span>Otras Deducciones:</span><span class="font-mono">$ {{ Number(desprendibleActual()!.detalle.otras_deducciones) | number:'1.2-2' }}</span></div>
                   <div class="flex justify-between font-bold border-t mt-2 pt-1"><span>Total Deducido:</span><span class="font-mono">$ {{ Number(desprendibleActual()!.detalle.total_deducido) | number:'1.2-2' }}</span></div>
                 </div>
               </div>
@@ -358,13 +502,16 @@ import { imprimirElementoAislado } from '../../../core/utils/print.util';
       </div>
     }
 
-    <!-- MODAL XML DIAN -->
+    <!-- MODAL XML DIAN CON DESCARGA .XML -->
     @if (xmlVisor()) {
       <div class="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/80 backdrop-blur-sm">
         <div class="bg-slate-900 border border-slate-800 rounded-2xl w-full max-w-2xl p-6 space-y-3 text-xs">
           <div class="flex justify-between items-center">
             <h3 class="font-bold text-white">XML Soporte Nómina Electrónica DIAN (Res. 000013)</h3>
-            <button (click)="xmlVisor.set(null)" class="text-slate-400 hover:text-white text-xl cursor-pointer">✕</button>
+            <div class="flex items-center gap-2">
+              <button (click)="descargarXmlDian()" class="px-3 py-1.5 bg-emerald-600 hover:bg-emerald-500 text-white rounded-lg font-bold cursor-pointer">⬇️ Descargar .xml</button>
+              <button (click)="xmlVisor.set(null)" class="text-slate-400 hover:text-white text-xl cursor-pointer">✕</button>
+            </div>
           </div>
           <div class="bg-slate-950 p-3 rounded-xl border border-slate-800 font-mono text-[11px] text-emerald-300 break-all">
             CUNE: {{ xmlVisor()!.cune }}
@@ -383,10 +530,10 @@ import { imprimirElementoAislado } from '../../../core/utils/print.util';
     </app-tercero-lookup-modal>
 
     <app-puc-lookup-modal
-      [(visible)]="modalPucBancoVisible"
-      titulo="Seleccionar Banco de Pago (1110)"
-      [cuentas]="cuentasBancos()"
-      (cuentaSeleccionada)="onBancoPagoSeleccionado($event)">
+      [(visible)]="modalPucVisible"
+      titulo="Seleccionar Cuenta Contable PUC"
+      [cuentas]="pucLookupModo() === 'banco' ? cuentasBancos() : cuentasPuc()"
+      (cuentaSeleccionada)="onCuentaPucSeleccionada($event)">
     </app-puc-lookup-modal>
   `,
 })
@@ -410,11 +557,32 @@ export class NominaAdminComponent implements OnInit {
   modalTerceroVisible = signal(false);
   empleadoSeleccionado = signal<TerceroItem | null>(null);
 
+  modalNovedadesAbierto = signal(false);
+  novedadesBuffer: any[] = [];
+
+  modalPrimaAbierto = signal(false);
+  primaAnio = new Date().getFullYear();
+  primaSemestre = 1;
+  primaFecha = new Date().toISOString().split('T')[0];
+
+  modalDefinitivaAbierto = signal(false);
+  contratoRetiro = signal<any | null>(null);
+  retiroFecha = new Date().toISOString().split('T')[0];
+  retiroIndemnizacion = 0;
+  retiroMotivo = '';
+
   modalPagoAbierto = signal(false);
-  modalPucBancoVisible = signal(false);
+  modalPucVisible = signal(false);
+  pucLookupModo = signal<'banco' | 'sueldos' | 'salarios' | 'aportes' | 'retefuente' | 'provisiones'>('banco');
   periodoAPagar = signal<any | null>(null);
   bancoPagoSeleccionado = signal<CuentaPucLookupItem | null>(null);
   fechaPagoEgreso = new Date().toISOString().split('T')[0];
+
+  paramCtaSueldos = signal<string | null>(null);
+  paramCtaSalarios = signal<string | null>(null);
+  paramCtaAportes = signal<string | null>(null);
+  paramCtaRetefuente = signal<string | null>(null);
+  paramCtaProvisiones = signal<string | null>(null);
 
   desprendibleActual = signal<{ periodo: any; detalle: any } | null>(null);
   xmlVisor = signal<any | null>(null);
@@ -459,6 +627,11 @@ export class NominaAdminComponent implements OnInit {
           this.paramAux = Number(p.auxilio_transporte);
           this.paramUvt = Number(p.uvt);
           this.paramExoneracion = Boolean(p.aplica_exoneracion_art_114_1);
+          this.paramCtaSueldos.set(p.cuenta_sueldos_gasto_id || null);
+          this.paramCtaSalarios.set(p.cuenta_salarios_por_pagar_id || null);
+          this.paramCtaAportes.set(p.cuenta_aportes_por_pagar_id || null);
+          this.paramCtaRetefuente.set(p.cuenta_retefuente_laboral_id || null);
+          this.paramCtaProvisiones.set(p.cuenta_provisiones_pasivo_id || null);
         }
       },
     });
@@ -473,6 +646,12 @@ export class NominaAdminComponent implements OnInit {
     this.http.get<CuentaPucLookupItem[]>(`http://localhost:3000/api/v1/puc/auxiliares${query}`).subscribe({
       next: (c) => this.cuentasPuc.set(c || []),
     });
+  }
+
+  nombreCuentaPuc(id: string | null): string {
+    if (!id) return 'Automática (Estándar PUC)';
+    const c = this.cuentasPuc().find((x) => x.id === id);
+    return c ? `${c.codigo} - ${c.nombre}` : 'Configurada';
   }
 
   onEmpleadoSeleccionado(t: TerceroItem): void {
@@ -497,7 +676,26 @@ export class NominaAdminComponent implements OnInit {
       });
   }
 
-  liquidar(): void {
+  abrirModalNovedades(): void {
+    const activos = this.contratos().filter((c) => c.estado === 'ACTIVO');
+    if (activos.length === 0) {
+      this.notificaciones.warning('Sin contratos activos', 'Registre al menos un contrato laboral activo antes de liquidar.');
+      return;
+    }
+    this.novedadesBuffer = activos.map((c) => ({
+      contrato_id: c.id,
+      empleado_nombre: `${c.empleado?.nombre_completo || c.codigo_contrato} (${c.cargo})`,
+      dias_trabajados: this.liqFrecuencia === 'QUINCENAL' ? 15 : 30,
+      horas_extras_diurnas_valor: 0,
+      horas_extras_nocturnas_valor: 0,
+      recargos_nocturnos_festivos_valor: 0,
+      comisiones_bonificaciones: 0,
+      otras_deducciones: 0,
+    }));
+    this.modalNovedadesAbierto.set(true);
+  }
+
+  confirmarLiquidacionConNovedades(): void {
     this.nominaService
       .liquidarPeriodo({
         anio: this.liqAnio,
@@ -507,10 +705,20 @@ export class NominaAdminComponent implements OnInit {
         fecha_inicio: this.liqInicio,
         fecha_fin: this.liqFin,
         fecha_pago: this.liqFin,
+        novedades: this.novedadesBuffer.map((n) => ({
+          contrato_id: n.contrato_id,
+          dias_trabajados: Number(n.dias_trabajados),
+          horas_extras_diurnas_valor: Number(n.horas_extras_diurnas_valor || 0),
+          horas_extras_nocturnas_valor: Number(n.horas_extras_nocturnas_valor || 0),
+          recargos_nocturnos_festivos_valor: Number(n.recargos_nocturnos_festivos_valor || 0),
+          comisiones_bonificaciones: Number(n.comisiones_bonificaciones || 0),
+          otras_deducciones: Number(n.otras_deducciones || 0),
+        })),
       })
       .subscribe({
         next: () => {
-          this.notificaciones.success('Nómina liquidada en borrador.');
+          this.notificaciones.success('Nómina liquidada en borrador con novedades.');
+          this.modalNovedadesAbierto.set(false);
           this.cargarTodo();
         },
         error: (err) => this.notificaciones.error('Error al liquidar nómina', err.error?.message || err.message),
@@ -540,9 +748,25 @@ export class NominaAdminComponent implements OnInit {
     this.modalPagoAbierto.set(true);
   }
 
-  onBancoPagoSeleccionado(c: CuentaPucLookupItem): void {
-    this.bancoPagoSeleccionado.set(c);
-    this.modalPucBancoVisible.set(false);
+  abrirLookupPucBanco(): void {
+    this.pucLookupModo.set('banco');
+    this.modalPucVisible.set(true);
+  }
+
+  abrirLookupPucParam(modo: 'sueldos' | 'salarios' | 'aportes' | 'retefuente' | 'provisiones'): void {
+    this.pucLookupModo.set(modo);
+    this.modalPucVisible.set(true);
+  }
+
+  onCuentaPucSeleccionada(c: CuentaPucLookupItem): void {
+    const modo = this.pucLookupModo();
+    if (modo === 'banco') this.bancoPagoSeleccionado.set(c);
+    else if (modo === 'sueldos') this.paramCtaSueldos.set(c.id);
+    else if (modo === 'salarios') this.paramCtaSalarios.set(c.id);
+    else if (modo === 'aportes') this.paramCtaAportes.set(c.id);
+    else if (modo === 'retefuente') this.paramCtaRetefuente.set(c.id);
+    else if (modo === 'provisiones') this.paramCtaProvisiones.set(c.id);
+    this.modalPucVisible.set(false);
   }
 
   confirmarPago(): void {
@@ -559,6 +783,50 @@ export class NominaAdminComponent implements OnInit {
     });
   }
 
+  confirmarPrimaSemestral(): void {
+    this.nominaService
+      .liquidarPrimaSemestral({
+        anio: this.primaAnio,
+        semestre: Number(this.primaSemestre),
+        fecha_causacion: this.primaFecha,
+      })
+      .subscribe({
+        next: (res) => {
+          this.notificaciones.success(`Prima Semestral causada (${res.asiento?.numero_comprobante}) por $ ${Number(res.total_prima).toLocaleString()}`);
+          this.modalPrimaAbierto.set(false);
+        },
+        error: (err) => this.notificaciones.error('Error al liquidar prima', err.error?.message || err.message),
+      });
+  }
+
+  abrirModalDefinitiva(c: any): void {
+    this.contratoRetiro.set(c);
+    this.retiroIndemnizacion = 0;
+    this.retiroMotivo = '';
+    this.modalDefinitivaAbierto.set(true);
+  }
+
+  confirmarLiquidacionDefinitiva(): void {
+    const c = this.contratoRetiro();
+    if (!c) return;
+    this.nominaService
+      .liquidarDefinitivaContrato(c.id, {
+        fecha_retiro: this.retiroFecha,
+        indemnizacion: this.retiroIndemnizacion,
+        motivo_retiro: this.retiroMotivo,
+      })
+      .subscribe({
+        next: (res) => {
+          this.notificaciones.success(
+            `Liquidación definitiva causada (${res.asiento?.numero_comprobante}) por $ ${Number(res.resumen?.total_liquidacion).toLocaleString()}`,
+          );
+          this.modalDefinitivaAbierto.set(false);
+          this.cargarTodo();
+        },
+        error: (err) => this.notificaciones.error('Error en liquidación definitiva', err.error?.message || err.message),
+      });
+  }
+
   guardarParametros(): void {
     this.nominaService
       .guardarParametros({
@@ -567,6 +835,11 @@ export class NominaAdminComponent implements OnInit {
         auxilio_transporte: this.paramAux,
         uvt: this.paramUvt,
         aplica_exoneracion_art_114_1: this.paramExoneracion,
+        cuenta_sueldos_gasto_id: this.paramCtaSueldos() || undefined,
+        cuenta_salarios_por_pagar_id: this.paramCtaSalarios() || undefined,
+        cuenta_aportes_por_pagar_id: this.paramCtaAportes() || undefined,
+        cuenta_retefuente_laboral_id: this.paramCtaRetefuente() || undefined,
+        cuenta_provisiones_pasivo_id: this.paramCtaProvisiones() || undefined,
       })
       .subscribe({
         next: () => this.notificaciones.success('Parámetros de nómina guardados.'),
@@ -586,5 +859,17 @@ export class NominaAdminComponent implements OnInit {
     this.nominaService.obtenerXmlDetalle(detalle.id).subscribe({
       next: (res) => this.xmlVisor.set(res),
     });
+  }
+
+  descargarXmlDian(): void {
+    const data = this.xmlVisor();
+    if (!data?.xml_dian) return;
+    const blob = new Blob([data.xml_dian], { type: 'application/xml;charset=utf-8' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `NominaIndividual_${data.cune || data.id}.xml`;
+    a.click();
+    URL.revokeObjectURL(url);
   }
 }

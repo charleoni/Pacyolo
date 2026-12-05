@@ -145,4 +145,56 @@ describe('NominaService & Motor de Cálculo UGPP/DIAN (Sprint 13)', () => {
     const sumCred = Number(lineas.reduce((a: number, l: any) => a + l.credito, 0).toFixed(2));
     expect(sumDeb).toBe(sumCred);
   });
+
+  it('debe ejecutar liquidación definitiva de contrato cerrándolo como RETIRADO con asiento CAU cuadrado', async () => {
+    const mockParamRepo: any = {
+      findOne: vi.fn().mockResolvedValue({ ...param2026 }),
+      create: vi.fn((d: any) => d),
+    };
+    const mockContratoRepo: any = {
+      findOne: vi.fn().mockResolvedValue({
+        id: 'ctr-1',
+        empresa_id: 'emp-1',
+        tercero_id: 'ter-1',
+        codigo_contrato: 'CTR-01',
+        salario_basico: 3600000,
+        es_salario_integral: false,
+        fecha_ingreso: new Date('2026-01-01'),
+        estado: 'ACTIVO',
+        empleado: { nombre_completo: 'Carlos' },
+      }),
+      save: vi.fn(async (d: any) => d),
+    };
+    const mockPucRepo: any = {
+      findOne: vi.fn(async ({ where }: any) => ({ id: `puc-${where.codigo}`, codigo: where.codigo })),
+    };
+    const mockAsientosService: any = {
+      create: vi.fn(async (dto: any) => ({ id: 'cau-liq-1', numero_comprobante: 'CAU-000051', ...dto })),
+    };
+    const mockAuditoriaService: any = { registrarLog: vi.fn().mockResolvedValue(null) };
+
+    const service = new NominaService(
+      mockParamRepo,
+      mockContratoRepo,
+      {} as any,
+      {} as any,
+      mockPucRepo,
+      {} as any,
+      mockAsientosService,
+      mockAuditoriaService,
+    );
+
+    const res = await service.liquidarDefinitivaContrato('ctr-1', {
+      empresa_id: 'emp-1',
+      fecha_retiro: '2026-06-30',
+      indemnizacion: 500000,
+    });
+
+    expect(res.contrato.estado).toBe('RETIRADO');
+    expect(res.resumen.total_liquidacion).toBeGreaterThan(500000);
+    const lineas = mockAsientosService.create.mock.calls[0][0].lineas;
+    const sumDeb = Number(lineas.reduce((a: number, l: any) => a + l.debito, 0).toFixed(2));
+    const sumCred = Number(lineas.reduce((a: number, l: any) => a + l.credito, 0).toFixed(2));
+    expect(sumDeb).toBe(sumCred);
+  });
 });

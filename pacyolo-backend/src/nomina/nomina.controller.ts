@@ -22,6 +22,8 @@ import {
   CreateNominaContratoDto,
   LiquidarNominaDto,
   PagarNominaDto,
+  LiquidarDefinitivaContratoDto,
+  LiquidarPrimaSemestralDto,
 } from './dto/nomina.dto.js';
 
 @ApiTags('Nómina Electrónica & Seguridad Social (UGPP / DIAN)')
@@ -116,5 +118,23 @@ export class NominaController {
   ) {
     const empresaId = this.resolverEmpresaId(req, empresaIdQuery);
     return await this.nominaService.obtenerXmlDetalle(empresaId, id);
+  }
+
+  @Post('contratos/:id/liquidar-definitiva')
+  @Roles(RolUsuario.SUPER_ADMIN, RolUsuario.ADMIN_EMPRESA, RolUsuario.CONTADOR_LIDER)
+  @ApiOperation({ summary: 'Ejecutar liquidación definitiva de contrato laboral por retiro' })
+  async liquidarDefinitiva(
+    @Request() req: any,
+    @Param('id', ParseUUIDPipe) id: string,
+    @Body() dto: LiquidarDefinitivaContratoDto,
+  ) {
+    return await this.nominaService.liquidarDefinitivaContrato(id, dto, req.user);
+  }
+
+  @Post('prestaciones/prima')
+  @Roles(RolUsuario.SUPER_ADMIN, RolUsuario.ADMIN_EMPRESA, RolUsuario.CONTADOR_LIDER)
+  @ApiOperation({ summary: 'Liquidar y causar Prima de Servicios Semestral' })
+  async liquidarPrima(@Request() req: any, @Body() dto: LiquidarPrimaSemestralDto) {
+    return await this.nominaService.liquidarPrimaSemestral(dto, req.user);
   }
 }

@@ -26,6 +26,8 @@ import {
   CreateNominaContratoDto,
   LiquidarNominaDto,
   PagarNominaDto,
+  LiquidarDefinitivaContratoDto,
+  LiquidarPrimaSemestralDto,
 } from './dto/nomina.dto.js';
 import {
   liquidarDetalleEmpleado,
@@ -417,6 +419,228 @@ export class NominaService {
       cune: det.cune,
       estado_dian: det.estado_dian,
       xml_dian: det.xml_dian,
+    };
+  }
+
+  /**
+   * Liquidación definitiva de contrato laboral (Cesantías, Intereses, Prima, Vacaciones e Indemnización)
+   */
+  async liquidarDefinitivaContrato(
+    contratoId: string,
+    dto: LiquidarDefinitivaContratoDto,
+    usuario?: any,
+  ) {
+    const contrato = await this.contratoRepo.findOne({
+      where: { id: contratoId, empresa_id: dto.empresa_id },
+      relations: { empleado: true },
+    });
+    if (!contrato) {
+      throw new NotFoundException(`Contrato ${contratoId} no encontrado.`);
+    }
+    if (contrato.estado === EstadoContratoLaboral.RETIRADO) {
+      throw new BadRequestException('El contrato ya se encuentra en estado RETIRADO.');
+    }
+
+    const fechaIngreso = new Date(contrato.fecha_ingreso);
+    const fechaRetiro = new Date(dto.fecha_retiro);
+    if (fechaRetiro < fechaIngreso) {
+      throw new BadRequestException('La fecha de retiro no puede ser anterior a la fecha de ingreso.');
+    }
+
+    const diasTotales = Math.max(
+      1,
+      Math.floor((fechaRetiro.getTime() - fechaIngreso.getTime()) / (1000 * 60 * 60 * 24)) + 1,
+    );
+    const diasAnio = Math.min(360, diasTotales);
+    const salario = Number(contrato.salario_basico);
+
+    const cesantias = contrato.es_salario_integral ? 0 : Number(((salario * diasAnio) / 360).toFixed(2));
+    const interesesCesantias = contrato.es_salario_integral
+      ? 0
+      : Number(((cesantias * diasAnio * 0.12) / 360).toFixed(2));
+    const prima = contrato.es_salario_integral ? 0 : Number(((salario * Math.min(180, diasAnio)) / 360).toFixed(2));
+    const vacaciones = Number(((salario * diasAnio) / 720).toFixed(2));
+    const indemnizacion = Number(Number(dto.indemnizacion || 0).toFixed(2));
+    const totalLiquidacion = Number(
+      (cesantias + interesesCesantias + prima + vacaciones + indemnizacion).toFixed(2),
+    );
+
+    const param = await this.obtenerParametros(dto.empresa_id, fechaRetiro.getFullYear());
+    const ctaProvPasivo = await this.resolverCuenta(
+      dto.empresa_id,
+      param.cuenta_provisiones_pasivo_id,
+      ['261005', '2610'],
+      '2610',
+      'Provisiones Prestaciones',
+    );
+    const ctaGasto = await this.resolverCuenta(
+      dto.empresa_id,
+      param.cuenta_sueldos_gasto_id,
+      ['510506', '5105'],
+      '5105',
+      'Gasto Indemnización / Nómina',
+    );
+    const ctaSalariosPagar = await this.resolverCuenta(
+      dto.empresa_id,
+      param.cuenta_salarios_por_pagar_id,
+      ['250505', '2505'],
+      '2505',
+      'Salarios por Pagar',
+    );
+
+    const prestaciones = Number((cesantias + interesesCesantias + prima + vacaciones).toFixed(2));
+    const lineas: any[] = [];
+    if (prestaciones > 0) {
+      lineas.push({
+        cuenta_id: ctaProvPasivo,
+        tercero_id: contrato.tercero_id,
+        debito: prestaciones,
+        credito: 0,
+        glosa_detalle: `Liquidación prestaciones sociales ${contrato.codigo_contrato}`,
+        documento_referencia: contrato.codigo_contrato,
+      });
+    }
+    if (indemnizacion > 0) {
+      lineas.push({
+        cuenta_id: ctaGasto,
+        tercero_id: contrato.tercero_id,
+        debito: indemnizacion,
+        credito: 0,
+        glosa_detalle: `Indemnización retiro ${contrato.codigo_contrato}`,
+        documento_referencia: contrato.codigo_contrato,
+      });
+    }
+    lineas.push({
+      cuenta_id: ctaSalariosPagar,
+      tercero_id: contrato.tercero_id,
+      debito: 0,
+      credito: totalLiquidacion,
+      glosa_detalle: `Liquidación definitiva por pagar ${contrato.codigo_contrato}`,
+      documento_referencia: contrato.codigo_contrato,
+    });
+
+    const asiento = await this.asientosService.create({
+      empresa_id: dto.empresa_id,
+      tipo_comprobante: TipoComprobante.CAU,
+      fecha_contable: dto.fecha_retiro,
+      glosa_general: `Liquidación Definitiva Contrato ${contrato.codigo_contrato} (${contrato.empleado?.nombre_completo || 'Empleado'})`,
+      origen_sistema: 'NOMINA',
+      origen_documento_tipo: 'LIQUIDACION_DEFINITIVA',
+      origen_documento_id: `LIQDEF-${contrato.id}`,
+      created_by: usuario?.id || usuario?.sub,
+      lineas,
+    });
+
+    contrato.estado = EstadoContratoLaboral.RETIRADO;
+    contrato.fecha_retiro = fechaRetiro;
+    await this.contratoRepo.save(contrato);
+
+    await this.auditoriaService.registrarLog({
+      empresa_id: dto.empresa_id,
+      usuario_id: usuario?.id || usuario?.sub || null,
+      usuario_email: usuario?.email || 'sistema@pacyolo.com',
+      metodo_http: 'POST',
+      ruta: `/api/v1/nomina/contratos/${contratoId}/liquidar-definitiva`,
+      accion: 'LIQUIDACION_DEFINITIVA_CONTRATO',
+      modulo: 'NOMINA',
+      entidad_id: contrato.id,
+      datos_nuevos: {
+        codigo_contrato: contrato.codigo_contrato,
+        total_liquidacion: totalLiquidacion,
+        motivo_retiro: dto.motivo_retiro ?? null,
+      },
+    });
+
+    return {
+      contrato,
+      asiento,
+      resumen: {
+        dias_liquidados: diasAnio,
+        cesantias,
+        intereses_cesantias: interesesCesantias,
+        prima,
+        vacaciones,
+        indemnizacion,
+        total_liquidacion: totalLiquidacion,
+      },
+    };
+  }
+
+  /**
+   * Liquidación y causación de Prima de Servicios Semestral (Junio / Diciembre)
+   */
+  async liquidarPrimaSemestral(dto: LiquidarPrimaSemestralDto, usuario?: any) {
+    const contratos = await this.contratoRepo.find({
+      where: { empresa_id: dto.empresa_id, estado: EstadoContratoLaboral.ACTIVO },
+      relations: { empleado: true },
+    });
+
+    const elegibles = contratos.filter((c) => !c.es_salario_integral);
+    if (elegibles.length === 0) {
+      throw new BadRequestException('No hay contratos activos elegibles para prima semestral.');
+    }
+
+    const param = await this.obtenerParametros(dto.empresa_id, dto.anio);
+    const totalPrima = Number(
+      elegibles
+        .reduce((acc, c) => {
+          const base =
+            Number(c.salario_basico) +
+            (c.aplica_auxilio_transporte && Number(c.salario_basico) <= 2 * Number(param.smmlv)
+              ? Number(param.auxilio_transporte)
+              : 0);
+          return acc + base * 0.5;
+        }, 0)
+        .toFixed(2),
+    );
+
+    const ctaProvPasivo = await this.resolverCuenta(
+      dto.empresa_id,
+      param.cuenta_provisiones_pasivo_id,
+      ['261005', '2610'],
+      '2610',
+      'Provisiones Prestaciones',
+    );
+    const ctaSalariosPagar = await this.resolverCuenta(
+      dto.empresa_id,
+      param.cuenta_salarios_por_pagar_id,
+      ['250505', '2505'],
+      '2505',
+      'Salarios por Pagar',
+    );
+
+    const refPrima = `PRIMA-${dto.anio}-S${dto.semestre}`;
+    const asiento = await this.asientosService.create({
+      empresa_id: dto.empresa_id,
+      tipo_comprobante: TipoComprobante.CAU,
+      fecha_contable: dto.fecha_causacion,
+      glosa_general: `Causación Prima de Servicios Semestre ${dto.semestre}/${dto.anio} (${elegibles.length} empleados)`,
+      origen_sistema: 'NOMINA',
+      origen_documento_tipo: 'PRIMA_SEMESTRAL',
+      origen_documento_id: `${dto.empresa_id}-${refPrima}`,
+      created_by: usuario?.id || usuario?.sub,
+      lineas: [
+        {
+          cuenta_id: ctaProvPasivo,
+          debito: totalPrima,
+          credito: 0,
+          glosa_detalle: `Aplicación provisión prima ${refPrima}`,
+          documento_referencia: refPrima,
+        },
+        {
+          cuenta_id: ctaSalariosPagar,
+          debito: 0,
+          credito: totalPrima,
+          glosa_detalle: `Prima semestral por pagar ${refPrima}`,
+          documento_referencia: refPrima,
+        },
+      ],
+    });
+
+    return {
+      empleados_procesados: elegibles.length,
+      total_prima: totalPrima,
+      asiento,
     };
   }
 }

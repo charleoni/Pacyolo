@@ -265,3 +265,46 @@ export class PagarNominaDto {
   @IsDateString()
   fecha_egreso: string;
 }
+
+export class LiquidarDefinitivaContratoDto {
+  @ApiProperty()
+  @IsUUID()
+  empresa_id: string;
+
+  @ApiProperty({ example: '2026-11-30' })
+  @IsDateString()
+  fecha_retiro: string;
+
+  @ApiPropertyOptional({ example: 0 })
+  @IsOptional()
+  @IsNumber()
+  @Min(0)
+  indemnizacion?: number;
+
+  @ApiPropertyOptional()
+  @IsOptional()
+  @IsString()
+  motivo_retiro?: string;
+}
+
+export class LiquidarPrimaSemestralDto {
+  @ApiProperty()
+  @IsUUID()
+  empresa_id: string;
+
+  @ApiProperty({ example: 2026 })
+  @IsInt()
+  @Min(2020)
+  @Max(2100)
+  anio: number;
+
+  @ApiProperty({ example: 1, description: '1 = Primer semestre (Junio), 2 = Segundo semestre (Diciembre)' })
+  @IsInt()
+  @Min(1)
+  @Max(2)
+  semestre: number;
+
+  @ApiProperty({ example: '2026-06-20' })
+  @IsDateString()
+  fecha_causacion: string;
+}

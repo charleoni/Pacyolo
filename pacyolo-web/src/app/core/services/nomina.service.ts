@@ -68,4 +68,18 @@ export class NominaService {
     const params = new HttpParams().set('empresa_id', this.getEmpresaId());
     return this.http.get<any>(`${this.apiUrl}/detalles/${detalleId}/xml`, { params });
   }
+
+  liquidarDefinitivaContrato(contratoId: string, payload: any): Observable<any> {
+    return this.http.post<any>(`${this.apiUrl}/contratos/${contratoId}/liquidar-definitiva`, {
+      ...payload,
+      empresa_id: this.getEmpresaId(),
+    });
+  }
+
+  liquidarPrimaSemestral(payload: any): Observable<any> {
+    return this.http.post<any>(`${this.apiUrl}/prestaciones/prima`, {
+      ...payload,
+      empresa_id: this.getEmpresaId(),
+    });
+  }
 }
