@@ -78,6 +78,9 @@ export class ParametrosService {
       const existe = await this.tipoIdRepo.findOne({ where: { codigo: t.codigo, empresa_id: IsNull() } });
       if (!existe) {
         await this.tipoIdRepo.save(this.tipoIdRepo.create({ ...t, empresa_id: null, es_sistema: true, activo: true }));
+      } else if (existe.nombre?.includes('\uFFFD')) {
+        existe.nombre = t.nombre;
+        await this.tipoIdRepo.save(existe);
       }
     }
 
