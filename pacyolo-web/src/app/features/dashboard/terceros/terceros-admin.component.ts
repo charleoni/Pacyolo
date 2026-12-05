@@ -3,6 +3,7 @@ import { CommonModule } from '@angular/common';
 import { FormsModule } from '@angular/forms';
 import { HttpClient } from '@angular/common/http';
 import { AuthService } from '../../../core/services/auth.service';
+import { NotificationService } from '../../../core/services/notification.service';
 import { TablePaginationComponent } from '../../../shared/components/table-pagination.component';
 import {
   ParametrosService,
@@ -429,7 +430,32 @@ export interface Tercero {
                 Información tributaria, localización DANE Divipola y datos de dispersión bancaria
               </p>
             </div>
-            <button (click)="mostrarModalFicha.set(false)" class="text-slate-400 hover:text-white text-xl">✕</button>
+            <div class="flex items-center gap-2">
+              <label
+                class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-emerald-600/20 hover:bg-emerald-600/30 border border-emerald-500/40 text-emerald-300 text-xs font-semibold cursor-pointer transition"
+                title="Sube el PDF oficial del RUT descargado de la DIAN para autocompletar todos los campos"
+              >
+                <span>📄</span>
+                <span>{{ importandoRut() ? 'Leyendo RUT...' : 'Importar PDF RUT' }}</span>
+                <input
+                  type="file"
+                  accept="application/pdf"
+                  class="hidden"
+                  (change)="onImportarRutPdf($event)"
+                />
+              </label>
+              <button
+                type="button"
+                (click)="consultarNitExterno()"
+                [disabled]="importandoRut()"
+                class="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg bg-indigo-600/20 hover:bg-indigo-600/30 border border-indigo-500/40 text-indigo-300 text-xs font-semibold cursor-pointer transition disabled:opacity-50"
+                title="Consultar NIT en API externa RUES/DIAN si está configurada"
+              >
+                <span>🔍</span>
+                <span>Consultar DIAN/RUES</span>
+              </button>
+              <button (click)="mostrarModalFicha.set(false)" class="text-slate-400 hover:text-white text-xl ml-1">✕</button>
+            </div>
           </div>
 
           <!-- Pestañas de la Ficha -->
@@ -894,6 +920,8 @@ export class TercerosAdminComponent implements OnInit {
   private http = inject(HttpClient);
   private authService = inject(AuthService);
   private parametrosService = inject(ParametrosService);
+  private notify = inject(NotificationService);
+  importandoRut = signal(false);
 
   ngOnInit(): void {
     this.cargarTerceros();
@@ -1209,5 +1237,87 @@ export class TercerosAdminComponent implements OnInit {
         this.errorMsg.set(Array.isArray(backendMsg) ? backendMsg.join(', ') : backendMsg || 'Error guardando ficha.');
       },
     });
+  }
+
+  onImportarRutPdf(event: Event): void {
+    const input = event.target as HTMLInputElement;
+    const file = input?.files?.[0];
+    if (!file) return;
+
+    const formData = new FormData();
+    formData.append('file', file);
+
+    this.importandoRut.set(true);
+    this.errorMsg.set(null);
+    this.http.post<any>('http://localhost:3000/api/v1/terceros/importar-rut-pdf', formData).subscribe({
+      next: (datos) => {
+        this.importandoRut.set(false);
+        this.aplicarDatosRut(datos);
+        this.notify.success(`Datos extraídos del RUT para NIT ${datos.numero_identificacion}. Verifica y guarda.`);
+        input.value = '';
+      },
+      error: (err) => {
+        this.importandoRut.set(false);
+        const msg = err?.error?.message || 'No se pudo leer el PDF del RUT.';
+        this.notify.error(msg);
+        input.value = '';
+      },
+    });
+  }
+
+  consultarNitExterno(): void {
+    const nit = (this.fichaTercero.numero_identificacion || '').replace(/\D/g, '');
+    if (nit.length < 5) {
+      this.notify.warning('Ingresa primero un número de NIT válido (mínimo 5 dígitos) en la pestaña General.');
+      return;
+    }
+
+    this.importandoRut.set(true);
+    this.http.get<any>(`http://localhost:3000/api/v1/terceros/consultar-externo/${nit}`).subscribe({
+      next: (datos) => {
+        this.importandoRut.set(false);
+        this.aplicarDatosRut(datos);
+        this.notify.success(`Datos cargados desde API externa para NIT ${datos.numero_identificacion}.`);
+      },
+      error: (err) => {
+        this.importandoRut.set(false);
+        this.notify.warning(err?.error?.message || 'Consulta externa no disponible.');
+      },
+    });
+  }
+
+  private aplicarDatosRut(datos: any): void {
+    this.fichaTercero.tipo_persona = datos.tipo_persona || this.fichaTercero.tipo_persona;
+    this.fichaTercero.tipo_identificacion = datos.tipo_identificacion || 'NIT';
+    this.fichaTercero.numero_identificacion = datos.numero_identificacion || this.fichaTercero.numero_identificacion;
+    this.fichaTercero.digito_verificacion =
+      datos.digito_verificacion !== undefined
+        ? datos.digito_verificacion
+        : this.calcularDvDian(this.fichaTercero.numero_identificacion || '');
+    this.fichaTercero.razon_social = datos.razon_social || this.fichaTercero.razon_social;
+    this.fichaTercero.primer_apellido = datos.primer_apellido || this.fichaTercero.primer_apellido;
+    this.fichaTercero.segundo_apellido = datos.segundo_apellido || this.fichaTercero.segundo_apellido;
+    this.fichaTercero.primer_nombre = datos.primer_nombre || this.fichaTercero.primer_nombre;
+    this.fichaTercero.otros_nombres = datos.otros_nombres || this.fichaTercero.otros_nombres;
+    this.fichaTercero.nombre_completo = datos.nombre_completo || this.fichaTercero.nombre_completo;
+    this.fichaTercero.direccion = datos.direccion || this.fichaTercero.direccion;
+    this.fichaTercero.email = datos.email || this.fichaTercero.email;
+    this.fichaTercero.telefono = datos.telefono || this.fichaTercero.telefono;
+    this.fichaTercero.actividad_economica_ciiu = datos.actividad_economica_ciiu || this.fichaTercero.actividad_economica_ciiu;
+    this.fichaTercero.responsabilidades_fiscales = datos.responsabilidades_fiscales || this.fichaTercero.responsabilidades_fiscales;
+    this.fichaTercero.regimen_iva = datos.regimen_iva || this.fichaTercero.regimen_iva;
+    this.fichaTercero.es_gran_contribuyente = Boolean(datos.es_gran_contribuyente);
+    this.fichaTercero.es_autorretenedor = Boolean(datos.es_autorretenedor);
+
+    if (datos.ciudad_nombre) {
+      const ciudadNorm = String(datos.ciudad_nombre).toLowerCase().trim();
+      const mun = this.municipios().find((m) => m.nombre.toLowerCase().includes(ciudadNorm));
+      if (mun) {
+        this.fichaTercero.codigo_municipio = mun.codigo;
+        this.fichaTercero.ciudad_nombre = mun.nombre;
+        this.fichaTercero.departamento_codigo = mun.departamento_codigo;
+        this.fichaTercero.departamento_nombre = mun.departamento_nombre;
+      }
+    }
   }
 }

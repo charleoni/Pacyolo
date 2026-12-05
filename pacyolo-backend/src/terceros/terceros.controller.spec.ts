@@ -2,6 +2,7 @@ import { describe, it, expect, beforeEach, vi } from 'vitest';
 import { Test, TestingModule } from '@nestjs/testing';
 import { TercerosController } from './terceros.controller.js';
 import { TercerosService } from './terceros.service.js';
+import { RutParserService } from './rut-parser.service.js';
 
 describe('TercerosController', () => {
   let controller: TercerosController;
@@ -21,6 +22,10 @@ describe('TercerosController', () => {
         {
           provide: TercerosService,
           useValue: mockService,
+        },
+        {
+          provide: RutParserService,
+          useValue: { parsearPdfRut: vi.fn(), consultarExternoNit: vi.fn() },
         },
       ],
     }).compile();

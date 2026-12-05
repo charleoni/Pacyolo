@@ -8,9 +8,14 @@ import {
   Query,
   Headers,
   ParseUUIDPipe,
+  UploadedFile,
+  UseInterceptors,
+  BadRequestException,
 } from '@nestjs/common';
+import { FileInterceptor } from '@nestjs/platform-express';
 import { ApiTags, ApiOperation, ApiResponse, ApiQuery, ApiHeader } from '@nestjs/swagger';
 import { TercerosService } from './terceros.service.js';
+import { RutParserService } from './rut-parser.service.js';
 import { CreateTerceroDto } from './dto/create-tercero.dto.js';
 import { UpdateTerceroDto } from './dto/update-tercero.dto.js';
 import { Tercero } from './entities/tercero.entity.js';
@@ -18,7 +23,10 @@ import { Tercero } from './entities/tercero.entity.js';
 @ApiTags('Terceros (Directorio NIIF)')
 @Controller('terceros')
 export class TercerosController {
-  constructor(private readonly tercerosService: TercerosService) {}
+  constructor(
+    private readonly tercerosService: TercerosService,
+    private readonly rutParserService: RutParserService,
+  ) {}
 
   @Post()
   @ApiOperation({
@@ -50,6 +58,22 @@ export class TercerosController {
   ): Promise<Tercero[]> {
     const empresaId = empresaIdQuery || empresaIdHeader;
     return await this.tercerosService.findByEmpresa(empresaId);
+  }
+
+  @Post('importar-rut-pdf')
+  @UseInterceptors(FileInterceptor('file'))
+  @ApiOperation({ summary: 'Extraer datos tributarios automáticamente desde un PDF oficial del RUT DIAN' })
+  async importarRutPdf(@UploadedFile() file: any) {
+    if (!file || !file.buffer) {
+      throw new BadRequestException('Debe adjuntar el archivo PDF del RUT en el campo "file".');
+    }
+    return await this.rutParserService.parsearPdfRut(file.buffer);
+  }
+
+  @Get('consultar-externo/:nit')
+  @ApiOperation({ summary: 'Consultar datos del tercero por NIT en API externa RUES/DIAN (si está configurada)' })
+  async consultarExterno(@Param('nit') nit: string) {
+    return await this.rutParserService.consultarExternoNit(nit);
   }
 
   @Get(':id')
