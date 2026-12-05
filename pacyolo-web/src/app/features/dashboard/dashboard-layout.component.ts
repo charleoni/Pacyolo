@@ -4,6 +4,7 @@ import { FormsModule } from '@angular/forms';
 import { RouterOutlet, RouterLink, RouterLinkActive, Router } from '@angular/router';
 import { AuthService } from '../../core/services/auth.service';
 import { NotificationService } from '../../core/services/notification.service';
+import { ThemeService } from '../../core/services/theme.service';
 import { EmpresaSesion } from '../../core/models/auth.model';
 
 @Component({
@@ -63,6 +64,15 @@ import { EmpresaSesion } from '../../core/models/auth.model';
               {{ authService.empresaActiva()?.rol || 'SUPER_ADMIN' }}
             </span>
           </div>
+
+          <button
+            type="button"
+            (click)="themeService.alternarTema()"
+            class="px-3 py-1.5 rounded-lg border border-slate-700 hover:bg-slate-800 text-xs text-slate-300 hover:text-white transition cursor-pointer"
+            [title]="themeService.tema() === 'light' ? 'Cambiar a Modo Oscuro' : 'Cambiar a Modo Claro Corporativo'"
+          >
+            {{ themeService.tema() === 'light' ? '🌙 Oscuro' : '☀️ Claro' }}
+          </button>
 
           <button
             type="button"
@@ -503,6 +513,7 @@ import { EmpresaSesion } from '../../core/models/auth.model';
 })
 export class DashboardLayoutComponent {
   public readonly authService = inject(AuthService);
+  public readonly themeService = inject(ThemeService);
   private readonly router = inject(Router);
   private readonly elementRef = inject(ElementRef);
 

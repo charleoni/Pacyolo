@@ -4,13 +4,21 @@ import { FormsModule } from '@angular/forms';
 import { DomSanitizer, SafeUrl } from '@angular/platform-browser';
 import { Router } from '@angular/router';
 import { AuthService } from '../../../core/services/auth.service';
+import { ThemeService } from '../../../core/services/theme.service';
 
 @Component({
   selector: 'app-login',
   standalone: true,
   imports: [CommonModule, FormsModule],
   template: `
-    <div class="min-h-screen flex items-center justify-center p-4 bg-slate-950">
+    <div class="min-h-screen flex items-center justify-center p-4 bg-slate-950 relative">
+      <button
+        type="button"
+        (click)="themeService.alternarTema()"
+        class="absolute top-4 right-4 px-3 py-1.5 rounded-lg border border-slate-700 bg-slate-900 hover:bg-slate-800 text-xs text-slate-300 transition cursor-pointer"
+      >
+        {{ themeService.tema() === 'light' ? '🌙 Modo Oscuro' : '☀️ Modo Claro' }}
+      </button>
       <div class="w-full max-w-md bg-slate-900 border border-slate-800 rounded-2xl p-8 shadow-2xl">
         <div class="text-center mb-8">
           <div class="inline-flex items-center justify-center w-14 h-14 rounded-xl bg-gradient-to-tr from-emerald-500 to-indigo-600 mb-4 shadow-lg shadow-indigo-500/20">
@@ -352,6 +360,7 @@ export class LoginComponent implements OnInit {
   verConfirmarPassword = signal(false);
 
   private readonly sanitizer = inject(DomSanitizer);
+  public readonly themeService = inject(ThemeService);
 
   constructor(
     private readonly authService: AuthService,
