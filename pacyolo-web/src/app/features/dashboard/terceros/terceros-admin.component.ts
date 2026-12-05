@@ -1213,15 +1213,32 @@ export class TercerosAdminComponent implements OnInit {
     this.guardando.set(true);
     this.errorMsg.set(null);
 
-    const { id, created_at, updated_at, ...datosTercero } = this.fichaTercero;
-    const payload = {
-      empresa_id: emp.empresa_id,
+    const { id, created_at, updated_at, empresa, empresa_id, ...datosTercero } = this.fichaTercero;
+    const limpiarVacio = (v: any) => (typeof v === 'string' && v.trim() === '' ? undefined : v);
+    const datosLimpios: any = {
       ...datosTercero,
       numero_identificacion: (this.fichaTercero.numero_identificacion || '').trim(),
       nombre_completo: (this.fichaTercero.nombre_completo || '').trim(),
+      email: limpiarVacio(datosTercero.email),
+      telefono: limpiarVacio(datosTercero.telefono),
+      direccion: limpiarVacio(datosTercero.direccion),
+      codigo_postal: limpiarVacio(datosTercero.codigo_postal),
+      primer_nombre: limpiarVacio(datosTercero.primer_nombre),
+      otros_nombres: limpiarVacio(datosTercero.otros_nombres),
+      primer_apellido: limpiarVacio(datosTercero.primer_apellido),
+      segundo_apellido: limpiarVacio(datosTercero.segundo_apellido),
+      razon_social: limpiarVacio(datosTercero.razon_social),
+      actividad_economica_ciiu: limpiarVacio(datosTercero.actividad_economica_ciiu),
+      responsabilidades_fiscales: limpiarVacio(datosTercero.responsabilidades_fiscales),
+      banco_nombre: limpiarVacio(datosTercero.banco_nombre),
+      tipo_cuenta_bancaria: limpiarVacio(datosTercero.tipo_cuenta_bancaria),
+      numero_cuenta_bancaria: limpiarVacio(datosTercero.numero_cuenta_bancaria),
     };
 
-    const peticion$ = this.esEdicion()
+    const esEdit = this.esEdicion();
+    const payload = esEdit ? datosLimpios : { empresa_id: emp.empresa_id, ...datosLimpios };
+
+    const peticion$ = esEdit
       ? this.http.patch(`http://localhost:3000/api/v1/terceros/${this.fichaTercero.id}`, payload)
       : this.http.post('http://localhost:3000/api/v1/terceros', payload);
 
@@ -1229,6 +1246,7 @@ export class TercerosAdminComponent implements OnInit {
       next: () => {
         this.guardando.set(false);
         this.mostrarModalFicha.set(false);
+        this.notify.success(esEdit ? 'Ficha de tercero actualizada correctamente.' : 'Tercero creado correctamente.');
         this.cargarTerceros();
       },
       error: (err) => {
