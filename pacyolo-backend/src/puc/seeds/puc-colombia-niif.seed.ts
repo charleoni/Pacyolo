@@ -43,9 +43,13 @@ export const PUC_COLOMBIA_NIIF_SEED: PucSeedItem[] = [
   { codigo: '1435', nombre: 'Mercancías no Fabricadas por la Empresa', nivel: 4, clase: ClaseCuenta.ACTIVO, naturaleza: NaturalezaCuenta.DEBITO, permite_movimiento: true, exige_tercero: false, parent_codigo: '14' },
 
   { codigo: '15', nombre: 'Propiedades, Planta y Equipo', nivel: 2, clase: ClaseCuenta.ACTIVO, naturaleza: NaturalezaCuenta.DEBITO, permite_movimiento: false, exige_tercero: false, parent_codigo: '1' },
+  { codigo: '1516', nombre: 'Construcciones y Edificaciones', nivel: 4, clase: ClaseCuenta.ACTIVO, naturaleza: NaturalezaCuenta.DEBITO, permite_movimiento: true, exige_tercero: true, parent_codigo: '15' },
+  { codigo: '1520', nombre: 'Maquinaria y Equipo', nivel: 4, clase: ClaseCuenta.ACTIVO, naturaleza: NaturalezaCuenta.DEBITO, permite_movimiento: true, exige_tercero: true, parent_codigo: '15' },
   { codigo: '1524', nombre: 'Equipo de Oficina', nivel: 4, clase: ClaseCuenta.ACTIVO, naturaleza: NaturalezaCuenta.DEBITO, permite_movimiento: true, exige_tercero: true, parent_codigo: '15' },
   { codigo: '1528', nombre: 'Equipo de Computación y Comunicación', nivel: 4, clase: ClaseCuenta.ACTIVO, naturaleza: NaturalezaCuenta.DEBITO, permite_movimiento: true, exige_tercero: true, parent_codigo: '15' },
+  { codigo: '1540', nombre: 'Flota y Equipo de Transporte', nivel: 4, clase: ClaseCuenta.ACTIVO, naturaleza: NaturalezaCuenta.DEBITO, permite_movimiento: true, exige_tercero: true, parent_codigo: '15' },
   { codigo: '1592', nombre: 'Depreciación Acumulada', nivel: 4, clase: ClaseCuenta.ACTIVO, naturaleza: NaturalezaCuenta.CREDITO, permite_movimiento: true, exige_tercero: false, parent_codigo: '15' },
+  { codigo: '1599', nombre: 'Provisiones / Deterioro Acumulado PPE', nivel: 4, clase: ClaseCuenta.ACTIVO, naturaleza: NaturalezaCuenta.CREDITO, permite_movimiento: true, exige_tercero: false, parent_codigo: '15' },
 
   // ==========================================
   // CLASE 2: PASIVO
@@ -92,6 +96,8 @@ export const PUC_COLOMBIA_NIIF_SEED: PucSeedItem[] = [
   { codigo: '4175', nombre: 'Prestación de Servicios y Actividades Conexas', nivel: 4, clase: ClaseCuenta.INGRESO, naturaleza: NaturalezaCuenta.CREDITO, permite_movimiento: true, exige_tercero: true, parent_codigo: '41' },
   { codigo: '42', nombre: 'No Operacionales', nivel: 2, clase: ClaseCuenta.INGRESO, naturaleza: NaturalezaCuenta.CREDITO, permite_movimiento: false, exige_tercero: false, parent_codigo: '4' },
   { codigo: '4210', nombre: 'Financieros (Intereses y Rendimientos)', nivel: 4, clase: ClaseCuenta.INGRESO, naturaleza: NaturalezaCuenta.CREDITO, permite_movimiento: true, exige_tercero: false, parent_codigo: '42' },
+  { codigo: '4245', nombre: 'Utilidad en Venta de Propiedades, Planta y Equipo', nivel: 4, clase: ClaseCuenta.INGRESO, naturaleza: NaturalezaCuenta.CREDITO, permite_movimiento: false, exige_tercero: false, parent_codigo: '42' },
+  { codigo: '424540', nombre: 'Utilidad en Enajenación de Activos Fijos', nivel: 6, clase: ClaseCuenta.INGRESO, naturaleza: NaturalezaCuenta.CREDITO, permite_movimiento: true, exige_tercero: false, parent_codigo: '4245' },
 
   // ==========================================
   // CLASE 5: GASTOS
@@ -112,6 +118,10 @@ export const PUC_COLOMBIA_NIIF_SEED: PucSeedItem[] = [
   { codigo: '5145', nombre: 'Mantenimiento y Reparaciones', nivel: 4, clase: ClaseCuenta.GASTO, naturaleza: NaturalezaCuenta.DEBITO, permite_movimiento: true, exige_tercero: true, parent_codigo: '51' },
   { codigo: '5160', nombre: 'Depreciaciones', nivel: 4, clase: ClaseCuenta.GASTO, naturaleza: NaturalezaCuenta.DEBITO, permite_movimiento: true, exige_tercero: false, parent_codigo: '51' },
   { codigo: '5195', nombre: 'Diversos', nivel: 4, clase: ClaseCuenta.GASTO, naturaleza: NaturalezaCuenta.DEBITO, permite_movimiento: true, exige_tercero: true, parent_codigo: '51' },
+  { codigo: '5199', nombre: 'Provisiones / Deterioro de Valor PPE (NIC 36)', nivel: 4, clase: ClaseCuenta.GASTO, naturaleza: NaturalezaCuenta.DEBITO, permite_movimiento: true, exige_tercero: false, parent_codigo: '51' },
+  { codigo: '53', nombre: 'No Operacionales', nivel: 2, clase: ClaseCuenta.GASTO, naturaleza: NaturalezaCuenta.DEBITO, permite_movimiento: false, exige_tercero: false, parent_codigo: '5' },
+  { codigo: '5310', nombre: 'Pérdida en Venta y Retiro de Bienes', nivel: 4, clase: ClaseCuenta.GASTO, naturaleza: NaturalezaCuenta.DEBITO, permite_movimiento: false, exige_tercero: false, parent_codigo: '53' },
+  { codigo: '531035', nombre: 'Pérdida en Retiro o Baja de Activos Fijos', nivel: 6, clase: ClaseCuenta.GASTO, naturaleza: NaturalezaCuenta.DEBITO, permite_movimiento: true, exige_tercero: false, parent_codigo: '5310' },
 
   // ==========================================
   // CLASE 6: COSTO DE VENTAS

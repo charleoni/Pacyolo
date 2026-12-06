@@ -18,6 +18,7 @@ export enum EstadoActivoFijo {
   TOTALMENTE_DEPRECIADO = 'TOTALMENTE_DEPRECIADO',
   DADO_DE_BAJA = 'DADO_DE_BAJA',
   VENDIDO = 'VENDIDO',
+  ANULADO = 'ANULADO',
 }
 
 @Entity({ name: 'act_activos_fijos', schema: 'contabilidad' })
@@ -117,6 +118,14 @@ export class ActivoFijo {
   @ManyToOne(() => PucCuenta)
   @JoinColumn({ name: 'cuenta_depreciacion_acumulada_id' })
   cuenta_depreciacion_acumulada: PucCuenta;
+
+  @Column({ type: 'uuid', nullable: true })
+  @Index()
+  cuenta_deterioro_acumulado_id?: string | null; // 1599
+
+  @ManyToOne(() => PucCuenta, { nullable: true })
+  @JoinColumn({ name: 'cuenta_deterioro_acumulado_id' })
+  cuenta_deterioro_acumulado?: PucCuenta | null;
 
   @Column({ type: 'uuid', nullable: true })
   @Index()

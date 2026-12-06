@@ -3,9 +3,10 @@ import {
   BadRequestException,
   NotFoundException,
   ConflictException,
+  Optional,
 } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
-import { Repository, Like } from 'typeorm';
+import { Repository, Like, DataSource, EntityManager } from 'typeorm';
 import { ActivoFijo, EstadoActivoFijo } from './entities/activo-fijo.entity.js';
 import {
   DepreciacionActivo,
@@ -13,14 +14,18 @@ import {
   TipoMovimientoActivo,
 } from './entities/depreciacion-movimiento.entity.js';
 import { PucCuenta } from '../puc/entities/puc.entity.js';
+import { PucService } from '../puc/puc.service.js';
 import { AsientosService } from '../asientos/asientos.service.js';
 import { TipoComprobante } from '../asientos/entities/asiento.entity.js';
 import { AuditoriaService } from '../auditoria/auditoria.service.js';
 import {
   CreateActivoFijoDto,
+  UpdateActivoFijoDto,
   EjecutarDepreciacionMensualDto,
   RegistrarDeterioroDto,
   RegistrarBajaActivoDto,
+  AnularActivoDto,
+  ReversarDepreciacionDto,
   TipoBajaActivo,
 } from './dto/activos-fijos.dto.js';
 
@@ -37,7 +42,52 @@ export class ActivosFijosService {
     private readonly pucRepo: Repository<PucCuenta>,
     private readonly asientosService: AsientosService,
     private readonly auditoriaService: AuditoriaService,
+    @Optional()
+    private readonly dataSource?: DataSource,
+    @Optional()
+    private readonly pucService?: PucService,
   ) {}
+
+  private async ejecutarEnTransaccion<T>(
+    work: (manager?: EntityManager) => Promise<T>,
+  ): Promise<T> {
+    if (this.dataSource && typeof this.dataSource.transaction === 'function') {
+      return await this.dataSource.transaction(async (manager) => await work(manager));
+    }
+    return await work(undefined);
+  }
+
+  private async compensarAsiento(asientoId: string | null, motivo: string, usuarioId?: string) {
+    if (asientoId && typeof this.asientosService.anular === 'function') {
+      await this.asientosService.anular(asientoId, motivo, usuarioId, true).catch(() => null);
+    }
+  }
+
+  private async validarCuentaPucEmpresa(
+    empresaId: string,
+    cuentaId: string,
+    etiqueta: string,
+  ): Promise<PucCuenta> {
+    const cuenta = await this.pucRepo.findOne({
+      where: { id: cuentaId, empresa_id: empresaId },
+    });
+    if (!cuenta) {
+      throw new BadRequestException(
+        `La cuenta contable de ${etiqueta} no existe o no pertenece a la empresa activa.`,
+      );
+    }
+    if (cuenta.activo === false) {
+      throw new BadRequestException(
+        `La cuenta contable '${cuenta.codigo} - ${cuenta.nombre}' (${etiqueta}) se encuentra inactiva.`,
+      );
+    }
+    if (cuenta.permite_movimiento === false) {
+      throw new BadRequestException(
+        `La cuenta contable '${cuenta.codigo} - ${cuenta.nombre}' (${etiqueta}) es Mayor y no permite movimientos imputables.`,
+      );
+    }
+    return cuenta;
+  }
 
   private async buscarCuentaAuxiliarPorPrefijo(
     empresaId: string,
@@ -71,32 +121,52 @@ export class ActivosFijosService {
       );
     }
 
+    const placaLimpia = dto.codigo_placa.trim();
     const existente = await this.activoRepo.findOne({
-      where: { empresa_id: dto.empresa_id, codigo_placa: dto.codigo_placa.trim() },
+      where: { empresa_id: dto.empresa_id, codigo_placa: placaLimpia },
     });
     if (existente) {
       throw new ConflictException(
-        `Ya existe un activo fijo con la placa [${dto.codigo_placa}] en esta empresa.`,
+        `Ya existe un activo fijo con la placa [${placaLimpia}] en esta empresa.`,
       );
     }
 
+    await this.validarCuentaPucEmpresa(dto.empresa_id, dto.cuenta_activo_id, 'Activo PPE (15XX)');
+    await this.validarCuentaPucEmpresa(
+      dto.empresa_id,
+      dto.cuenta_depreciacion_gasto_id,
+      'Gasto Depreciación (5160/5260)',
+    );
+    await this.validarCuentaPucEmpresa(
+      dto.empresa_id,
+      dto.cuenta_depreciacion_acumulada_id,
+      'Depreciación Acumulada (1592)',
+    );
+
+    const usuarioId = usuario?.id || usuario?.sub || undefined;
     let asientoAltaId: string | null = null;
+
     if (dto.contabilizar_alta) {
       if (!dto.cuenta_contrapartida_alta_id) {
         throw new BadRequestException(
           'Debe seleccionar la cuenta contrapartida (ej. Banco 1110 o Proveedor 2205/2380) para contabilizar el alta.',
         );
       }
+      await this.validarCuentaPucEmpresa(
+        dto.empresa_id,
+        dto.cuenta_contrapartida_alta_id,
+        'Contrapartida Alta',
+      );
 
       const asiento = await this.asientosService.create({
         empresa_id: dto.empresa_id,
         tipo_comprobante: TipoComprobante.CAU,
         fecha_contable: dto.fecha_adquisicion,
-        glosa_general: `Alta de Activo Fijo [${dto.codigo_placa}] ${dto.nombre}`,
+        glosa_general: `Alta de Activo Fijo [${placaLimpia}] ${dto.nombre}`,
         origen_sistema: 'ACTIVOS_FIJOS',
         origen_documento_tipo: 'ALTA_ACTIVO_FIJO',
-        origen_documento_id: `ALTA-${dto.empresa_id}-${dto.codigo_placa.trim()}`,
-        created_by: usuario?.id || usuario?.sub,
+        origen_documento_id: `ALTA-${dto.empresa_id}-${placaLimpia}`,
+        created_by: usuarioId,
         lineas: [
           {
             cuenta_id: dto.cuenta_activo_id,
@@ -104,8 +174,8 @@ export class ActivosFijosService {
             centro_costo_id: dto.centro_costo_id,
             debito: dto.costo_adquisicion,
             credito: 0,
-            glosa_detalle: `Activación PPE ${dto.codigo_placa} - ${dto.nombre}`,
-            documento_referencia: dto.factura_compra_ref || dto.codigo_placa,
+            glosa_detalle: `Activación PPE ${placaLimpia} - ${dto.nombre}`,
+            documento_referencia: dto.factura_compra_ref || placaLimpia,
           },
           {
             cuenta_id: dto.cuenta_contrapartida_alta_id,
@@ -113,45 +183,57 @@ export class ActivosFijosService {
             centro_costo_id: dto.centro_costo_id,
             debito: 0,
             credito: dto.costo_adquisicion,
-            glosa_detalle: `Contrapartida compra activo fijo ${dto.codigo_placa}`,
-            documento_referencia: dto.factura_compra_ref || dto.codigo_placa,
+            glosa_detalle: `Contrapartida compra activo fijo ${placaLimpia}`,
+            documento_referencia: dto.factura_compra_ref || placaLimpia,
           },
         ],
       });
       asientoAltaId = asiento.id;
     }
 
-    const activo = this.activoRepo.create({
-      empresa_id: dto.empresa_id,
-      codigo_placa: dto.codigo_placa.trim(),
-      nombre: dto.nombre.trim(),
-      descripcion: dto.descripcion,
-      categoria: dto.categoria,
-      ubicacion_fisica: dto.ubicacion_fisica,
-      centro_costo_id: dto.centro_costo_id,
-      proveedor_id: dto.proveedor_id,
-      factura_compra_ref: dto.factura_compra_ref,
-      fecha_adquisicion: new Date(dto.fecha_adquisicion),
-      fecha_inicio_depreciacion: new Date(dto.fecha_inicio_depreciacion),
-      costo_adquisicion: dto.costo_adquisicion,
-      valor_salvamento: dto.valor_salvamento,
-      vida_util_meses: dto.vida_util_meses,
-      depreciacion_acumulada: 0,
-      deterioro_acumulado: 0,
-      valor_en_libros: dto.costo_adquisicion,
-      estado: EstadoActivoFijo.ACTIVO,
-      cuenta_activo_id: dto.cuenta_activo_id,
-      cuenta_depreciacion_gasto_id: dto.cuenta_depreciacion_gasto_id,
-      cuenta_depreciacion_acumulada_id: dto.cuenta_depreciacion_acumulada_id,
-      asiento_alta_id: asientoAltaId,
-      created_by: usuario?.id || usuario?.sub || null,
-    });
-
-    const guardado = await this.activoRepo.save(activo);
+    let guardado: ActivoFijo;
+    try {
+      guardado = await this.ejecutarEnTransaccion(async (manager) => {
+        const repo = manager ? manager.getRepository(ActivoFijo) : this.activoRepo;
+        const activo = repo.create({
+          empresa_id: dto.empresa_id,
+          codigo_placa: placaLimpia,
+          nombre: dto.nombre.trim(),
+          descripcion: dto.descripcion,
+          categoria: dto.categoria,
+          ubicacion_fisica: dto.ubicacion_fisica,
+          centro_costo_id: dto.centro_costo_id,
+          proveedor_id: dto.proveedor_id,
+          factura_compra_ref: dto.factura_compra_ref,
+          fecha_adquisicion: new Date(dto.fecha_adquisicion),
+          fecha_inicio_depreciacion: new Date(dto.fecha_inicio_depreciacion),
+          costo_adquisicion: dto.costo_adquisicion,
+          valor_salvamento: dto.valor_salvamento,
+          vida_util_meses: dto.vida_util_meses,
+          depreciacion_acumulada: 0,
+          deterioro_acumulado: 0,
+          valor_en_libros: dto.costo_adquisicion,
+          estado: EstadoActivoFijo.ACTIVO,
+          cuenta_activo_id: dto.cuenta_activo_id,
+          cuenta_depreciacion_gasto_id: dto.cuenta_depreciacion_gasto_id,
+          cuenta_depreciacion_acumulada_id: dto.cuenta_depreciacion_acumulada_id,
+          asiento_alta_id: asientoAltaId,
+          created_by: usuarioId || null,
+        });
+        return await repo.save(activo);
+      });
+    } catch (err) {
+      await this.compensarAsiento(
+        asientoAltaId,
+        'Compensación automática por error guardando activo fijo',
+        usuarioId,
+      );
+      throw err;
+    }
 
     await this.auditoriaService.registrarLog({
       empresa_id: dto.empresa_id,
-      usuario_id: usuario?.id || usuario?.sub || null,
+      usuario_id: usuarioId || null,
       usuario_email: usuario?.email || 'sistema@pacyolo.com',
       metodo_http: 'POST',
       ruta: '/api/v1/activos-fijos',
@@ -163,6 +245,8 @@ export class ActivosFijosService {
         nombre: guardado.nombre,
         costo_adquisicion: guardado.costo_adquisicion,
         vida_util_meses: guardado.vida_util_meses,
+        contabilizar_alta: !!dto.contabilizar_alta,
+        asiento_alta_id: asientoAltaId,
       },
     });
 
@@ -170,6 +254,16 @@ export class ActivosFijosService {
   }
 
   async listarActivos(empresaId: string): Promise<ActivoFijo[]> {
+    // Asegurar de manera idempotente cuentas base PPE/Deterioro/Enajenación en tenants existentes
+    if (this.pucService) {
+      const faltaCuentaPpe = !(await this.pucRepo.findOne({
+        where: { empresa_id: empresaId, codigo: '1599' },
+      }));
+      if (faltaCuentaPpe) {
+        await this.pucService.asegurarCuentasSeedFaltantes(empresaId).catch(() => null);
+      }
+    }
+
     return await this.activoRepo.find({
       where: { empresa_id: empresaId },
       relations: {
@@ -177,6 +271,7 @@ export class ActivosFijosService {
         cuenta_activo: true,
         cuenta_depreciacion_gasto: true,
         cuenta_depreciacion_acumulada: true,
+        cuenta_deterioro_acumulado: true,
       },
       order: { codigo_placa: 'ASC' },
     });
@@ -190,6 +285,7 @@ export class ActivosFijosService {
         cuenta_activo: true,
         cuenta_depreciacion_gasto: true,
         cuenta_depreciacion_acumulada: true,
+        cuenta_deterioro_acumulado: true,
       },
     });
 
@@ -211,8 +307,201 @@ export class ActivosFijosService {
   }
 
   /**
-   * Motor de Depreciación Mensual Automática (Línea Recta NIIF - NIC 16)
-   * Genera un único asiento AJU consolidado Débito 5160/5260 <-> Crédito 1592.
+   * Actualiza ficha de activo fijo respetando inmutabilidad si ya tiene depreciaciones, movimientos o asiento de alta.
+   */
+  async actualizarActivo(
+    empresaId: string,
+    id: string,
+    dto: UpdateActivoFijoDto,
+    usuario?: any,
+  ): Promise<ActivoFijo> {
+    const activo = await this.activoRepo.findOne({
+      where: { id, empresa_id: empresaId },
+    });
+    if (!activo) {
+      throw new NotFoundException(`Activo fijo ${id} no encontrado.`);
+    }
+
+    if (
+      activo.estado === EstadoActivoFijo.DADO_DE_BAJA ||
+      activo.estado === EstadoActivoFijo.VENDIDO ||
+      activo.estado === EstadoActivoFijo.ANULADO
+    ) {
+      throw new BadRequestException(
+        `No es posible editar un activo en estado ${activo.estado}.`,
+      );
+    }
+
+    const depCount = (await this.depreciacionRepo.find({ where: { activo_fijo_id: id } })).length;
+    const movCount = (await this.movimientoRepo.find({ where: { activo_fijo_id: id } })).length;
+    const tieneHistoriaContable = depCount > 0 || movCount > 0 || !!activo.asiento_alta_id;
+
+    const intentaCambiarEstructura =
+      (dto.codigo_placa !== undefined && dto.codigo_placa.trim() !== activo.codigo_placa) ||
+      (dto.costo_adquisicion !== undefined &&
+        Number(dto.costo_adquisicion) !== Number(activo.costo_adquisicion)) ||
+      (dto.valor_salvamento !== undefined &&
+        Number(dto.valor_salvamento) !== Number(activo.valor_salvamento)) ||
+      (dto.vida_util_meses !== undefined &&
+        Number(dto.vida_util_meses) !== Number(activo.vida_util_meses)) ||
+      (dto.cuenta_activo_id !== undefined && dto.cuenta_activo_id !== activo.cuenta_activo_id) ||
+      (dto.cuenta_depreciacion_gasto_id !== undefined &&
+        dto.cuenta_depreciacion_gasto_id !== activo.cuenta_depreciacion_gasto_id) ||
+      (dto.cuenta_depreciacion_acumulada_id !== undefined &&
+        dto.cuenta_depreciacion_acumulada_id !== activo.cuenta_depreciacion_acumulada_id);
+
+    if (tieneHistoriaContable && intentaCambiarEstructura) {
+      throw new BadRequestException(
+        'Este activo ya tiene alta contabilizada, depreciaciones o movimientos. Solo puedes modificar datos descriptivos (nombre, categoría, ubicación, factura ref, proveedor).',
+      );
+    }
+
+    if (dto.codigo_placa !== undefined && dto.codigo_placa.trim() !== activo.codigo_placa) {
+      const placaNueva = dto.codigo_placa.trim();
+      const duplicado = await this.activoRepo.findOne({
+        where: { empresa_id: empresaId, codigo_placa: placaNueva },
+      });
+      if (duplicado && duplicado.id !== id) {
+        throw new ConflictException(`Ya existe otro activo con la placa [${placaNueva}].`);
+      }
+      activo.codigo_placa = placaNueva;
+    }
+
+    const costoFinal = dto.costo_adquisicion ?? Number(activo.costo_adquisicion);
+    const salvamentoFinal = dto.valor_salvamento ?? Number(activo.valor_salvamento);
+    if (salvamentoFinal >= costoFinal) {
+      throw new BadRequestException('El valor de salvamento debe ser menor al costo de adquisición.');
+    }
+
+    if (dto.cuenta_activo_id) {
+      await this.validarCuentaPucEmpresa(empresaId, dto.cuenta_activo_id, 'Activo PPE (15XX)');
+      activo.cuenta_activo_id = dto.cuenta_activo_id;
+    }
+    if (dto.cuenta_depreciacion_gasto_id) {
+      await this.validarCuentaPucEmpresa(
+        empresaId,
+        dto.cuenta_depreciacion_gasto_id,
+        'Gasto Depreciación',
+      );
+      activo.cuenta_depreciacion_gasto_id = dto.cuenta_depreciacion_gasto_id;
+    }
+    if (dto.cuenta_depreciacion_acumulada_id) {
+      await this.validarCuentaPucEmpresa(
+        empresaId,
+        dto.cuenta_depreciacion_acumulada_id,
+        'Depreciación Acumulada',
+      );
+      activo.cuenta_depreciacion_acumulada_id = dto.cuenta_depreciacion_acumulada_id;
+    }
+
+    const anterior = {
+      nombre: activo.nombre,
+      categoria: activo.categoria,
+      ubicacion_fisica: activo.ubicacion_fisica,
+      costo_adquisicion: activo.costo_adquisicion,
+    };
+
+    if (dto.nombre !== undefined) activo.nombre = dto.nombre.trim();
+    if (dto.descripcion !== undefined) activo.descripcion = dto.descripcion;
+    if (dto.categoria !== undefined) activo.categoria = dto.categoria;
+    if (dto.ubicacion_fisica !== undefined) activo.ubicacion_fisica = dto.ubicacion_fisica;
+    if (dto.centro_costo_id !== undefined) activo.centro_costo_id = dto.centro_costo_id;
+    if (dto.proveedor_id !== undefined) activo.proveedor_id = dto.proveedor_id;
+    if (dto.factura_compra_ref !== undefined) activo.factura_compra_ref = dto.factura_compra_ref;
+    if (dto.fecha_adquisicion !== undefined) activo.fecha_adquisicion = new Date(dto.fecha_adquisicion);
+    if (dto.fecha_inicio_depreciacion !== undefined) {
+      activo.fecha_inicio_depreciacion = new Date(dto.fecha_inicio_depreciacion);
+    }
+    if (!tieneHistoriaContable && dto.costo_adquisicion !== undefined) {
+      activo.costo_adquisicion = dto.costo_adquisicion;
+      activo.valor_en_libros = dto.costo_adquisicion;
+    }
+    if (dto.valor_salvamento !== undefined) activo.valor_salvamento = dto.valor_salvamento;
+    if (dto.vida_util_meses !== undefined) activo.vida_util_meses = dto.vida_util_meses;
+
+    const actualizado = await this.activoRepo.save(activo);
+
+    await this.auditoriaService.registrarLog({
+      empresa_id: empresaId,
+      usuario_id: usuario?.id || usuario?.sub || null,
+      usuario_email: usuario?.email || 'sistema@pacyolo.com',
+      metodo_http: 'PATCH',
+      ruta: `/api/v1/activos-fijos/${id}`,
+      accion: 'ACTUALIZAR_ACTIVO_FIJO',
+      modulo: 'ACTIVOS_FIJOS',
+      entidad_id: actualizado.id,
+      datos_anteriores: anterior,
+      datos_nuevos: {
+        nombre: actualizado.nombre,
+        categoria: actualizado.categoria,
+        ubicacion_fisica: actualizado.ubicacion_fisica,
+        costo_adquisicion: actualizado.costo_adquisicion,
+      },
+    });
+
+    return actualizado;
+  }
+
+  /**
+   * Anula un activo recién dado de alta (Pilar 5: solo si no tiene depreciaciones ni movimientos posteriores).
+   */
+  async anularActivo(id: string, dto: AnularActivoDto, usuario?: any): Promise<ActivoFijo> {
+    const activo = await this.activoRepo.findOne({
+      where: { id, empresa_id: dto.empresa_id },
+    });
+    if (!activo) {
+      throw new NotFoundException(`Activo fijo ${id} no encontrado.`);
+    }
+    if (activo.estado !== EstadoActivoFijo.ACTIVO) {
+      throw new BadRequestException(
+        `Solo se pueden anular activos en estado ACTIVO (estado actual: ${activo.estado}).`,
+      );
+    }
+
+    const depCount = (await this.depreciacionRepo.find({ where: { activo_fijo_id: id } })).length;
+    if (depCount > 0) {
+      throw new BadRequestException(
+        `No puedes anular este activo porque ya tiene ${depCount} cuota(s) de depreciación registradas. Reversa primero las depreciaciones en orden LIFO.`,
+      );
+    }
+    const movCount = (await this.movimientoRepo.find({ where: { activo_fijo_id: id } })).length;
+    if (movCount > 0) {
+      throw new BadRequestException(
+        'No puedes anular este activo porque ya registra movimientos de deterioro o baja.',
+      );
+    }
+
+    const usuarioId = usuario?.id || usuario?.sub || undefined;
+    if (activo.asiento_alta_id) {
+      await this.asientosService.anular(activo.asiento_alta_id, dto.motivo, usuarioId, true);
+    }
+
+    activo.estado = EstadoActivoFijo.ANULADO;
+    activo.valor_en_libros = 0;
+    const anulado = await this.activoRepo.save(activo);
+
+    await this.auditoriaService.registrarLog({
+      empresa_id: dto.empresa_id,
+      usuario_id: usuarioId || null,
+      usuario_email: usuario?.email || 'sistema@pacyolo.com',
+      metodo_http: 'POST',
+      ruta: `/api/v1/activos-fijos/${id}/anular`,
+      accion: 'ANULAR_ACTIVO_FIJO',
+      modulo: 'ACTIVOS_FIJOS',
+      entidad_id: anulado.id,
+      datos_nuevos: {
+        codigo_placa: anulado.codigo_placa,
+        motivo: dto.motivo,
+        asiento_alta_anulado: activo.asiento_alta_id,
+      },
+    });
+
+    return anulado;
+  }
+
+  /**
+   * Motor de Depreciación Mensual Automática (Línea Recta NIIF - NIC 16 / NIC 16.63 post-deterioro)
+   * Genera un asiento AJU consolidado Débito 5160/5260 <-> Crédito 1592.
    */
   async ejecutarDepreciacionMensual(dto: EjecutarDepreciacionMensualDto, usuario?: any) {
     const activos = await this.activoRepo.find({
@@ -247,8 +536,19 @@ export class ActivosFijosService {
       const remanente = Number((valorLibros - salvamento).toFixed(2));
       if (remanente <= 0.01) continue;
 
-      const baseOriginal = Number(activo.costo_adquisicion) - salvamento;
-      const cuotaTeorica = Number((baseOriginal / Number(activo.vida_util_meses)).toFixed(2));
+      let cuotaTeorica: number;
+      if (Number(activo.deterioro_acumulado) > 0) {
+        // NIC 16.63 / NIC 36: tras pérdida por deterioro, distribuir el remanente en la vida útil restante
+        const previas = await this.depreciacionRepo.find({
+          where: { empresa_id: dto.empresa_id, activo_fijo_id: activo.id },
+        });
+        const vidaRestante = Math.max(1, Number(activo.vida_util_meses) - previas.length);
+        cuotaTeorica = Number((remanente / vidaRestante).toFixed(2));
+      } else {
+        const baseOriginal = Number(activo.costo_adquisicion) - salvamento;
+        cuotaTeorica = Number((baseOriginal / Number(activo.vida_util_meses)).toFixed(2));
+      }
+
       const cuota = Number(Math.min(cuotaTeorica, remanente).toFixed(2));
       if (cuota <= 0) continue;
 
@@ -271,7 +571,6 @@ export class ActivosFijosService {
       );
     }
 
-    // Agrupar líneas contables por par de cuentas (Gasto 5160/5260 vs Acumulada 1592)
     const grupos = new Map<
       string,
       { gastoId: string; acumId: string; total: number; placas: string[] }
@@ -315,6 +614,15 @@ export class ActivosFijosService {
       });
     }
 
+    const prevMes = await this.depreciacionRepo.find({
+      where: { empresa_id: dto.empresa_id, anio: dto.anio, mes: dto.mes },
+    });
+    const origenDocId =
+      prevMes.length === 0
+        ? `${dto.empresa_id}-${dto.anio}-${dto.mes}`
+        : `${dto.empresa_id}-${dto.anio}-${dto.mes}-${Date.now()}`;
+
+    const usuarioId = usuario?.id || usuario?.sub || undefined;
     const asiento = await this.asientosService.create({
       empresa_id: dto.empresa_id,
       tipo_comprobante: TipoComprobante.AJU,
@@ -322,32 +630,48 @@ export class ActivosFijosService {
       glosa_general: `Depreciación Mensual PPE (NIC 16) - Período ${dto.anio}-${String(dto.mes).padStart(2, '0')} (${calculos.length} activos)`,
       origen_sistema: 'ACTIVOS_FIJOS',
       origen_documento_tipo: 'DEPRECIACION_MENSUAL',
-      origen_documento_id: `${dto.empresa_id}-${dto.anio}-${dto.mes}`,
-      created_by: usuario?.id || usuario?.sub,
+      origen_documento_id: origenDocId,
+      created_by: usuarioId,
       lineas: lineasAsiento,
     });
 
-    const registrosDep: DepreciacionActivo[] = [];
-    for (const c of calculos) {
-      c.activo.depreciacion_acumulada = c.nuevaAcumulada;
-      c.activo.valor_en_libros = c.nuevoValorLibros;
-      if (c.agotado) {
-        c.activo.estado = EstadoActivoFijo.TOTALMENTE_DEPRECIADO;
-      }
-      await this.activoRepo.save(c.activo);
+    let registrosDep: DepreciacionActivo[];
+    try {
+      registrosDep = await this.ejecutarEnTransaccion(async (manager) => {
+        const aRepo = manager ? manager.getRepository(ActivoFijo) : this.activoRepo;
+        const dRepo = manager ? manager.getRepository(DepreciacionActivo) : this.depreciacionRepo;
+        const guardadas: DepreciacionActivo[] = [];
 
-      const dep = this.depreciacionRepo.create({
-        empresa_id: dto.empresa_id,
-        activo_fijo_id: c.activo.id,
-        anio: dto.anio,
-        mes: dto.mes,
-        valor_depreciado: c.cuota,
-        depreciacion_acumulada_resultante: c.nuevaAcumulada,
-        valor_libros_resultante: c.nuevoValorLibros,
-        asiento_id: asiento.id,
-        created_by: usuario?.id || usuario?.sub || null,
+        for (const c of calculos) {
+          c.activo.depreciacion_acumulada = c.nuevaAcumulada;
+          c.activo.valor_en_libros = c.nuevoValorLibros;
+          if (c.agotado) {
+            c.activo.estado = EstadoActivoFijo.TOTALMENTE_DEPRECIADO;
+          }
+          await aRepo.save(c.activo);
+
+          const dep = dRepo.create({
+            empresa_id: dto.empresa_id,
+            activo_fijo_id: c.activo.id,
+            anio: dto.anio,
+            mes: dto.mes,
+            valor_depreciado: c.cuota,
+            depreciacion_acumulada_resultante: c.nuevaAcumulada,
+            valor_libros_resultante: c.nuevoValorLibros,
+            asiento_id: asiento.id,
+            created_by: usuarioId || null,
+          });
+          guardadas.push(await dRepo.save(dep));
+        }
+        return guardadas;
       });
-      registrosDep.push(await this.depreciacionRepo.save(dep));
+    } catch (err) {
+      await this.compensarAsiento(
+        asiento.id,
+        'Compensación automática por error guardando cuotas de depreciación',
+        usuarioId,
+      );
+      throw err;
     }
 
     const totalDepreciado = Number(
@@ -356,7 +680,7 @@ export class ActivosFijosService {
 
     await this.auditoriaService.registrarLog({
       empresa_id: dto.empresa_id,
-      usuario_id: usuario?.id || usuario?.sub || null,
+      usuario_id: usuarioId || null,
       usuario_email: usuario?.email || 'sistema@pacyolo.com',
       metodo_http: 'POST',
       ruta: '/api/v1/activos-fijos/depreciar-mes',
@@ -381,6 +705,108 @@ export class ActivosFijosService {
   }
 
   /**
+   * Reversa la depreciación de un período en orden LIFO (Pilar 5) y anula sus comprobantes AJU asociados.
+   */
+  async reversarDepreciacionMes(dto: ReversarDepreciacionDto, usuario?: any) {
+    const depsPeriodo = await this.depreciacionRepo.find({
+      where: { empresa_id: dto.empresa_id, anio: dto.anio, mes: dto.mes },
+    });
+
+    if (depsPeriodo.length === 0) {
+      throw new NotFoundException(
+        `No existen depreciaciones registradas para ${dto.anio}-${String(dto.mes).padStart(2, '0')}.`,
+      );
+    }
+
+    const todasDeps = await this.depreciacionRepo.find({
+      where: { empresa_id: dto.empresa_id },
+    });
+    const periodoObjetivo = dto.anio * 12 + dto.mes;
+    const existenPosteriores = todasDeps.some((d) => d.anio * 12 + d.mes > periodoObjetivo);
+    if (existenPosteriores) {
+      throw new BadRequestException(
+        'Por control cronológico LIFO (Pilar 5), debes reversar primero los períodos de depreciación posteriores.',
+      );
+    }
+
+    const usuarioId = usuario?.id || usuario?.sub || undefined;
+    const activosAfectados = new Map<string, ActivoFijo>();
+
+    for (const d of depsPeriodo) {
+      const activo = await this.activoRepo.findOne({
+        where: { id: d.activo_fijo_id, empresa_id: dto.empresa_id },
+      });
+      if (!activo) continue;
+      if (
+        activo.estado === EstadoActivoFijo.DADO_DE_BAJA ||
+        activo.estado === EstadoActivoFijo.VENDIDO ||
+        activo.estado === EstadoActivoFijo.ANULADO
+      ) {
+        throw new BadRequestException(
+          `No puedes reversar el período porque el activo [${activo.codigo_placa}] ya se encuentra en estado ${activo.estado}.`,
+        );
+      }
+      activosAfectados.set(activo.id, activo);
+    }
+
+    const asientoIds = [
+      ...new Set(depsPeriodo.map((d) => d.asiento_id).filter((id): id is string => !!id)),
+    ];
+    for (const asientoId of asientoIds) {
+      if (typeof this.asientosService.anular === 'function') {
+        await this.asientosService.anular(asientoId, dto.motivo, usuarioId, true);
+      }
+    }
+
+    await this.ejecutarEnTransaccion(async (manager) => {
+      const aRepo = manager ? manager.getRepository(ActivoFijo) : this.activoRepo;
+      const dRepo = manager ? manager.getRepository(DepreciacionActivo) : this.depreciacionRepo;
+
+      for (const d of depsPeriodo) {
+        const activo = activosAfectados.get(d.activo_fijo_id);
+        if (activo) {
+          const cuota = Number(d.valor_depreciado);
+          activo.depreciacion_acumulada = Math.max(
+            0,
+            Number((Number(activo.depreciacion_acumulada) - cuota).toFixed(2)),
+          );
+          activo.valor_en_libros = Number((Number(activo.valor_en_libros) + cuota).toFixed(2));
+          if (activo.estado === EstadoActivoFijo.TOTALMENTE_DEPRECIADO) {
+            activo.estado = EstadoActivoFijo.ACTIVO;
+          }
+          await aRepo.save(activo);
+        }
+        await dRepo.delete(d.id);
+      }
+    });
+
+    await this.auditoriaService.registrarLog({
+      empresa_id: dto.empresa_id,
+      usuario_id: usuarioId || null,
+      usuario_email: usuario?.email || 'sistema@pacyolo.com',
+      metodo_http: 'POST',
+      ruta: '/api/v1/activos-fijos/depreciar-mes/reversar',
+      accion: 'REVERSAR_DEPRECIACION_MENSUAL',
+      modulo: 'ACTIVOS_FIJOS',
+      entidad_id: asientoIds[0] || null,
+      datos_nuevos: {
+        anio: dto.anio,
+        mes: dto.mes,
+        activos_reversados: depsPeriodo.length,
+        motivo: dto.motivo,
+      },
+    });
+
+    return {
+      anio: dto.anio,
+      mes: dto.mes,
+      activos_reversados: depsPeriodo.length,
+      asientos_anulados: asientoIds.length,
+      mensaje: `Depreciación de ${dto.anio}-${String(dto.mes).padStart(2, '0')} reversada correctamente.`,
+    };
+  }
+
+  /**
    * Registra pérdida por Deterioro de Valor (NIC 36) con asiento contable automático
    */
   async registrarDeterioro(id: string, dto: RegistrarDeterioroDto, usuario?: any) {
@@ -393,7 +819,8 @@ export class ActivosFijosService {
 
     if (
       activo.estado === EstadoActivoFijo.DADO_DE_BAJA ||
-      activo.estado === EstadoActivoFijo.VENDIDO
+      activo.estado === EstadoActivoFijo.VENDIDO ||
+      activo.estado === EstadoActivoFijo.ANULADO
     ) {
       throw new BadRequestException('No se puede registrar deterioro sobre un activo retirado.');
     }
@@ -406,6 +833,18 @@ export class ActivosFijosService {
       );
     }
 
+    await this.validarCuentaPucEmpresa(
+      dto.empresa_id,
+      dto.cuenta_gasto_deterioro_id,
+      'Gasto por Deterioro (5199)',
+    );
+    await this.validarCuentaPucEmpresa(
+      dto.empresa_id,
+      dto.cuenta_deterioro_acumulado_id,
+      'Deterioro Acumulado (1599)',
+    );
+
+    const usuarioId = usuario?.id || usuario?.sub || undefined;
     const asiento = await this.asientosService.create({
       empresa_id: dto.empresa_id,
       tipo_comprobante: TipoComprobante.AJU,
@@ -414,7 +853,7 @@ export class ActivosFijosService {
       origen_sistema: 'ACTIVOS_FIJOS',
       origen_documento_tipo: 'DETERIORO_ACTIVO',
       origen_documento_id: `DET-${activo.id}-${Date.now()}`,
-      created_by: usuario?.id || usuario?.sub,
+      created_by: usuarioId,
       lineas: [
         {
           cuenta_id: dto.cuenta_gasto_deterioro_id,
@@ -435,28 +874,44 @@ export class ActivosFijosService {
       ],
     });
 
-    activo.deterioro_acumulado = Number(
-      (Number(activo.deterioro_acumulado) + dto.valor_deterioro).toFixed(2),
-    );
-    activo.valor_en_libros = Number((valorLibros - dto.valor_deterioro).toFixed(2));
-    await this.activoRepo.save(activo);
+    let movGuardado: MovimientoActivoFijo;
+    try {
+      movGuardado = await this.ejecutarEnTransaccion(async (manager) => {
+        const aRepo = manager ? manager.getRepository(ActivoFijo) : this.activoRepo;
+        const mRepo = manager ? manager.getRepository(MovimientoActivoFijo) : this.movimientoRepo;
 
-    const mov = this.movimientoRepo.create({
-      empresa_id: dto.empresa_id,
-      activo_fijo_id: activo.id,
-      tipo_movimiento: TipoMovimientoActivo.DETERIORO,
-      fecha_movimiento: new Date(dto.fecha_movimiento),
-      valor_movimiento: dto.valor_deterioro,
-      utilidad_o_perdida: -dto.valor_deterioro,
-      asiento_id: asiento.id,
-      observaciones: dto.observaciones,
-      created_by: usuario?.id || usuario?.sub || null,
-    });
-    const movGuardado = await this.movimientoRepo.save(mov);
+        activo.deterioro_acumulado = Number(
+          (Number(activo.deterioro_acumulado) + dto.valor_deterioro).toFixed(2),
+        );
+        activo.valor_en_libros = Number((valorLibros - dto.valor_deterioro).toFixed(2));
+        activo.cuenta_deterioro_acumulado_id = dto.cuenta_deterioro_acumulado_id;
+        await aRepo.save(activo);
+
+        const mov = mRepo.create({
+          empresa_id: dto.empresa_id,
+          activo_fijo_id: activo.id,
+          tipo_movimiento: TipoMovimientoActivo.DETERIORO,
+          fecha_movimiento: new Date(dto.fecha_movimiento),
+          valor_movimiento: dto.valor_deterioro,
+          utilidad_o_perdida: -dto.valor_deterioro,
+          asiento_id: asiento.id,
+          observaciones: dto.observaciones,
+          created_by: usuarioId || null,
+        });
+        return await mRepo.save(mov);
+      });
+    } catch (err) {
+      await this.compensarAsiento(
+        asiento.id,
+        'Compensación automática por error registrando deterioro',
+        usuarioId,
+      );
+      throw err;
+    }
 
     await this.auditoriaService.registrarLog({
       empresa_id: dto.empresa_id,
-      usuario_id: usuario?.id || usuario?.sub || null,
+      usuario_id: usuarioId || null,
       usuario_email: usuario?.email || 'sistema@pacyolo.com',
       metodo_http: 'POST',
       ruta: `/api/v1/activos-fijos/${id}/deterioro`,
@@ -486,20 +941,29 @@ export class ActivosFijosService {
 
     if (
       activo.estado === EstadoActivoFijo.DADO_DE_BAJA ||
-      activo.estado === EstadoActivoFijo.VENDIDO
+      activo.estado === EstadoActivoFijo.VENDIDO ||
+      activo.estado === EstadoActivoFijo.ANULADO
     ) {
-      throw new BadRequestException('El activo fijo ya fue dado de baja o vendido.');
+      throw new BadRequestException('El activo fijo ya fue dado de baja, vendido o anulado.');
     }
 
     const costo = Number(activo.costo_adquisicion);
     const depAcum = Number(activo.depreciacion_acumulada);
     const detAcum = Number(activo.deterioro_acumulado);
     const valorLibros = Number((costo - depAcum - detAcum).toFixed(2));
-    const valorVenta = dto.tipo_baja === TipoBajaActivo.ENAJENACION_VENTA ? Number(dto.valor_venta || 0) : 0;
+    const valorVenta =
+      dto.tipo_baja === TipoBajaActivo.ENAJENACION_VENTA ? Number(dto.valor_venta || 0) : 0;
 
-    if (dto.tipo_baja === TipoBajaActivo.ENAJENACION_VENTA && !dto.cuenta_ingreso_venta_o_banco_id) {
-      throw new BadRequestException(
-        'Debe seleccionar la cuenta de Banco/Caja o CxC donde ingresa el valor de la venta.',
+    if (dto.tipo_baja === TipoBajaActivo.ENAJENACION_VENTA) {
+      if (!dto.cuenta_ingreso_venta_o_banco_id) {
+        throw new BadRequestException(
+          'Debe seleccionar la cuenta de Banco/Caja o CxC donde ingresa el valor de la venta.',
+        );
+      }
+      await this.validarCuentaPucEmpresa(
+        dto.empresa_id,
+        dto.cuenta_ingreso_venta_o_banco_id,
+        'Banco / Caja / CxC Venta',
       );
     }
 
@@ -513,7 +977,7 @@ export class ActivosFijosService {
       documento_referencia: string;
     }> = [];
 
-    // 1. Retiro del costo histórico (Crédito 15XX) y reversión de depreciación acumulada (Débito 1592)
+    // 1. Retiro del costo histórico (Crédito 15XX), depreciación acumulada (Débito 1592) y deterioro (Débito 1599)
     lineas.push({
       cuenta_id: activo.cuenta_activo_id,
       tercero_id: dto.tercero_id,
@@ -534,10 +998,14 @@ export class ActivosFijosService {
       });
     }
 
-    // Si existía deterioro acumulado, sumarlo al débito contra la misma cuenta de deterioro o depreciación acumulada si aplica
     if (detAcum > 0) {
+      const cuentaDetAcumId =
+        activo.cuenta_deterioro_acumulado_id ||
+        (await this.buscarCuentaAuxiliarPorPrefijo(dto.empresa_id, ['1599'], '1599'))?.id ||
+        activo.cuenta_depreciacion_acumulada_id;
+
       lineas.push({
-        cuenta_id: activo.cuenta_depreciacion_acumulada_id,
+        cuenta_id: cuentaDetAcumId,
         tercero_id: dto.tercero_id,
         debito: detAcum,
         credito: 0,
@@ -561,7 +1029,11 @@ export class ActivosFijosService {
     // 3. Diferencia: Utilidad (4245) o Pérdida (5310) en retiro/venta
     if (utilidadOPerdida > 0.01) {
       const cuentaUtilidad = dto.cuenta_utilidad_venta_id
-        ? await this.pucRepo.findOne({ where: { id: dto.cuenta_utilidad_venta_id, empresa_id: dto.empresa_id } })
+        ? await this.validarCuentaPucEmpresa(
+            dto.empresa_id,
+            dto.cuenta_utilidad_venta_id,
+            'Utilidad Venta PPE (4245)',
+          )
         : await this.buscarCuentaAuxiliarPorPrefijo(dto.empresa_id, ['424540', '4245'], '4245');
 
       if (!cuentaUtilidad) {
@@ -580,7 +1052,11 @@ export class ActivosFijosService {
       });
     } else if (utilidadOPerdida < -0.01) {
       const cuentaPerdida = dto.cuenta_perdida_baja_id
-        ? await this.pucRepo.findOne({ where: { id: dto.cuenta_perdida_baja_id, empresa_id: dto.empresa_id } })
+        ? await this.validarCuentaPucEmpresa(
+            dto.empresa_id,
+            dto.cuenta_perdida_baja_id,
+            'Pérdida Baja PPE (5310)',
+          )
         : await this.buscarCuentaAuxiliarPorPrefijo(dto.empresa_id, ['531035', '5310'], '5310');
 
       if (!cuentaPerdida) {
@@ -599,6 +1075,7 @@ export class ActivosFijosService {
       });
     }
 
+    const usuarioId = usuario?.id || usuario?.sub || undefined;
     const asiento = await this.asientosService.create({
       empresa_id: dto.empresa_id,
       tipo_comprobante: TipoComprobante.AJU,
@@ -607,37 +1084,52 @@ export class ActivosFijosService {
       origen_sistema: 'ACTIVOS_FIJOS',
       origen_documento_tipo: dto.tipo_baja,
       origen_documento_id: `BAJA-${activo.id}`,
-      created_by: usuario?.id || usuario?.sub,
+      created_by: usuarioId,
       lineas,
     });
 
-    activo.estado =
-      dto.tipo_baja === TipoBajaActivo.ENAJENACION_VENTA
-        ? EstadoActivoFijo.VENDIDO
-        : EstadoActivoFijo.DADO_DE_BAJA;
-    activo.valor_en_libros = 0;
-    await this.activoRepo.save(activo);
+    let movGuardado: MovimientoActivoFijo;
+    try {
+      movGuardado = await this.ejecutarEnTransaccion(async (manager) => {
+        const aRepo = manager ? manager.getRepository(ActivoFijo) : this.activoRepo;
+        const mRepo = manager ? manager.getRepository(MovimientoActivoFijo) : this.movimientoRepo;
 
-    const mov = this.movimientoRepo.create({
-      empresa_id: dto.empresa_id,
-      activo_fijo_id: activo.id,
-      tipo_movimiento:
-        dto.tipo_baja === TipoBajaActivo.ENAJENACION_VENTA
-          ? TipoMovimientoActivo.ENAJENACION_VENTA
-          : TipoMovimientoActivo.BAJA_OBSOLESCENCIA,
-      fecha_movimiento: new Date(dto.fecha_baja),
-      valor_movimiento: valorVenta,
-      utilidad_o_perdida: utilidadOPerdida,
-      tercero_id: dto.tercero_id ?? null,
-      asiento_id: asiento.id,
-      observaciones: dto.observaciones,
-      created_by: usuario?.id || usuario?.sub || null,
-    });
-    const movGuardado = await this.movimientoRepo.save(mov);
+        activo.estado =
+          dto.tipo_baja === TipoBajaActivo.ENAJENACION_VENTA
+            ? EstadoActivoFijo.VENDIDO
+            : EstadoActivoFijo.DADO_DE_BAJA;
+        activo.valor_en_libros = 0;
+        await aRepo.save(activo);
+
+        const mov = mRepo.create({
+          empresa_id: dto.empresa_id,
+          activo_fijo_id: activo.id,
+          tipo_movimiento:
+            dto.tipo_baja === TipoBajaActivo.ENAJENACION_VENTA
+              ? TipoMovimientoActivo.ENAJENACION_VENTA
+              : TipoMovimientoActivo.BAJA_OBSOLESCENCIA,
+          fecha_movimiento: new Date(dto.fecha_baja),
+          valor_movimiento: valorVenta,
+          utilidad_o_perdida: utilidadOPerdida,
+          tercero_id: dto.tercero_id ?? null,
+          asiento_id: asiento.id,
+          observaciones: dto.observaciones,
+          created_by: usuarioId || null,
+        });
+        return await mRepo.save(mov);
+      });
+    } catch (err) {
+      await this.compensarAsiento(
+        asiento.id,
+        'Compensación automática por error registrando baja/enajenación',
+        usuarioId,
+      );
+      throw err;
+    }
 
     await this.auditoriaService.registrarLog({
       empresa_id: dto.empresa_id,
-      usuario_id: usuario?.id || usuario?.sub || null,
+      usuario_id: usuarioId || null,
       usuario_email: usuario?.email || 'sistema@pacyolo.com',
       metodo_http: 'POST',
       ruta: `/api/v1/activos-fijos/${id}/baja`,

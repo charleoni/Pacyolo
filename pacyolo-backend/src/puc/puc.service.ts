@@ -41,9 +41,13 @@ export class PucService {
   async sembrarPucEmpresa(empresaId: string): Promise<{ total_cuentas: number; mensaje: string }> {
     const existeConteo = await this.pucRepo.count({ where: { empresa_id: empresaId } });
     if (existeConteo > 0) {
+      const agregadas = await this.asegurarCuentasSeedFaltantes(empresaId);
       return {
-        total_cuentas: existeConteo,
-        mensaje: `La empresa ya cuenta con ${existeConteo} cuentas en su PUC.`,
+        total_cuentas: existeConteo + agregadas,
+        mensaje:
+          agregadas > 0
+            ? `Se completaron ${agregadas} cuentas NIIF estándar faltantes (total: ${existeConteo + agregadas}).`
+            : `La empresa ya cuenta con ${existeConteo} cuentas en su PUC.`,
       };
     }
 
@@ -73,6 +77,42 @@ export class PucService {
       total_cuentas: PUC_COLOMBIA_NIIF_SEED.length,
       mensaje: `Catálogo NIIF Colombia estándar sembrado exitosamente (${PUC_COLOMBIA_NIIF_SEED.length} cuentas).`,
     };
+  }
+
+  /**
+   * Siembra idempotente de cuentas faltantes del seed oficial (ej. PPE 1599, 5199, 424540, 531035)
+   * en empresas creadas antes de ampliarse el catálogo semilla.
+   */
+  async asegurarCuentasSeedFaltantes(empresaId: string): Promise<number> {
+    const existentes = await this.pucRepo.find({ where: { empresa_id: empresaId } });
+    if (existentes.length === 0) return 0;
+
+    const mapaCodigoId = new Map<string, string>();
+    for (const c of existentes) {
+      mapaCodigoId.set(c.codigo, c.id);
+    }
+
+    let agregadas = 0;
+    for (const item of PUC_COLOMBIA_NIIF_SEED) {
+      if (mapaCodigoId.has(item.codigo)) continue;
+      const parentId = item.parent_codigo ? mapaCodigoId.get(item.parent_codigo) ?? null : null;
+      const nueva = this.pucRepo.create({
+        empresa_id: empresaId,
+        codigo: item.codigo,
+        nombre: item.nombre,
+        nivel: item.nivel,
+        clase: item.clase,
+        naturaleza: item.naturaleza,
+        permite_movimiento: item.permite_movimiento,
+        exige_tercero: item.exige_tercero,
+        es_cuenta_banco: item.es_cuenta_banco ?? false,
+        parent_id: parentId ?? undefined,
+      });
+      const guardada = await this.pucRepo.save(nueva);
+      mapaCodigoId.set(item.codigo, guardada.id);
+      agregadas++;
+    }
+    return agregadas;
   }
 
   async findAll(empresaId: string, incluirInactivas = false): Promise<PucCuenta[]> {

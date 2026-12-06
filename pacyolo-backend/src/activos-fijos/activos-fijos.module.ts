@@ -10,6 +10,7 @@ import { ActivosFijosService } from './activos-fijos.service.js';
 import { ActivosFijosController } from './activos-fijos.controller.js';
 import { AsientosModule } from '../asientos/asientos.module.js';
 import { AuditoriaModule } from '../auditoria/auditoria.module.js';
+import { PucModule } from '../puc/puc.module.js';
 
 @Module({
   imports: [
@@ -21,6 +22,7 @@ import { AuditoriaModule } from '../auditoria/auditoria.module.js';
     ]),
     AsientosModule,
     AuditoriaModule,
+    PucModule,
   ],
   controllers: [ActivosFijosController],
   providers: [ActivosFijosService],

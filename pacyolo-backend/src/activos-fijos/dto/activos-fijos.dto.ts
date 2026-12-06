@@ -204,3 +204,125 @@ export class RegistrarBajaActivoDto {
   @IsString()
   observaciones?: string;
 }
+
+export class UpdateActivoFijoDto {
+  @ApiPropertyOptional()
+  @IsOptional()
+  @IsString()
+  @IsNotEmpty()
+  codigo_placa?: string;
+
+  @ApiPropertyOptional()
+  @IsOptional()
+  @IsString()
+  @IsNotEmpty()
+  nombre?: string;
+
+  @ApiPropertyOptional()
+  @IsOptional()
+  @IsString()
+  descripcion?: string;
+
+  @ApiPropertyOptional()
+  @IsOptional()
+  @IsString()
+  categoria?: string;
+
+  @ApiPropertyOptional()
+  @IsOptional()
+  @IsString()
+  ubicacion_fisica?: string;
+
+  @ApiPropertyOptional()
+  @IsOptional()
+  @IsUUID()
+  centro_costo_id?: string;
+
+  @ApiPropertyOptional()
+  @IsOptional()
+  @IsUUID()
+  proveedor_id?: string;
+
+  @ApiPropertyOptional()
+  @IsOptional()
+  @IsString()
+  factura_compra_ref?: string;
+
+  @ApiPropertyOptional()
+  @IsOptional()
+  @IsDateString()
+  fecha_adquisicion?: string;
+
+  @ApiPropertyOptional()
+  @IsOptional()
+  @IsDateString()
+  fecha_inicio_depreciacion?: string;
+
+  @ApiPropertyOptional()
+  @IsOptional()
+  @IsNumber()
+  @Min(1)
+  costo_adquisicion?: number;
+
+  @ApiPropertyOptional()
+  @IsOptional()
+  @IsNumber()
+  @Min(0)
+  valor_salvamento?: number;
+
+  @ApiPropertyOptional()
+  @IsOptional()
+  @IsInt()
+  @Min(1)
+  @Max(1200)
+  vida_util_meses?: number;
+
+  @ApiPropertyOptional()
+  @IsOptional()
+  @IsUUID()
+  cuenta_activo_id?: string;
+
+  @ApiPropertyOptional()
+  @IsOptional()
+  @IsUUID()
+  cuenta_depreciacion_gasto_id?: string;
+
+  @ApiPropertyOptional()
+  @IsOptional()
+  @IsUUID()
+  cuenta_depreciacion_acumulada_id?: string;
+}
+
+export class AnularActivoDto {
+  @ApiProperty()
+  @IsUUID()
+  empresa_id: string;
+
+  @ApiProperty({ example: 'Error en digitación del alta antes de depreciar' })
+  @IsString()
+  @IsNotEmpty()
+  motivo: string;
+}
+
+export class ReversarDepreciacionDto {
+  @ApiProperty()
+  @IsUUID()
+  empresa_id: string;
+
+  @ApiProperty({ example: 2026 })
+  @IsInt()
+  @Min(2000)
+  @Max(2100)
+  anio: number;
+
+  @ApiProperty({ example: 10 })
+  @IsInt()
+  @Min(1)
+  @Max(12)
+  mes: number;
+
+  @ApiProperty({ example: 'Reversión por activo faltante en el cierre mensual' })
+  @IsString()
+  @IsNotEmpty()
+  motivo: string;
+}

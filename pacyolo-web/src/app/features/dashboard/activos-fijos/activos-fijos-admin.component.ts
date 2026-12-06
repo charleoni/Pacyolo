@@ -1,13 +1,26 @@
-import { Component, OnInit, signal, computed, inject } from '@angular/core';
+import { Component, signal, computed, inject, effect } from '@angular/core';
 import { CommonModule } from '@angular/common';
 import { FormsModule, ReactiveFormsModule, FormBuilder, FormGroup, Validators } from '@angular/forms';
 import { HttpClient } from '@angular/common/http';
 import { ActivosFijosService, ActivoFijoItem } from '../../../core/services/activos-fijos.service';
 import { AuthService } from '../../../core/services/auth.service';
 import { NotificationService } from '../../../core/services/notification.service';
+import { environment } from '../../../../environments/environment';
 import { PucLookupModalComponent, CuentaPucLookupItem } from '../../../shared/components/puc-lookup-modal.component';
 import { TerceroLookupModalComponent, TerceroItem } from '../../../shared/components/tercero-lookup-modal.component';
+import { TablePaginationComponent } from '../../../shared/components/table-pagination.component';
 import { imprimirElementoAislado } from '../../../core/utils/print.util';
+
+type PucTarget =
+  | 'activo'
+  | 'gasto_dep'
+  | 'acum_dep'
+  | 'contrapartida_alta'
+  | 'gasto_det'
+  | 'acum_det'
+  | 'banco_venta'
+  | 'utilidad_venta'
+  | 'perdida_baja';
 
 @Component({
   selector: 'app-activos-fijos-admin',
@@ -18,6 +31,7 @@ import { imprimirElementoAislado } from '../../../core/utils/print.util';
     ReactiveFormsModule,
     PucLookupModalComponent,
     TerceroLookupModalComponent,
+    TablePaginationComponent,
   ],
   template: `
     <div class="space-y-6">
@@ -25,21 +39,30 @@ import { imprimirElementoAislado } from '../../../core/utils/print.util';
       <div class="flex flex-col md:flex-row md:items-center justify-between gap-4 bg-slate-900 border border-slate-800 p-6 rounded-2xl shadow-xl">
         <div>
           <h1 class="text-2xl font-black text-white tracking-tight flex items-center gap-2">
-            <span>🏢</span> Activos Fijos & Propiedad, Planta y Equipo (NIC 16)
+            <span>🏢</span> Activos Fijos &amp; Propiedad, Planta y Equipo (NIC 16)
           </h1>
           <p class="text-sm text-slate-400">
-            Control de placas, depreciación mensual automática (5160/5260 vs 1592), deterioro NIC 36 y bajas
+            Control de placas, alta contable automática (CAU), depreciación mensual (5160 vs 1592), deterioro NIC 36 y bajas
           </p>
         </div>
 
         <div class="flex flex-wrap items-center gap-2">
           <button
-            (click)="modalDepreciarAbierto.set(true)"
-            class="px-4 py-2 bg-indigo-600 hover:bg-indigo-500 text-white rounded-xl text-xs font-bold shadow-lg shadow-indigo-600/20 transition cursor-pointer"
+            type="button"
+            (click)="cargarActivos()"
+            class="px-3.5 py-2 bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-700 rounded-xl text-xs font-semibold transition cursor-pointer"
           >
-            ⚡ Depreciación Mensual
+            🔄 Actualizar
           </button>
           <button
+            type="button"
+            (click)="abrirModalDepreciar('EJECUTAR')"
+            class="px-4 py-2 bg-indigo-600 hover:bg-indigo-500 text-white rounded-xl text-xs font-bold shadow-lg shadow-indigo-600/20 transition cursor-pointer"
+          >
+            ⚡ Depreciación / Reversión
+          </button>
+          <button
+            type="button"
             (click)="abrirModalCrear()"
             class="px-4 py-2 bg-emerald-600 hover:bg-emerald-500 text-white rounded-xl text-xs font-bold shadow-lg shadow-emerald-600/20 transition cursor-pointer"
           >
@@ -51,11 +74,11 @@ import { imprimirElementoAislado } from '../../../core/utils/print.util';
       <!-- KPIs -->
       <div class="grid grid-cols-1 md:grid-cols-4 gap-4">
         <div class="bg-slate-900 border border-slate-800 p-4 rounded-2xl">
-          <span class="text-xs text-slate-400">Total Activos Registrados</span>
-          <div class="text-2xl font-black text-white mt-1">{{ activos().length }}</div>
+          <span class="text-xs text-slate-400">Activos Vigentes</span>
+          <div class="text-2xl font-black text-white mt-1">{{ activosVigentes().length }}</div>
         </div>
         <div class="bg-slate-900 border border-slate-800 p-4 rounded-2xl">
-          <span class="text-xs text-slate-400">Costo Histórico Total</span>
+          <span class="text-xs text-slate-400">Costo Histórico Vigente</span>
           <div class="text-2xl font-mono font-black text-indigo-400 mt-1">
             $ {{ totalCosto() | number:'1.2-2' }}
           </div>
@@ -74,6 +97,42 @@ import { imprimirElementoAislado } from '../../../core/utils/print.util';
         </div>
       </div>
 
+      <!-- FILTROS -->
+      <div class="bg-slate-900 border border-slate-800 rounded-2xl p-4 flex flex-col md:flex-row gap-3 items-stretch md:items-center">
+        <input
+          type="text"
+          [ngModel]="busqueda()"
+          (ngModelChange)="busqueda.set($event); currentPage.set(1)"
+          placeholder="🔍 Buscar por placa, nombre o ubicación..."
+          class="flex-1 bg-slate-950 border border-slate-800 rounded-xl px-4 py-2 text-xs text-white placeholder-slate-500 focus:outline-none focus:border-indigo-500"
+        />
+        <select
+          [ngModel]="filtroCategoria()"
+          (ngModelChange)="filtroCategoria.set($event); currentPage.set(1)"
+          class="bg-slate-950 border border-slate-800 rounded-xl px-3 py-2 text-xs text-slate-200 cursor-pointer"
+        >
+          <option value="">Todas las Categorías</option>
+          <option value="EQUIPO_COMPUTO">Equipo de Cómputo</option>
+          <option value="EQUIPO_OFICINA">Equipo de Oficina</option>
+          <option value="MAQUINARIA_EQUIPO">Maquinaria y Equipo</option>
+          <option value="FLOTA_TRANSPORTE">Flota y Transporte</option>
+          <option value="EDIFICACIONES">Edificaciones</option>
+          <option value="OTROS">Otros Activos</option>
+        </select>
+        <select
+          [ngModel]="filtroEstado()"
+          (ngModelChange)="filtroEstado.set($event); currentPage.set(1)"
+          class="bg-slate-950 border border-slate-800 rounded-xl px-3 py-2 text-xs text-slate-200 cursor-pointer"
+        >
+          <option value="">Todos los Estados</option>
+          <option value="ACTIVO">ACTIVO</option>
+          <option value="TOTALMENTE_DEPRECIADO">TOTALMENTE_DEPRECIADO</option>
+          <option value="DADO_DE_BAJA">DADO_DE_BAJA</option>
+          <option value="VENDIDO">VENDIDO</option>
+          <option value="ANULADO">ANULADO</option>
+        </select>
+      </div>
+
       <!-- TABLA DE ACTIVOS FIJOS -->
       <div class="bg-slate-900 border border-slate-800 rounded-2xl shadow-xl overflow-hidden">
         <div class="overflow-x-auto">
@@ -82,25 +141,41 @@ import { imprimirElementoAislado } from '../../../core/utils/print.util';
               <tr>
                 <th class="py-3 px-4">Placa</th>
                 <th class="py-3 px-4">Activo / Ubicación</th>
-                <th class="py-3 px-4">Categoría</th>
+                <th class="py-3 px-4">Categoría / Contab.</th>
                 <th class="py-3 px-4 text-right">Costo</th>
-                <th class="py-3 px-4 text-right">Dep. Acum.</th>
+                <th class="py-3 px-4 text-right">Dep. / Det. Acum.</th>
                 <th class="py-3 px-4 text-right">Valor Libros</th>
                 <th class="py-3 px-4 text-center">Estado</th>
                 <th class="py-3 px-4 text-right">Acciones</th>
               </tr>
             </thead>
             <tbody class="divide-y divide-slate-800/60">
-              @for (a of activos(); track a.id) {
-                <tr class="hover:bg-slate-800/30 transition">
-                  <td class="py-3 px-4 font-mono font-bold text-indigo-300">{{ a.codigo_placa }}</td>
+              @for (a of activosPaginados(); track a.id) {
+                <tr class="hover:bg-slate-800/30 transition" [class.opacity-60]="a.estado === 'ANULADO'">
+                  <td class="py-3 px-4 font-mono font-bold text-indigo-300 whitespace-nowrap">{{ a.codigo_placa }}</td>
                   <td class="py-3 px-4">
                     <div class="font-bold text-white">{{ a.nombre }}</div>
-                    <div class="text-[11px] text-slate-400">{{ a.ubicacion_fisica || 'Sin ubicación' }}</div>
+                    <div class="text-[11px] text-slate-400">
+                      {{ a.ubicacion_fisica || 'Sin ubicación' }}
+                      @if (a.factura_compra_ref) {
+                        <span class="ml-2 font-mono text-slate-500">Ref: {{ a.factura_compra_ref }}</span>
+                      }
+                    </div>
                   </td>
-                  <td class="py-3 px-4">{{ a.categoria }}</td>
+                  <td class="py-3 px-4">
+                    <div>{{ a.categoria }}</div>
+                    <div class="text-[10px]">
+                      @if (a.asiento_alta_id) {
+                        <span class="text-emerald-400">● Alta contabilizada</span>
+                      } @else {
+                        <span class="text-amber-400">○ Saldo inicial / sin asiento alta</span>
+                      }
+                    </div>
+                  </td>
                   <td class="py-3 px-4 text-right font-mono">$ {{ Number(a.costo_adquisicion) | number:'1.2-2' }}</td>
-                  <td class="py-3 px-4 text-right font-mono text-amber-400">$ {{ Number(a.depreciacion_acumulada) | number:'1.2-2' }}</td>
+                  <td class="py-3 px-4 text-right font-mono text-amber-400">
+                    $ {{ (Number(a.depreciacion_acumulada) + Number(a.deterioro_acumulado)) | number:'1.2-2' }}
+                  </td>
                   <td class="py-3 px-4 text-right font-mono font-bold text-emerald-400">$ {{ Number(a.valor_en_libros) | number:'1.2-2' }}</td>
                   <td class="py-3 px-4 text-center">
                     <span
@@ -114,25 +189,45 @@ import { imprimirElementoAislado } from '../../../core/utils/print.util';
                       {{ a.estado }}
                     </span>
                   </td>
-                  <td class="py-3 px-4 text-right whitespace-nowrap space-x-1.5">
+                  <td class="py-3 px-4 text-right whitespace-nowrap space-x-1">
                     <button
+                      type="button"
                       (click)="verFichaTecnica(a)"
-                      class="px-2.5 py-1 bg-slate-800 hover:bg-slate-700 text-slate-200 rounded-lg text-xs font-semibold cursor-pointer"
+                      class="px-2 py-1 bg-slate-800 hover:bg-slate-700 text-slate-200 rounded-lg text-[11px] font-semibold cursor-pointer"
                     >
                       🖨️ Ficha
                     </button>
                     @if (a.estado === 'ACTIVO' || a.estado === 'TOTALMENTE_DEPRECIADO') {
                       <button
+                        type="button"
+                        (click)="abrirModalEditar(a)"
+                        class="px-2 py-1 bg-slate-800 hover:bg-indigo-600/30 text-slate-200 rounded-lg text-[11px] font-semibold cursor-pointer"
+                      >
+                        ✏️ Editar
+                      </button>
+                      <button
+                        type="button"
                         (click)="abrirModalDeterioro(a)"
-                        class="px-2.5 py-1 bg-amber-600/20 hover:bg-amber-600/30 text-amber-300 border border-amber-500/30 rounded-lg text-xs font-semibold cursor-pointer"
+                        class="px-2 py-1 bg-amber-600/20 hover:bg-amber-600/30 text-amber-300 border border-amber-500/30 rounded-lg text-[11px] font-semibold cursor-pointer"
                       >
                         📉 Deterioro
                       </button>
                       <button
+                        type="button"
                         (click)="abrirModalBaja(a)"
-                        class="px-2.5 py-1 bg-rose-600/20 hover:bg-rose-600/30 text-rose-300 border border-rose-500/30 rounded-lg text-xs font-semibold cursor-pointer"
+                        class="px-2 py-1 bg-rose-600/20 hover:bg-rose-600/30 text-rose-300 border border-rose-500/30 rounded-lg text-[11px] font-semibold cursor-pointer"
                       >
-                        🗑️ Baja / Venta
+                        🗑️ Baja/Venta
+                      </button>
+                    }
+                    @if (a.estado === 'ACTIVO' && Number(a.depreciacion_acumulada) === 0 && Number(a.deterioro_acumulado) === 0) {
+                      <button
+                        type="button"
+                        (click)="anularActivo(a)"
+                        class="px-2 py-1 bg-rose-500/10 hover:bg-rose-500/25 text-rose-300 border border-rose-500/30 rounded-lg text-[11px] font-semibold cursor-pointer"
+                        title="Anular alta del activo y reversar comprobante CAU"
+                      >
+                        🚫 Anular
                       </button>
                     }
                   </td>
@@ -140,30 +235,53 @@ import { imprimirElementoAislado } from '../../../core/utils/print.util';
               } @empty {
                 <tr>
                   <td colspan="8" class="py-10 text-center text-slate-500">
-                    No hay activos fijos registrados. Haz clic en "+ Nuevo Activo Fijo" para iniciar.
+                    No hay activos fijos que coincidan con el filtro.
                   </td>
                 </tr>
               }
             </tbody>
           </table>
         </div>
+
+        <app-table-pagination
+          [totalItems]="activosFiltrados().length"
+          [currentPage]="currentPage()"
+          [pageSize]="pageSize()"
+          [pageSizeOptions]="[15, 30, 60]"
+          (pageChange)="currentPage.set($event)"
+          (pageSizeChange)="pageSize.set($event); currentPage.set(1)"
+        />
       </div>
     </div>
 
-    <!-- MODAL 1: CREAR ACTIVO FIJO -->
+    <!-- MODAL 1: CREAR / EDITAR ACTIVO FIJO -->
     @if (modalCrearAbierto()) {
-      <div class="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/80 backdrop-blur-sm">
+      <div class="fixed inset-0 z-40 flex items-center justify-center p-4 bg-black/80 backdrop-blur-sm">
         <div class="bg-slate-900 border border-slate-800 rounded-2xl w-full max-w-3xl shadow-2xl overflow-hidden">
           <div class="p-5 border-b border-slate-800 flex items-center justify-between">
-            <h3 class="text-lg font-bold text-white">Registrar Activo Fijo (NIC 16)</h3>
-            <button (click)="modalCrearAbierto.set(false)" class="text-slate-400 hover:text-white text-xl cursor-pointer">✕</button>
+            <div>
+              <h3 class="text-lg font-bold text-white">
+                {{ modoEdicion() ? '✏️ Editar Activo Fijo (NIC 16)' : '🏢 Registrar Activo Fijo (NIC 16)' }}
+              </h3>
+              @if (modoEdicion() && tieneHistoriaEdicion()) {
+                <p class="text-[11px] text-amber-400 mt-0.5">
+                  🔒 Activo con contabilización o depreciación previa: los campos financieros y cuentas PUC están protegidos.
+                </p>
+              }
+            </div>
+            <button type="button" (click)="modalCrearAbierto.set(false)" class="text-slate-400 hover:text-white text-xl cursor-pointer">✕</button>
           </div>
 
           <form [formGroup]="formActivo" (ngSubmit)="guardarActivo()" class="p-6 space-y-4 max-h-[80vh] overflow-y-auto text-xs">
             <div class="grid grid-cols-1 md:grid-cols-3 gap-4">
               <div>
                 <label class="block text-slate-300 font-semibold mb-1">Código de Placa *</label>
-                <input type="text" formControlName="codigo_placa" placeholder="AF-0001" class="w-full bg-slate-800 border border-slate-700 text-white rounded-xl px-3 py-2 font-mono" />
+                <input
+                  type="text"
+                  formControlName="codigo_placa"
+                  placeholder="AF-0001"
+                  class="w-full bg-slate-800 border border-slate-700 text-white rounded-xl px-3 py-2 font-mono disabled:opacity-50"
+                />
               </div>
               <div class="md:col-span-2">
                 <label class="block text-slate-300 font-semibold mb-1">Nombre del Activo *</label>
@@ -196,29 +314,29 @@ import { imprimirElementoAislado } from '../../../core/utils/print.util';
             <div class="grid grid-cols-1 md:grid-cols-5 gap-3">
               <div>
                 <label class="block text-slate-300 font-semibold mb-1">Adquisición *</label>
-                <input type="date" formControlName="fecha_adquisicion" class="w-full bg-slate-800 border border-slate-700 text-white rounded-xl px-2.5 py-2" />
+                <input type="date" formControlName="fecha_adquisicion" class="w-full bg-slate-800 border border-slate-700 text-white rounded-xl px-2.5 py-2 disabled:opacity-50" />
               </div>
               <div>
                 <label class="block text-slate-300 font-semibold mb-1">Inicio Deprec. *</label>
-                <input type="date" formControlName="fecha_inicio_depreciacion" class="w-full bg-slate-800 border border-slate-700 text-white rounded-xl px-2.5 py-2" />
+                <input type="date" formControlName="fecha_inicio_depreciacion" class="w-full bg-slate-800 border border-slate-700 text-white rounded-xl px-2.5 py-2 disabled:opacity-50" />
               </div>
               <div>
                 <label class="block text-slate-300 font-semibold mb-1">Costo ($) *</label>
-                <input type="number" formControlName="costo_adquisicion" class="w-full bg-slate-800 border border-slate-700 text-white rounded-xl px-2.5 py-2 font-mono" />
+                <input type="number" formControlName="costo_adquisicion" class="w-full bg-slate-800 border border-slate-700 text-white rounded-xl px-2.5 py-2 font-mono disabled:opacity-50" />
               </div>
               <div>
                 <label class="block text-slate-300 font-semibold mb-1">Salvamento ($)</label>
-                <input type="number" formControlName="valor_salvamento" class="w-full bg-slate-800 border border-slate-700 text-white rounded-xl px-2.5 py-2 font-mono" />
+                <input type="number" formControlName="valor_salvamento" class="w-full bg-slate-800 border border-slate-700 text-white rounded-xl px-2.5 py-2 font-mono disabled:opacity-50" />
               </div>
               <div>
                 <label class="block text-slate-300 font-semibold mb-1">Vida Útil (Meses) *</label>
-                <input type="number" formControlName="vida_util_meses" class="w-full bg-slate-800 border border-slate-700 text-white rounded-xl px-2.5 py-2 font-mono" />
+                <input type="number" formControlName="vida_util_meses" class="w-full bg-slate-800 border border-slate-700 text-white rounded-xl px-2.5 py-2 font-mono disabled:opacity-50" />
               </div>
             </div>
 
             <!-- Lookup Proveedor -->
             <div>
-              <label class="block text-slate-300 font-semibold mb-1">Proveedor (Opcional)</label>
+              <label class="block text-slate-300 font-semibold mb-1">Proveedor (Opcional / Recomendado)</label>
               <div class="flex items-center gap-2">
                 <div class="flex-1 bg-slate-800 border border-slate-700 rounded-xl px-3 py-2 text-slate-200 truncate">
                   @if (proveedorSeleccionado()) {
@@ -227,40 +345,90 @@ import { imprimirElementoAislado } from '../../../core/utils/print.util';
                     <span class="text-slate-500 italic">Seleccione proveedor...</span>
                   }
                 </div>
-                <button type="button" (click)="modalTerceroVisible.set(true)" class="px-3 py-2 bg-emerald-600 hover:bg-emerald-500 text-white rounded-xl font-bold cursor-pointer">🔍 Buscar Proveedor</button>
+                <button type="button" (click)="abrirLookupTercero('proveedor')" class="px-3 py-2 bg-emerald-600 hover:bg-emerald-500 text-white rounded-xl font-bold cursor-pointer">🔍 Buscar Proveedor</button>
               </div>
             </div>
 
-            <!-- Lookups Cuentas PUC (Enterprise Lookup Pattern) -->
+            <!-- Lookups Cuentas PUC -->
             <div class="grid grid-cols-1 md:grid-cols-3 gap-3">
               <div>
                 <label class="block text-slate-300 font-semibold mb-1">Cuenta Activo (15XX) *</label>
-                <button type="button" (click)="abrirLookupPuc('activo')" class="w-full text-left bg-slate-800 border border-slate-700 rounded-xl px-3 py-2 text-slate-200 truncate cursor-pointer hover:border-indigo-500">
+                <button
+                  type="button"
+                  [disabled]="modoEdicion() && tieneHistoriaEdicion()"
+                  (click)="abrirLookupPuc('activo')"
+                  class="w-full text-left bg-slate-800 border border-slate-700 rounded-xl px-3 py-2 text-slate-200 truncate cursor-pointer hover:border-indigo-500 disabled:opacity-50"
+                >
                   {{ cuentaActivo() ? cuentaActivo()!.codigo + ' - ' + cuentaActivo()!.nombre : '🔍 Seleccionar 15XX' }}
                 </button>
               </div>
               <div>
                 <label class="block text-slate-300 font-semibold mb-1">Gasto Depreciación (5160/5260) *</label>
-                <button type="button" (click)="abrirLookupPuc('gasto_dep')" class="w-full text-left bg-slate-800 border border-slate-700 rounded-xl px-3 py-2 text-slate-200 truncate cursor-pointer hover:border-indigo-500">
+                <button
+                  type="button"
+                  [disabled]="modoEdicion() && tieneHistoriaEdicion()"
+                  (click)="abrirLookupPuc('gasto_dep')"
+                  class="w-full text-left bg-slate-800 border border-slate-700 rounded-xl px-3 py-2 text-slate-200 truncate cursor-pointer hover:border-indigo-500 disabled:opacity-50"
+                >
                   {{ cuentaGastoDep() ? cuentaGastoDep()!.codigo + ' - ' + cuentaGastoDep()!.nombre : '🔍 Seleccionar 5160' }}
                 </button>
               </div>
               <div>
                 <label class="block text-slate-300 font-semibold mb-1">Depreciación Acumulada (1592) *</label>
-                <button type="button" (click)="abrirLookupPuc('acum_dep')" class="w-full text-left bg-slate-800 border border-slate-700 rounded-xl px-3 py-2 text-slate-200 truncate cursor-pointer hover:border-indigo-500">
+                <button
+                  type="button"
+                  [disabled]="modoEdicion() && tieneHistoriaEdicion()"
+                  (click)="abrirLookupPuc('acum_dep')"
+                  class="w-full text-left bg-slate-800 border border-slate-700 rounded-xl px-3 py-2 text-slate-200 truncate cursor-pointer hover:border-indigo-500 disabled:opacity-50"
+                >
                   {{ cuentaAcumDep() ? cuentaAcumDep()!.codigo + ' - ' + cuentaAcumDep()!.nombre : '🔍 Seleccionar 1592' }}
                 </button>
               </div>
             </div>
 
+            <!-- Contabilización Automática del Alta (Solo en Creación) -->
+            @if (!modoEdicion()) {
+              <div class="p-4 rounded-xl border border-indigo-500/30 bg-indigo-500/5 space-y-3">
+                <label class="flex items-center gap-2.5 cursor-pointer font-semibold text-indigo-300">
+                  <input
+                    type="checkbox"
+                    [ngModel]="contabilizarAlta()"
+                    (ngModelChange)="contabilizarAlta.set($event)"
+                    [ngModelOptions]="{ standalone: true }"
+                    class="rounded text-indigo-500"
+                  />
+                  <span>Contabilizar alta contable automáticamente (Débito 15XX ↔ Crédito Banco / Proveedor CAU)</span>
+                </label>
+
+                @if (contabilizarAlta()) {
+                  <div>
+                    <label class="block text-slate-300 font-semibold mb-1">
+                      Cuenta Contrapartida del Alta (Ej. 1110 Bancos / 2205 Proveedores / 2380 Acreedores) *
+                    </label>
+                    <button
+                      type="button"
+                      (click)="abrirLookupPuc('contrapartida_alta')"
+                      class="w-full text-left bg-slate-800 border border-slate-700 rounded-xl px-3 py-2 text-slate-200 truncate cursor-pointer hover:border-emerald-500"
+                    >
+                      {{ cuentaContrapartidaAlta() ? cuentaContrapartidaAlta()!.codigo + ' - ' + cuentaContrapartidaAlta()!.nombre : '🔍 Seleccionar Cuenta Contrapartida (1110 / 2205 / 2380)' }}
+                    </button>
+                  </div>
+                } @else {
+                  <p class="text-[11px] text-amber-300">
+                    ⚠️ Usar solo si el saldo de la cuenta 15XX ya fue cargado previamente en un comprobante de Apertura (APE). De lo contrario, Auditoría Enterprise reportará descuadre en Propiedad, Planta y Equipo.
+                  </p>
+                }
+              </div>
+            }
+
             <div class="pt-4 border-t border-slate-800 flex justify-end gap-2">
-              <button type="button" (click)="modalCrearAbierto.set(false)" class="px-4 py-2 bg-slate-800 text-slate-300 rounded-xl font-semibold">Cancelar</button>
+              <button type="button" (click)="modalCrearAbierto.set(false)" class="px-4 py-2 bg-slate-800 text-slate-300 rounded-xl font-semibold cursor-pointer">Cancelar</button>
               <button
                 type="submit"
-                [disabled]="formActivo.invalid || !cuentaActivo() || !cuentaGastoDep() || !cuentaAcumDep()"
+                [disabled]="formActivo.invalid || !cuentaActivo() || !cuentaGastoDep() || !cuentaAcumDep() || (!modoEdicion() && contabilizarAlta() && !cuentaContrapartidaAlta())"
                 class="px-5 py-2 bg-emerald-600 hover:bg-emerald-500 disabled:opacity-50 text-white rounded-xl font-bold cursor-pointer"
               >
-                Guardar Activo Fijo
+                {{ modoEdicion() ? '💾 Guardar Cambios' : '✅ Guardar Activo Fijo' }}
               </button>
             </div>
           </form>
@@ -268,11 +436,32 @@ import { imprimirElementoAislado } from '../../../core/utils/print.util';
       </div>
     }
 
-    <!-- MODAL 2: DEPRECIACIÓN MENSUAL -->
+    <!-- MODAL 2: DEPRECIACIÓN MENSUAL / REVERSIÓN LIFO -->
     @if (modalDepreciarAbierto()) {
-      <div class="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/80 backdrop-blur-sm">
+      <div class="fixed inset-0 z-40 flex items-center justify-center p-4 bg-black/80 backdrop-blur-sm">
         <div class="bg-slate-900 border border-slate-800 rounded-2xl w-full max-w-md p-6 space-y-4">
-          <h3 class="text-lg font-bold text-white">Ejecutar Depreciación Mensual (NIC 16)</h3>
+          <div class="flex items-center justify-between border-b border-slate-800 pb-3">
+            <h3 class="text-base font-bold text-white">Depreciación Mensual (NIC 16)</h3>
+            <div class="flex rounded-lg bg-slate-950 p-0.5 text-[11px] border border-slate-800">
+              <button
+                type="button"
+                (click)="modoDepreciacion.set('EJECUTAR')"
+                [class]="modoDepreciacion() === 'EJECUTAR' ? 'bg-indigo-600 text-white font-bold' : 'text-slate-400'"
+                class="px-2.5 py-1 rounded-md cursor-pointer"
+              >
+                Ejecutar
+              </button>
+              <button
+                type="button"
+                (click)="modoDepreciacion.set('REVERSAR')"
+                [class]="modoDepreciacion() === 'REVERSAR' ? 'bg-rose-600 text-white font-bold' : 'text-slate-400'"
+                class="px-2.5 py-1 rounded-md cursor-pointer"
+              >
+                Reversar LIFO
+              </button>
+            </div>
+          </div>
+
           <div class="grid grid-cols-2 gap-3 text-xs">
             <div>
               <label class="block text-slate-400 mb-1">Año</label>
@@ -283,13 +472,43 @@ import { imprimirElementoAislado } from '../../../core/utils/print.util';
               <input type="number" min="1" max="12" [(ngModel)]="depMes" class="w-full bg-slate-800 border border-slate-700 text-white rounded-xl px-3 py-2 font-mono" />
             </div>
           </div>
-          <div class="text-xs">
-            <label class="block text-slate-400 mb-1">Fecha Comprobante AJU</label>
-            <input type="date" [(ngModel)]="depFecha" class="w-full bg-slate-800 border border-slate-700 text-white rounded-xl px-3 py-2 font-mono" />
-          </div>
+
+          @if (modoDepreciacion() === 'EJECUTAR') {
+            <div class="text-xs">
+              <label class="block text-slate-400 mb-1">Fecha Comprobante AJU</label>
+              <input type="date" [(ngModel)]="depFecha" class="w-full bg-slate-800 border border-slate-700 text-white rounded-xl px-3 py-2 font-mono" />
+            </div>
+          } @else {
+            <div class="text-xs space-y-2">
+              <label class="block text-slate-400 mb-1">Motivo de Reversión *</label>
+              <input
+                type="text"
+                [(ngModel)]="depMotivoReversion"
+                placeholder="Ej: Faltó activar activo nuevo del mes"
+                class="w-full bg-slate-800 border border-slate-700 text-white rounded-xl px-3 py-2"
+              />
+              <p class="text-[11px] text-amber-300">
+                Solo se permite reversar el último período depreciado sin períodos posteriores (orden LIFO).
+              </p>
+            </div>
+          }
+
           <div class="flex justify-end gap-2 pt-2">
-            <button (click)="modalDepreciarAbierto.set(false)" class="px-4 py-2 bg-slate-800 text-slate-300 rounded-xl text-xs font-semibold">Cancelar</button>
-            <button (click)="ejecutarDepreciacion()" class="px-5 py-2 bg-indigo-600 hover:bg-indigo-500 text-white rounded-xl text-xs font-bold cursor-pointer">Contabilizar Depreciación</button>
+            <button type="button" (click)="modalDepreciarAbierto.set(false)" class="px-4 py-2 bg-slate-800 text-slate-300 rounded-xl text-xs font-semibold cursor-pointer">Cancelar</button>
+            @if (modoDepreciacion() === 'EJECUTAR') {
+              <button type="button" (click)="ejecutarDepreciacion()" class="px-5 py-2 bg-indigo-600 hover:bg-indigo-500 text-white rounded-xl text-xs font-bold cursor-pointer">
+                Contabilizar Depreciación
+              </button>
+            } @else {
+              <button
+                type="button"
+                [disabled]="!depMotivoReversion.trim()"
+                (click)="reversarDepreciacion()"
+                class="px-5 py-2 bg-rose-600 hover:bg-rose-500 disabled:opacity-50 text-white rounded-xl text-xs font-bold cursor-pointer"
+              >
+                Reversar Período
+              </button>
+            }
           </div>
         </div>
       </div>
@@ -297,9 +516,13 @@ import { imprimirElementoAislado } from '../../../core/utils/print.util';
 
     <!-- MODAL 3: DETERIORO NIC 36 -->
     @if (modalDeterioroAbierto() && activoSeleccionado()) {
-      <div class="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/80 backdrop-blur-sm">
+      <div class="fixed inset-0 z-40 flex items-center justify-center p-4 bg-black/80 backdrop-blur-sm">
         <div class="bg-slate-900 border border-slate-800 rounded-2xl w-full max-w-lg p-6 space-y-4 text-xs">
           <h3 class="text-base font-bold text-white">Registrar Deterioro NIC 36 — {{ activoSeleccionado()!.codigo_placa }}</h3>
+          <p class="text-slate-400">
+            Valor en libros actual: <strong class="text-emerald-400 font-mono">$ {{ Number(activoSeleccionado()!.valor_en_libros) | number:'1.2-2' }}</strong> |
+            Salvamento: <strong class="font-mono">$ {{ Number(activoSeleccionado()!.valor_salvamento) | number:'1.2-2' }}</strong>
+          </p>
           <div class="grid grid-cols-2 gap-3">
             <div>
               <label class="block text-slate-400 mb-1">Fecha</label>
@@ -312,15 +535,19 @@ import { imprimirElementoAislado } from '../../../core/utils/print.util';
           </div>
           <div class="grid grid-cols-2 gap-3">
             <button type="button" (click)="abrirLookupPuc('gasto_det')" class="bg-slate-800 border border-slate-700 rounded-xl px-3 py-2 text-left text-slate-200 truncate cursor-pointer">
-              {{ cuentaGastoDet() ? cuentaGastoDet()!.codigo : '🔍 Gasto Deterioro (5199)' }}
+              {{ cuentaGastoDet() ? cuentaGastoDet()!.codigo + ' - ' + cuentaGastoDet()!.nombre : '🔍 Gasto Deterioro (5199)' }}
             </button>
             <button type="button" (click)="abrirLookupPuc('acum_det')" class="bg-slate-800 border border-slate-700 rounded-xl px-3 py-2 text-left text-slate-200 truncate cursor-pointer">
-              {{ cuentaAcumDet() ? cuentaAcumDet()!.codigo : '🔍 Deterioro Acum. (1599)' }}
+              {{ cuentaAcumDet() ? cuentaAcumDet()!.codigo + ' - ' + cuentaAcumDet()!.nombre : '🔍 Deterioro Acum. (1599)' }}
             </button>
           </div>
+          <div>
+            <label class="block text-slate-400 mb-1">Observaciones / Soporte Avalúo</label>
+            <input type="text" [(ngModel)]="detObs" placeholder="Ej: Deterioro por obsolescencia tecnológica NIC 36" class="w-full bg-slate-800 border border-slate-700 text-white rounded-xl px-3 py-2" />
+          </div>
           <div class="flex justify-end gap-2">
-            <button (click)="modalDeterioroAbierto.set(false)" class="px-4 py-2 bg-slate-800 text-slate-300 rounded-xl font-semibold">Cancelar</button>
-            <button (click)="confirmarDeterioro()" [disabled]="!cuentaGastoDet() || !cuentaAcumDet() || detValor <= 0" class="px-5 py-2 bg-amber-600 text-white rounded-xl font-bold disabled:opacity-50 cursor-pointer">Registrar Deterioro</button>
+            <button type="button" (click)="modalDeterioroAbierto.set(false)" class="px-4 py-2 bg-slate-800 text-slate-300 rounded-xl font-semibold cursor-pointer">Cancelar</button>
+            <button type="button" (click)="confirmarDeterioro()" [disabled]="!cuentaGastoDet() || !cuentaAcumDet() || detValor <= 0" class="px-5 py-2 bg-amber-600 text-white rounded-xl font-bold disabled:opacity-50 cursor-pointer">Registrar Deterioro</button>
           </div>
         </div>
       </div>
@@ -328,14 +555,14 @@ import { imprimirElementoAislado } from '../../../core/utils/print.util';
 
     <!-- MODAL 4: BAJA O ENAJENACIÓN -->
     @if (modalBajaAbierto() && activoSeleccionado()) {
-      <div class="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/80 backdrop-blur-sm">
-        <div class="bg-slate-900 border border-slate-800 rounded-2xl w-full max-w-lg p-6 space-y-4 text-xs">
-          <h3 class="text-base font-bold text-white">Baja o Venta — {{ activoSeleccionado()!.codigo_placa }}</h3>
+      <div class="fixed inset-0 z-40 flex items-center justify-center p-4 bg-black/80 backdrop-blur-sm">
+        <div class="bg-slate-900 border border-slate-800 rounded-2xl w-full max-w-xl p-6 space-y-4 text-xs">
+          <h3 class="text-base font-bold text-white">Baja o Enajenación — {{ activoSeleccionado()!.codigo_placa }}</h3>
           <div class="grid grid-cols-2 gap-3">
             <div>
               <label class="block text-slate-400 mb-1">Tipo de Retiro</label>
               <select [(ngModel)]="bajaTipo" class="w-full bg-slate-800 border border-slate-700 text-white rounded-xl px-3 py-2">
-                <option value="BAJA_OBSOLESCENCIA">Baja por Obsolescencia</option>
+                <option value="BAJA_OBSOLESCENCIA">Baja por Obsolescencia / Siniestro</option>
                 <option value="ENAJENACION_VENTA">Enajenación / Venta</option>
               </select>
             </div>
@@ -344,23 +571,59 @@ import { imprimirElementoAislado } from '../../../core/utils/print.util';
               <input type="date" [(ngModel)]="bajaFecha" class="w-full bg-slate-800 border border-slate-700 text-white rounded-xl px-3 py-2 font-mono" />
             </div>
           </div>
+
           @if (bajaTipo === 'ENAJENACION_VENTA') {
             <div class="grid grid-cols-2 gap-3">
               <div>
-                <label class="block text-slate-400 mb-1">Valor de Venta ($)</label>
+                <label class="block text-slate-400 mb-1">Valor de Venta ($) *</label>
                 <input type="number" [(ngModel)]="bajaValorVenta" class="w-full bg-slate-800 border border-slate-700 text-white rounded-xl px-3 py-2 font-mono" />
               </div>
               <div>
-                <label class="block text-slate-400 mb-1">Cuenta Banco / CxC *</label>
+                <label class="block text-slate-400 mb-1">Cuenta Banco / Caja / CxC *</label>
                 <button type="button" (click)="abrirLookupPuc('banco_venta')" class="w-full bg-slate-800 border border-slate-700 rounded-xl px-3 py-2 text-left text-slate-200 truncate cursor-pointer">
-                  {{ cuentaBancoVenta() ? cuentaBancoVenta()!.codigo : '🔍 Banco / CxC' }}
+                  {{ cuentaBancoVenta() ? cuentaBancoVenta()!.codigo + ' - ' + cuentaBancoVenta()!.nombre : '🔍 Seleccionar Banco / CxC' }}
                 </button>
               </div>
             </div>
+
+            <div>
+              <label class="block text-slate-400 mb-1">Comprador / Tercero (Opcional)</label>
+              <div class="flex items-center gap-2">
+                <div class="flex-1 bg-slate-800 border border-slate-700 rounded-xl px-3 py-2 text-slate-200 truncate">
+                  @if (compradorSeleccionado()) {
+                    [{{ compradorSeleccionado()!.numero_identificacion }}] {{ compradorSeleccionado()!.razon_social || compradorSeleccionado()!.nombre_completo }}
+                  } @else {
+                    <span class="text-slate-500 italic">Seleccione tercero comprador...</span>
+                  }
+                </div>
+                <button type="button" (click)="abrirLookupTercero('comprador')" class="px-3 py-2 bg-indigo-600 text-white rounded-xl font-bold cursor-pointer">🔍 Buscar</button>
+              </div>
+            </div>
           }
+
+          <div class="grid grid-cols-2 gap-3">
+            <div>
+              <label class="block text-slate-400 mb-1">Cuenta Utilidad Venta (Auto 424540)</label>
+              <button type="button" (click)="abrirLookupPuc('utilidad_venta')" class="w-full bg-slate-800 border border-slate-700 rounded-xl px-3 py-2 text-left text-slate-200 truncate cursor-pointer">
+                {{ cuentaUtilidadVenta() ? cuentaUtilidadVenta()!.codigo : 'Automática (424540)' }}
+              </button>
+            </div>
+            <div>
+              <label class="block text-slate-400 mb-1">Cuenta Pérdida Baja (Auto 531035)</label>
+              <button type="button" (click)="abrirLookupPuc('perdida_baja')" class="w-full bg-slate-800 border border-slate-700 rounded-xl px-3 py-2 text-left text-slate-200 truncate cursor-pointer">
+                {{ cuentaPerdidaBaja() ? cuentaPerdidaBaja()!.codigo : 'Automática (531035)' }}
+              </button>
+            </div>
+          </div>
+
+          <div>
+            <label class="block text-slate-400 mb-1">Observaciones / Acta de Baja</label>
+            <input type="text" [(ngModel)]="bajaObs" placeholder="Ej: Acta de baja #04 / Factura venta AF" class="w-full bg-slate-800 border border-slate-700 text-white rounded-xl px-3 py-2" />
+          </div>
+
           <div class="flex justify-end gap-2">
-            <button (click)="modalBajaAbierto.set(false)" class="px-4 py-2 bg-slate-800 text-slate-300 rounded-xl font-semibold">Cancelar</button>
-            <button (click)="confirmarBaja()" class="px-5 py-2 bg-rose-600 hover:bg-rose-500 text-white rounded-xl font-bold cursor-pointer">Contabilizar Retiro</button>
+            <button type="button" (click)="modalBajaAbierto.set(false)" class="px-4 py-2 bg-slate-800 text-slate-300 rounded-xl font-semibold cursor-pointer">Cancelar</button>
+            <button type="button" (click)="confirmarBaja()" class="px-5 py-2 bg-rose-600 hover:bg-rose-500 text-white rounded-xl font-bold cursor-pointer">Contabilizar Retiro</button>
           </div>
         </div>
       </div>
@@ -368,13 +631,13 @@ import { imprimirElementoAislado } from '../../../core/utils/print.util';
 
     <!-- MODAL 5: FICHA TÉCNICA IMPRIMIBLE (PILAR 2) -->
     @if (modalFichaAbierto() && fichaDetalle()) {
-      <div class="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/80 backdrop-blur-sm">
+      <div class="fixed inset-0 z-40 flex items-center justify-center p-4 bg-black/80 backdrop-blur-sm">
         <div class="bg-slate-900 border border-slate-800 rounded-2xl w-full max-w-3xl overflow-hidden flex flex-col max-h-[90vh]">
           <div class="p-4 border-b border-slate-800 flex justify-between items-center bg-slate-950">
             <h3 class="text-sm font-bold text-white">Hoja de Vida de Activo Fijo — {{ fichaDetalle()!.activo.codigo_placa }}</h3>
             <div class="flex gap-2">
-              <button (click)="imprimirFicha()" class="px-4 py-1.5 bg-emerald-600 text-white rounded-lg text-xs font-bold cursor-pointer">🖨️ Imprimir Ficha</button>
-              <button (click)="modalFichaAbierto.set(false)" class="px-3 py-1.5 bg-slate-800 text-slate-300 rounded-lg text-xs font-bold cursor-pointer">✕ Cerrar</button>
+              <button type="button" (click)="imprimirFicha()" class="px-4 py-1.5 bg-emerald-600 text-white rounded-lg text-xs font-bold cursor-pointer">🖨️ Imprimir Ficha</button>
+              <button type="button" (click)="modalFichaAbierto.set(false)" class="px-3 py-1.5 bg-slate-800 text-slate-300 rounded-lg text-xs font-bold cursor-pointer">✕ Cerrar</button>
             </div>
           </div>
           <div class="p-6 overflow-y-auto bg-slate-950/40">
@@ -385,20 +648,28 @@ import { imprimirElementoAislado } from '../../../core/utils/print.util';
                   <p class="text-xs text-slate-600">NIT: {{ authService.empresaActiva()?.nit }}</p>
                 </div>
                 <div class="text-right">
-                  <span class="text-sm font-black text-indigo-900">FICHA TÉCNICA ACTIVO FIJO</span>
+                  <span class="text-sm font-black text-indigo-900">FICHA TÉCNICA ACTIVO FIJO (NIC 16)</span>
                   <div class="text-xs font-mono font-bold">Placa: {{ fichaDetalle()!.activo.codigo_placa }}</div>
                 </div>
               </div>
-              <div class="grid grid-cols-2 gap-3 text-xs mb-4 bg-slate-50 p-3 rounded border">
+
+              <div class="grid grid-cols-2 gap-2.5 text-xs mb-5 bg-slate-50 p-3 rounded border">
                 <div><strong>Nombre:</strong> {{ fichaDetalle()!.activo.nombre }}</div>
                 <div><strong>Categoría:</strong> {{ fichaDetalle()!.activo.categoria }}</div>
                 <div><strong>Ubicación:</strong> {{ fichaDetalle()!.activo.ubicacion_fisica || 'N/A' }}</div>
                 <div><strong>Estado:</strong> {{ fichaDetalle()!.activo.estado }}</div>
+                <div><strong>Factura Ref:</strong> {{ fichaDetalle()!.activo.factura_compra_ref || 'N/A' }}</div>
+                <div><strong>Vida Útil:</strong> {{ fichaDetalle()!.activo.vida_util_meses }} meses</div>
                 <div><strong>Costo Histórico:</strong> $ {{ Number(fichaDetalle()!.activo.costo_adquisicion) | number:'1.2-2' }}</div>
-                <div><strong>Valor en Libros:</strong> $ {{ Number(fichaDetalle()!.activo.valor_en_libros) | number:'1.2-2' }}</div>
+                <div><strong>Salvamento:</strong> $ {{ Number(fichaDetalle()!.activo.valor_salvamento) | number:'1.2-2' }}</div>
+                <div><strong>Depreciación Acumulada:</strong> $ {{ Number(fichaDetalle()!.activo.depreciacion_acumulada) | number:'1.2-2' }}</div>
+                <div><strong>Deterioro Acumulado:</strong> $ {{ Number(fichaDetalle()!.activo.deterioro_acumulado) | number:'1.2-2' }}</div>
+                <div><strong>Valor Neto en Libros:</strong> $ {{ Number(fichaDetalle()!.activo.valor_en_libros) | number:'1.2-2' }}</div>
+                <div><strong>Cuenta PPE:</strong> {{ fichaDetalle()!.activo.cuenta_activo?.codigo }} - {{ fichaDetalle()!.activo.cuenta_activo?.nombre }}</div>
               </div>
+
               <h4 class="text-xs font-bold uppercase mb-2">Historial de Depreciaciones</h4>
-              <table class="w-full text-xs border-collapse mb-6">
+              <table class="w-full text-xs border-collapse mb-5">
                 <thead>
                   <tr class="bg-slate-900 text-white">
                     <th class="py-1.5 px-2 text-left">Período</th>
@@ -420,6 +691,36 @@ import { imprimirElementoAislado } from '../../../core/utils/print.util';
                   }
                 </tbody>
               </table>
+
+              <h4 class="text-xs font-bold uppercase mb-2">Movimientos de Deterioro, Baja o Enajenación</h4>
+              <table class="w-full text-xs border-collapse mb-6">
+                <thead>
+                  <tr class="bg-slate-800 text-white">
+                    <th class="py-1.5 px-2 text-left">Fecha</th>
+                    <th class="py-1.5 px-2 text-left">Movimiento</th>
+                    <th class="py-1.5 px-2 text-right">Valor</th>
+                    <th class="py-1.5 px-2 text-right">Utilidad / Pérdida</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  @for (m of fichaDetalle()!.movimientos; track m.id) {
+                    <tr class="border-b">
+                      <td class="py-1 px-2 font-mono">{{ m.fecha_movimiento | date:'yyyy-MM-dd' }}</td>
+                      <td class="py-1 px-2">{{ m.tipo_movimiento }}</td>
+                      <td class="py-1 px-2 text-right font-mono">$ {{ Number(m.valor_movimiento) | number:'1.2-2' }}</td>
+                      <td class="py-1 px-2 text-right font-mono">$ {{ Number(m.utilidad_o_perdida) | number:'1.2-2' }}</td>
+                    </tr>
+                  } @empty {
+                    <tr><td colspan="4" class="py-3 text-center text-slate-500">Sin movimientos de deterioro o retiro.</td></tr>
+                  }
+                </tbody>
+              </table>
+
+              <div class="grid grid-cols-3 gap-6 pt-8 text-center text-[11px] text-slate-600">
+                <div class="border-t border-slate-400 pt-1.5">Elaboró</div>
+                <div class="border-t border-slate-400 pt-1.5">Revisó (Contabilidad)</div>
+                <div class="border-t border-slate-400 pt-1.5">Aprobó (Gerencia)</div>
+              </div>
             </div>
           </div>
         </div>
@@ -429,9 +730,9 @@ import { imprimirElementoAislado } from '../../../core/utils/print.util';
     <!-- LOOKUPS -->
     <app-tercero-lookup-modal
       [(visible)]="modalTerceroVisible"
-      titulo="Seleccionar Proveedor del Activo"
+      [titulo]="terceroTarget() === 'proveedor' ? 'Seleccionar Proveedor del Activo' : 'Seleccionar Comprador del Activo'"
       [terceros]="tercerosDisponibles()"
-      (seleccionado)="onProveedorSeleccionado($event)">
+      (seleccionado)="onTerceroSeleccionado($event)">
     </app-tercero-lookup-modal>
 
     <app-puc-lookup-modal
@@ -442,7 +743,7 @@ import { imprimirElementoAislado } from '../../../core/utils/print.util';
     </app-puc-lookup-modal>
   `,
 })
-export class ActivosFijosAdminComponent implements OnInit {
+export class ActivosFijosAdminComponent {
   private readonly activosService = inject(ActivosFijosService);
   public readonly authService = inject(AuthService);
   private readonly notificaciones = inject(NotificationService);
@@ -454,36 +755,80 @@ export class ActivosFijosAdminComponent implements OnInit {
   tercerosDisponibles = signal<TerceroItem[]>([]);
   cuentasPucDisponibles = signal<CuentaPucLookupItem[]>([]);
 
+  busqueda = signal('');
+  filtroCategoria = signal('');
+  filtroEstado = signal('');
+  currentPage = signal(1);
+  pageSize = signal(15);
+
+  activosVigentes = computed(() =>
+    this.activos().filter(
+      (a) => a.estado !== 'DADO_DE_BAJA' && a.estado !== 'VENDIDO' && a.estado !== 'ANULADO',
+    ),
+  );
   totalCosto = computed(() =>
-    this.activos().reduce((acc, a) => acc + Number(a.costo_adquisicion || 0), 0),
+    this.activosVigentes().reduce((acc, a) => acc + Number(a.costo_adquisicion || 0), 0),
   );
   totalDepreciado = computed(() =>
-    this.activos().reduce(
+    this.activosVigentes().reduce(
       (acc, a) => acc + Number(a.depreciacion_acumulada || 0) + Number(a.deterioro_acumulado || 0),
       0,
     ),
   );
   totalValorLibros = computed(() =>
-    this.activos().reduce((acc, a) => acc + Number(a.valor_en_libros || 0), 0),
+    this.activosVigentes().reduce((acc, a) => acc + Number(a.valor_en_libros || 0), 0),
   );
 
+  activosFiltrados = computed(() => {
+    const q = this.busqueda().trim().toLowerCase();
+    const cat = this.filtroCategoria();
+    const est = this.filtroEstado();
+
+    return this.activos().filter((a) => {
+      if (cat && a.categoria !== cat) return false;
+      if (est && a.estado !== est) return false;
+      if (!q) return true;
+      return (
+        a.codigo_placa.toLowerCase().includes(q) ||
+        a.nombre.toLowerCase().includes(q) ||
+        (a.ubicacion_fisica || '').toLowerCase().includes(q)
+      );
+    });
+  });
+
+  activosPaginados = computed(() => {
+    const start = (this.currentPage() - 1) * this.pageSize();
+    return this.activosFiltrados().slice(start, start + this.pageSize());
+  });
+
   modalCrearAbierto = signal(false);
+  modoEdicion = signal(false);
+  activoEditandoId = signal<string | null>(null);
+  tieneHistoriaEdicion = signal(false);
+  contabilizarAlta = signal(true);
+
   modalDepreciarAbierto = signal(false);
+  modoDepreciacion = signal<'EJECUTAR' | 'REVERSAR'>('EJECUTAR');
   modalDeterioroAbierto = signal(false);
   modalBajaAbierto = signal(false);
   modalFichaAbierto = signal(false);
 
   modalTerceroVisible = signal(false);
+  terceroTarget = signal<'proveedor' | 'comprador'>('proveedor');
   modalPucVisible = signal(false);
-  pucTarget = signal<'activo' | 'gasto_dep' | 'acum_dep' | 'gasto_det' | 'acum_det' | 'banco_venta'>('activo');
+  pucTarget = signal<PucTarget>('activo');
 
   proveedorSeleccionado = signal<TerceroItem | null>(null);
+  compradorSeleccionado = signal<TerceroItem | null>(null);
   cuentaActivo = signal<CuentaPucLookupItem | null>(null);
   cuentaGastoDep = signal<CuentaPucLookupItem | null>(null);
   cuentaAcumDep = signal<CuentaPucLookupItem | null>(null);
+  cuentaContrapartidaAlta = signal<CuentaPucLookupItem | null>(null);
   cuentaGastoDet = signal<CuentaPucLookupItem | null>(null);
   cuentaAcumDet = signal<CuentaPucLookupItem | null>(null);
   cuentaBancoVenta = signal<CuentaPucLookupItem | null>(null);
+  cuentaUtilidadVenta = signal<CuentaPucLookupItem | null>(null);
+  cuentaPerdidaBaja = signal<CuentaPucLookupItem | null>(null);
 
   activoSeleccionado = signal<ActivoFijoItem | null>(null);
   fichaDetalle = signal<any | null>(null);
@@ -491,13 +836,16 @@ export class ActivosFijosAdminComponent implements OnInit {
   depAnio = new Date().getFullYear();
   depMes = new Date().getMonth() + 1;
   depFecha = new Date().toISOString().split('T')[0];
+  depMotivoReversion = '';
 
   detFecha = new Date().toISOString().split('T')[0];
   detValor = 0;
+  detObs = '';
 
   bajaTipo: 'BAJA_OBSOLESCENCIA' | 'ENAJENACION_VENTA' = 'BAJA_OBSOLESCENCIA';
   bajaFecha = new Date().toISOString().split('T')[0];
   bajaValorVenta = 0;
+  bajaObs = '';
 
   formActivo: FormGroup;
 
@@ -515,11 +863,14 @@ export class ActivosFijosAdminComponent implements OnInit {
       valor_salvamento: [0, [Validators.required, Validators.min(0)]],
       vida_util_meses: [60, [Validators.required, Validators.min(1)]],
     });
-  }
 
-  ngOnInit(): void {
-    this.cargarActivos();
-    this.cargarCatalogos();
+    effect(() => {
+      const emp = this.authService.empresaActiva();
+      if (emp?.empresa_id) {
+        this.cargarActivos();
+        this.cargarCatalogos();
+      }
+    });
   }
 
   cargarActivos(): void {
@@ -531,25 +882,108 @@ export class ActivosFijosAdminComponent implements OnInit {
   cargarCatalogos(): void {
     const empId = this.authService.empresaActiva()?.empresa_id;
     const query = empId ? `?empresa_id=${empId}` : '';
-    this.http.get<TerceroItem[]>(`http://localhost:3000/api/v1/terceros${query}`).subscribe({
+    this.http.get<TerceroItem[]>(`${environment.apiUrl}/terceros${query}`).subscribe({
       next: (t) => this.tercerosDisponibles.set(t || []),
     });
-    this.http.get<CuentaPucLookupItem[]>(`http://localhost:3000/api/v1/puc/auxiliares${query}`).subscribe({
+    this.http.get<CuentaPucLookupItem[]>(`${environment.apiUrl}/puc/auxiliares${query}`).subscribe({
       next: (c) => this.cuentasPucDisponibles.set(c || []),
     });
   }
 
+  private habilitarCamposEstructura(habilitar: boolean): void {
+    const campos = [
+      'codigo_placa',
+      'fecha_adquisicion',
+      'fecha_inicio_depreciacion',
+      'costo_adquisicion',
+      'valor_salvamento',
+      'vida_util_meses',
+    ];
+    for (const c of campos) {
+      if (habilitar) this.formActivo.get(c)?.enable();
+      else this.formActivo.get(c)?.disable();
+    }
+  }
+
   abrirModalCrear(): void {
+    const hoy = new Date().toISOString().split('T')[0];
+    this.modoEdicion.set(false);
+    this.activoEditandoId.set(null);
+    this.tieneHistoriaEdicion.set(false);
+    this.habilitarCamposEstructura(true);
+    this.formActivo.reset({
+      codigo_placa: '',
+      nombre: '',
+      categoria: 'EQUIPO_COMPUTO',
+      ubicacion_fisica: '',
+      factura_compra_ref: '',
+      fecha_adquisicion: hoy,
+      fecha_inicio_depreciacion: hoy,
+      costo_adquisicion: 0,
+      valor_salvamento: 0,
+      vida_util_meses: 60,
+    });
+    this.contabilizarAlta.set(true);
+    this.proveedorSeleccionado.set(null);
+    this.cuentaActivo.set(null);
+    this.cuentaGastoDep.set(null);
+    this.cuentaAcumDep.set(null);
+    this.cuentaContrapartidaAlta.set(null);
     this.modalCrearAbierto.set(true);
   }
 
-  abrirLookupPuc(target: 'activo' | 'gasto_dep' | 'acum_dep' | 'gasto_det' | 'acum_det' | 'banco_venta'): void {
+  abrirModalEditar(a: ActivoFijoItem): void {
+    const copia = JSON.parse(JSON.stringify(a)) as ActivoFijoItem;
+    const conHistoria =
+      !!copia.asiento_alta_id ||
+      Number(copia.depreciacion_acumulada || 0) > 0 ||
+      Number(copia.deterioro_acumulado || 0) > 0;
+
+    this.modoEdicion.set(true);
+    this.activoEditandoId.set(copia.id);
+    this.tieneHistoriaEdicion.set(conHistoria);
+    this.habilitarCamposEstructura(!conHistoria);
+
+    const toDateInput = (d?: string) => (d ? String(d).split('T')[0] : '');
+    this.formActivo.reset({
+      codigo_placa: copia.codigo_placa,
+      nombre: copia.nombre,
+      categoria: copia.categoria,
+      ubicacion_fisica: copia.ubicacion_fisica || '',
+      factura_compra_ref: copia.factura_compra_ref || '',
+      fecha_adquisicion: toDateInput(copia.fecha_adquisicion),
+      fecha_inicio_depreciacion: toDateInput(copia.fecha_inicio_depreciacion),
+      costo_adquisicion: Number(copia.costo_adquisicion),
+      valor_salvamento: Number(copia.valor_salvamento),
+      vida_util_meses: Number(copia.vida_util_meses),
+    });
+
+    this.proveedorSeleccionado.set((copia.proveedor as any) || null);
+    this.cuentaActivo.set((copia.cuenta_activo as any) || null);
+    this.cuentaGastoDep.set((copia.cuenta_depreciacion_gasto as any) || null);
+    this.cuentaAcumDep.set((copia.cuenta_depreciacion_acumulada as any) || null);
+    this.modalCrearAbierto.set(true);
+  }
+
+  abrirModalDepreciar(modo: 'EJECUTAR' | 'REVERSAR'): void {
+    this.modoDepreciacion.set(modo);
+    this.depMotivoReversion = '';
+    this.modalDepreciarAbierto.set(true);
+  }
+
+  abrirLookupTercero(target: 'proveedor' | 'comprador'): void {
+    this.terceroTarget.set(target);
+    this.modalTerceroVisible.set(true);
+  }
+
+  abrirLookupPuc(target: PucTarget): void {
     this.pucTarget.set(target);
     this.modalPucVisible.set(true);
   }
 
-  onProveedorSeleccionado(t: TerceroItem): void {
-    this.proveedorSeleccionado.set(t);
+  onTerceroSeleccionado(t: TerceroItem): void {
+    if (this.terceroTarget() === 'proveedor') this.proveedorSeleccionado.set(t);
+    else this.compradorSeleccionado.set(t);
     this.modalTerceroVisible.set(false);
   }
 
@@ -558,31 +992,109 @@ export class ActivosFijosAdminComponent implements OnInit {
     if (target === 'activo') this.cuentaActivo.set(c);
     else if (target === 'gasto_dep') this.cuentaGastoDep.set(c);
     else if (target === 'acum_dep') this.cuentaAcumDep.set(c);
+    else if (target === 'contrapartida_alta') this.cuentaContrapartidaAlta.set(c);
     else if (target === 'gasto_det') this.cuentaGastoDet.set(c);
     else if (target === 'acum_det') this.cuentaAcumDet.set(c);
     else if (target === 'banco_venta') this.cuentaBancoVenta.set(c);
+    else if (target === 'utilidad_venta') this.cuentaUtilidadVenta.set(c);
+    else if (target === 'perdida_baja') this.cuentaPerdidaBaja.set(c);
     this.modalPucVisible.set(false);
   }
 
   guardarActivo(): void {
-    if (this.formActivo.invalid || !this.cuentaActivo() || !this.cuentaGastoDep() || !this.cuentaAcumDep()) return;
-    const val = this.formActivo.value;
+    if (this.formActivo.invalid || !this.cuentaActivo() || !this.cuentaGastoDep() || !this.cuentaAcumDep()) {
+      return;
+    }
+
+    const raw = this.formActivo.getRawValue();
+
+    if (this.modoEdicion() && this.activoEditandoId()) {
+      const id = this.activoEditandoId()!;
+      const payloadPatch: any = {
+        nombre: raw.nombre?.trim(),
+        categoria: raw.categoria,
+        ubicacion_fisica: raw.ubicacion_fisica?.trim() || undefined,
+        factura_compra_ref: raw.factura_compra_ref?.trim() || undefined,
+        proveedor_id: this.proveedorSeleccionado()?.id || undefined,
+      };
+
+      if (!this.tieneHistoriaEdicion()) {
+        payloadPatch.codigo_placa = raw.codigo_placa?.trim();
+        payloadPatch.fecha_adquisicion = raw.fecha_adquisicion;
+        payloadPatch.fecha_inicio_depreciacion = raw.fecha_inicio_depreciacion;
+        payloadPatch.costo_adquisicion = Number(raw.costo_adquisicion);
+        payloadPatch.valor_salvamento = Number(raw.valor_salvamento);
+        payloadPatch.vida_util_meses = Number(raw.vida_util_meses);
+        payloadPatch.cuenta_activo_id = this.cuentaActivo()!.id;
+        payloadPatch.cuenta_depreciacion_gasto_id = this.cuentaGastoDep()!.id;
+        payloadPatch.cuenta_depreciacion_acumulada_id = this.cuentaAcumDep()!.id;
+      }
+
+      this.activosService.actualizarActivo(id, payloadPatch).subscribe({
+        next: () => {
+          this.notificaciones.success('Activo Fijo actualizado correctamente.');
+          this.modalCrearAbierto.set(false);
+          this.cargarActivos();
+        },
+        error: (err) => this.notificaciones.error('Error al actualizar', err.error?.message || err.message),
+      });
+      return;
+    }
+
     this.activosService
       .crearActivo({
-        ...val,
-        proveedor_id: this.proveedorSeleccionado()?.id,
+        codigo_placa: raw.codigo_placa?.trim(),
+        nombre: raw.nombre?.trim(),
+        categoria: raw.categoria,
+        ubicacion_fisica: raw.ubicacion_fisica?.trim() || undefined,
+        factura_compra_ref: raw.factura_compra_ref?.trim() || undefined,
+        fecha_adquisicion: raw.fecha_adquisicion,
+        fecha_inicio_depreciacion: raw.fecha_inicio_depreciacion,
+        costo_adquisicion: Number(raw.costo_adquisicion),
+        valor_salvamento: Number(raw.valor_salvamento),
+        vida_util_meses: Number(raw.vida_util_meses),
+        proveedor_id: this.proveedorSeleccionado()?.id || undefined,
         cuenta_activo_id: this.cuentaActivo()!.id,
         cuenta_depreciacion_gasto_id: this.cuentaGastoDep()!.id,
         cuenta_depreciacion_acumulada_id: this.cuentaAcumDep()!.id,
+        contabilizar_alta: this.contabilizarAlta(),
+        cuenta_contrapartida_alta_id: this.contabilizarAlta()
+          ? this.cuentaContrapartidaAlta()?.id
+          : undefined,
       })
       .subscribe({
         next: () => {
-          this.notificaciones.success('Activo Fijo registrado con éxito.');
+          this.notificaciones.success(
+            this.contabilizarAlta()
+              ? 'Activo Fijo registrado y contabilizado (CAU).'
+              : 'Activo Fijo registrado (saldo inicial sin comprobante).',
+          );
           this.modalCrearAbierto.set(false);
           this.cargarActivos();
         },
         error: (err) => this.notificaciones.error('Error al crear activo', err.error?.message || err.message),
       });
+  }
+
+  async anularActivo(a: ActivoFijoItem): Promise<void> {
+    const motivo = await this.notificaciones.prompt({
+      title: `Anular Alta — ${a.codigo_placa}`,
+      message: a.asiento_alta_id
+        ? 'Se anulará el activo y se generará reversión automática del comprobante de alta (CAU).'
+        : 'Se marcará el activo como ANULADO.',
+      placeholder: 'Motivo de anulación...',
+      confirmText: 'Confirmar Anulación',
+      intent: 'danger',
+    });
+    if (!motivo?.trim()) return;
+
+    this.activosService.anularActivo(a.id, motivo.trim()).subscribe({
+      next: () => {
+        this.notificaciones.warning(`Activo ${a.codigo_placa} anulado correctamente.`);
+        this.cargarActivos();
+      },
+      error: (err) => this.notificaciones.error('No se pudo anular', err.error?.message || err.message),
+    });
   }
 
   ejecutarDepreciacion(): void {
@@ -598,9 +1110,25 @@ export class ActivosFijosAdminComponent implements OnInit {
     });
   }
 
+  reversarDepreciacion(): void {
+    this.activosService
+      .reversarDepreciacionMensual(this.depAnio, this.depMes, this.depMotivoReversion.trim())
+      .subscribe({
+        next: (res) => {
+          this.notificaciones.warning(res.mensaje || 'Depreciación reversada.');
+          this.modalDepreciarAbierto.set(false);
+          this.cargarActivos();
+        },
+        error: (err) => this.notificaciones.error('Error al reversar', err.error?.message || err.message),
+      });
+  }
+
   abrirModalDeterioro(a: ActivoFijoItem): void {
     this.activoSeleccionado.set(a);
     this.detValor = 0;
+    this.detObs = '';
+    this.cuentaGastoDet.set(null);
+    this.cuentaAcumDet.set(null);
     this.modalDeterioroAbierto.set(true);
   }
 
@@ -613,6 +1141,7 @@ export class ActivosFijosAdminComponent implements OnInit {
         valor_deterioro: this.detValor,
         cuenta_gasto_deterioro_id: this.cuentaGastoDet()!.id,
         cuenta_deterioro_acumulado_id: this.cuentaAcumDet()!.id,
+        observaciones: this.detObs.trim() || undefined,
       })
       .subscribe({
         next: () => {
@@ -626,7 +1155,13 @@ export class ActivosFijosAdminComponent implements OnInit {
 
   abrirModalBaja(a: ActivoFijoItem): void {
     this.activoSeleccionado.set(a);
+    this.bajaTipo = 'BAJA_OBSOLESCENCIA';
     this.bajaValorVenta = 0;
+    this.bajaObs = '';
+    this.compradorSeleccionado.set(null);
+    this.cuentaBancoVenta.set(null);
+    this.cuentaUtilidadVenta.set(null);
+    this.cuentaPerdidaBaja.set(null);
     this.modalBajaAbierto.set(true);
   }
 
@@ -638,7 +1173,11 @@ export class ActivosFijosAdminComponent implements OnInit {
         tipo_baja: this.bajaTipo,
         fecha_baja: this.bajaFecha,
         valor_venta: this.bajaValorVenta,
-        cuenta_ingreso_venta_o_banco_id: this.cuentaBancoVenta()?.id,
+        cuenta_ingreso_venta_o_banco_id: this.cuentaBancoVenta()?.id || undefined,
+        cuenta_utilidad_venta_id: this.cuentaUtilidadVenta()?.id || undefined,
+        cuenta_perdida_baja_id: this.cuentaPerdidaBaja()?.id || undefined,
+        tercero_id: this.compradorSeleccionado()?.id || undefined,
+        observaciones: this.bajaObs.trim() || undefined,
       })
       .subscribe({
         next: () => {

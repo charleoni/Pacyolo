@@ -199,7 +199,13 @@ export class AuditoriaSustantivaService {
         .createQueryBuilder('af')
         .select('COALESCE(SUM(af.valor_en_libros), 0)', 'total')
         .where('af.empresa_id = :empresaId', { empresaId })
-        .andWhere('af.estado != :baja', { baja: EstadoActivoFijo.DADO_DE_BAJA })
+        .andWhere('af.estado NOT IN (:...estadosRetirados)', {
+          estadosRetirados: [
+            EstadoActivoFijo.DADO_DE_BAJA,
+            EstadoActivoFijo.VENDIDO,
+            EstadoActivoFijo.ANULADO,
+          ],
+        })
         .getRawOne(),
     ]);
 

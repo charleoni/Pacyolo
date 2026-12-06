@@ -2,6 +2,7 @@ import {
   Controller,
   Get,
   Post,
+  Patch,
   Body,
   Param,
   Query,
@@ -18,9 +19,12 @@ import { RolUsuario } from '../usuarios/enums/rol-usuario.enum.js';
 import { ActivosFijosService } from './activos-fijos.service.js';
 import {
   CreateActivoFijoDto,
+  UpdateActivoFijoDto,
   EjecutarDepreciacionMensualDto,
   RegistrarDeterioroDto,
   RegistrarBajaActivoDto,
+  AnularActivoDto,
+  ReversarDepreciacionDto,
 } from './dto/activos-fijos.dto.js';
 
 @ApiTags('Activos Fijos & Propiedad, Planta y Equipo (NIC 16)')
@@ -63,11 +67,42 @@ export class ActivosFijosController {
     return await this.activosService.obtenerDetalleActivo(empresaId, id);
   }
 
+  @Patch(':id')
+  @Roles(RolUsuario.SUPER_ADMIN, RolUsuario.ADMIN_EMPRESA, RolUsuario.CONTADOR_LIDER)
+  @ApiOperation({ summary: 'Actualizar ficha técnica de activo fijo (con protección NIIF si tiene historial)' })
+  async actualizar(
+    @Request() req: any,
+    @Param('id', ParseUUIDPipe) id: string,
+    @Body() dto: UpdateActivoFijoDto,
+    @Query('empresa_id') empresaIdQuery?: string,
+  ) {
+    const empresaId = this.resolverEmpresaId(req, empresaIdQuery);
+    return await this.activosService.actualizarActivo(empresaId, id, dto, req.user);
+  }
+
+  @Post(':id/anular')
+  @Roles(RolUsuario.SUPER_ADMIN, RolUsuario.ADMIN_EMPRESA, RolUsuario.CONTADOR_LIDER)
+  @ApiOperation({ summary: 'Anular alta de activo fijo sin depreciaciones ni movimientos posteriores' })
+  async anular(
+    @Request() req: any,
+    @Param('id', ParseUUIDPipe) id: string,
+    @Body() dto: AnularActivoDto,
+  ) {
+    return await this.activosService.anularActivo(id, dto, req.user);
+  }
+
   @Post('depreciar-mes')
   @Roles(RolUsuario.SUPER_ADMIN, RolUsuario.ADMIN_EMPRESA, RolUsuario.CONTADOR_LIDER)
   @ApiOperation({ summary: 'Ejecutar motor de depreciación mensual automática (5160/5260 vs 1592)' })
   async depreciarMes(@Request() req: any, @Body() dto: EjecutarDepreciacionMensualDto) {
     return await this.activosService.ejecutarDepreciacionMensual(dto, req.user);
+  }
+
+  @Post('depreciar-mes/reversar')
+  @Roles(RolUsuario.SUPER_ADMIN, RolUsuario.ADMIN_EMPRESA, RolUsuario.CONTADOR_LIDER)
+  @ApiOperation({ summary: 'Reversar depreciación mensual de un período en orden cronológico LIFO' })
+  async reversarDepreciacion(@Request() req: any, @Body() dto: ReversarDepreciacionDto) {
+    return await this.activosService.reversarDepreciacionMes(dto, req.user);
   }
 
   @Post(':id/deterioro')
