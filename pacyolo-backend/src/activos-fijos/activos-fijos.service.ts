@@ -78,6 +78,11 @@ export class ActivosFijosService {
     empresaId: string,
     cuentaId: string,
     etiqueta: string,
+    reglas?: {
+      prefijosPermitidos?: string[];
+      prefijosExcluidos?: string[];
+      detalleRegla?: string;
+    },
   ): Promise<PucCuenta> {
     const cuenta = await this.pucRepo.findOne({
       where: { id: cuentaId, empresa_id: empresaId },
@@ -96,6 +101,18 @@ export class ActivosFijosService {
       throw new BadRequestException(
         `La cuenta contable '${cuenta.codigo} - ${cuenta.nombre}' (${etiqueta}) es Mayor y no permite movimientos imputables.`,
       );
+    }
+    if (reglas && /^\d/.test(cuenta.codigo)) {
+      const codigo = cuenta.codigo.trim();
+      const excluida = reglas.prefijosExcluidos?.some((p) => codigo.startsWith(p));
+      const permitida =
+        !reglas.prefijosPermitidos ||
+        reglas.prefijosPermitidos.some((p) => codigo.startsWith(p));
+      if (excluida || !permitida) {
+        throw new BadRequestException(
+          `La cuenta '${codigo} - ${cuenta.nombre}' no es válida para ${etiqueta}. ${reglas.detalleRegla || ''}`.trim(),
+        );
+      }
     }
     return cuenta;
   }
@@ -242,16 +259,28 @@ export class ActivosFijosService {
       );
     }
 
-    await this.validarCuentaPucEmpresa(dto.empresa_id, dto.cuenta_activo_id, 'Activo PPE (15XX)');
+    await this.validarCuentaPucEmpresa(dto.empresa_id, dto.cuenta_activo_id, 'Activo PPE (15XX)', {
+      prefijosPermitidos: ['15'],
+      prefijosExcluidos: ['1592', '1599'],
+      detalleRegla: 'Debe usar una cuenta del grupo 15 (PPE), sin incluir depreciación (1592) ni deterioro (1599).',
+    });
     await this.validarCuentaPucEmpresa(
       dto.empresa_id,
       dto.cuenta_depreciacion_gasto_id,
       'Gasto Depreciación (5160/5260)',
+      {
+        prefijosPermitidos: ['51', '52', '53', '71', '72', '73'],
+        detalleRegla: 'Debe seleccionar una cuenta de gasto o costo de depreciación (ej. 5160 / 5260), nunca Caja ni Activos.',
+      },
     );
     await this.validarCuentaPucEmpresa(
       dto.empresa_id,
       dto.cuenta_depreciacion_acumulada_id,
       'Depreciación Acumulada (1592)',
+      {
+        prefijosPermitidos: ['1592'],
+        detalleRegla: 'Debe seleccionar una cuenta de depreciación acumulada (1592), nunca Caja ni Bancos.',
+      },
     );
 
     const categoriaResuelta = await this.resolverCategoriaActivo(
@@ -278,6 +307,10 @@ export class ActivosFijosService {
         dto.empresa_id,
         dto.cuenta_contrapartida_alta_id,
         'Contrapartida Alta',
+        {
+          prefijosPermitidos: ['11', '13', '21', '22', '23', '24', '28', '31'],
+          detalleRegla: 'Debe ser una cuenta de Tesorería (11), Pasivo/Proveedores (21/22/23) o Aporte/Anticipo.',
+        },
       );
 
       const asiento = await this.asientosService.create({
@@ -462,9 +495,10 @@ export class ActivosFijosService {
 
     const depCount = (await this.depreciacionRepo.find({ where: { activo_fijo_id: id } })).length;
     const movCount = (await this.movimientoRepo.find({ where: { activo_fijo_id: id } })).length;
-    const tieneHistoriaContable = depCount > 0 || movCount > 0 || !!activo.asiento_alta_id;
+    const tieneHistoriaAlta = depCount > 0 || movCount > 0 || !!activo.asiento_alta_id;
+    const tieneHistoriaDep = depCount > 0 || movCount > 0;
 
-    const intentaCambiarEstructura =
+    const intentaCambiarEstructuraAlta =
       (dto.codigo_placa !== undefined && dto.codigo_placa.trim() !== activo.codigo_placa) ||
       (dto.costo_adquisicion !== undefined &&
         Number(dto.costo_adquisicion) !== Number(activo.costo_adquisicion)) ||
@@ -472,15 +506,17 @@ export class ActivosFijosService {
         Number(dto.valor_salvamento) !== Number(activo.valor_salvamento)) ||
       (dto.vida_util_meses !== undefined &&
         Number(dto.vida_util_meses) !== Number(activo.vida_util_meses)) ||
-      (dto.cuenta_activo_id !== undefined && dto.cuenta_activo_id !== activo.cuenta_activo_id) ||
+      (dto.cuenta_activo_id !== undefined && dto.cuenta_activo_id !== activo.cuenta_activo_id);
+
+    const intentaCambiarCuentasDep =
       (dto.cuenta_depreciacion_gasto_id !== undefined &&
         dto.cuenta_depreciacion_gasto_id !== activo.cuenta_depreciacion_gasto_id) ||
       (dto.cuenta_depreciacion_acumulada_id !== undefined &&
         dto.cuenta_depreciacion_acumulada_id !== activo.cuenta_depreciacion_acumulada_id);
 
-    if (tieneHistoriaContable && intentaCambiarEstructura) {
+    if ((tieneHistoriaAlta && intentaCambiarEstructuraAlta) || (tieneHistoriaDep && intentaCambiarCuentasDep)) {
       throw new BadRequestException(
-        'Este activo ya tiene alta contabilizada, depreciaciones o movimientos. Solo puedes modificar datos descriptivos (nombre, categoría, ubicación, factura ref, proveedor).',
+        'Este activo ya tiene alta contabilizada, depreciaciones o movimientos. Solo puedes modificar datos descriptivos (nombre, categoría, ubicación, factura ref, proveedor). Si aún no tiene depreciaciones, también puedes corregir sus cuentas de depreciación.',
       );
     }
 
@@ -502,14 +538,22 @@ export class ActivosFijosService {
     }
 
     if (dto.cuenta_activo_id) {
-      await this.validarCuentaPucEmpresa(empresaId, dto.cuenta_activo_id, 'Activo PPE (15XX)');
+      await this.validarCuentaPucEmpresa(empresaId, dto.cuenta_activo_id, 'Activo PPE (15XX)', {
+        prefijosPermitidos: ['15'],
+        prefijosExcluidos: ['1592', '1599'],
+        detalleRegla: 'Debe usar una cuenta del grupo 15 (PPE), sin incluir depreciación (1592) ni deterioro (1599).',
+      });
       activo.cuenta_activo_id = dto.cuenta_activo_id;
     }
     if (dto.cuenta_depreciacion_gasto_id) {
       await this.validarCuentaPucEmpresa(
         empresaId,
         dto.cuenta_depreciacion_gasto_id,
-        'Gasto Depreciación',
+        'Gasto Depreciación (5160/5260)',
+        {
+          prefijosPermitidos: ['51', '52', '53', '71', '72', '73'],
+          detalleRegla: 'Debe seleccionar una cuenta de gasto o costo de depreciación (ej. 5160 / 5260), nunca Caja ni Activos.',
+        },
       );
       activo.cuenta_depreciacion_gasto_id = dto.cuenta_depreciacion_gasto_id;
     }
@@ -517,7 +561,11 @@ export class ActivosFijosService {
       await this.validarCuentaPucEmpresa(
         empresaId,
         dto.cuenta_depreciacion_acumulada_id,
-        'Depreciación Acumulada',
+        'Depreciación Acumulada (1592)',
+        {
+          prefijosPermitidos: ['1592'],
+          detalleRegla: 'Debe seleccionar una cuenta de depreciación acumulada (1592), nunca Caja ni Bancos.',
+        },
       );
       activo.cuenta_depreciacion_acumulada_id = dto.cuenta_depreciacion_acumulada_id;
     }
@@ -558,7 +606,7 @@ export class ActivosFijosService {
     if (dto.fecha_inicio_depreciacion !== undefined) {
       activo.fecha_inicio_depreciacion = new Date(dto.fecha_inicio_depreciacion);
     }
-    if (!tieneHistoriaContable && dto.costo_adquisicion !== undefined) {
+    if (!tieneHistoriaAlta && dto.costo_adquisicion !== undefined) {
       activo.costo_adquisicion = dto.costo_adquisicion;
       activo.valor_en_libros = dto.costo_adquisicion;
     }
@@ -744,6 +792,24 @@ export class ActivosFijosService {
 
     const periodoRef = `DEP-${dto.anio}${String(dto.mes).padStart(2, '0')}`;
     for (const g of grupos.values()) {
+      await this.validarCuentaPucEmpresa(
+        dto.empresa_id,
+        g.gastoId,
+        `Gasto Depreciación en lote (${g.placas.join(', ')})`,
+        {
+          prefijosPermitidos: ['51', '52', '53', '71', '72', '73'],
+          detalleRegla: 'Edite el activo fijo y reemplace la cuenta errónea por 5160/5260 antes de depreciar.',
+        },
+      );
+      await this.validarCuentaPucEmpresa(
+        dto.empresa_id,
+        g.acumId,
+        `Depreciación Acumulada en lote (${g.placas.join(', ')})`,
+        {
+          prefijosPermitidos: ['1592'],
+          detalleRegla: 'Edite el activo fijo y reemplace la cuenta errónea por 1592 antes de depreciar.',
+        },
+      );
       lineasAsiento.push({
         cuenta_id: g.gastoId,
         debito: g.total,
@@ -983,11 +1049,19 @@ export class ActivosFijosService {
       dto.empresa_id,
       dto.cuenta_gasto_deterioro_id,
       'Gasto por Deterioro (5199)',
+      {
+        prefijosPermitidos: ['51', '52', '53'],
+        detalleRegla: 'Debe ser una cuenta de gasto por deterioro (ej. 5199 / 5299).',
+      },
     );
     await this.validarCuentaPucEmpresa(
       dto.empresa_id,
       dto.cuenta_deterioro_acumulado_id,
       'Deterioro Acumulado (1599)',
+      {
+        prefijosPermitidos: ['1599'],
+        detalleRegla: 'Debe ser una cuenta de deterioro acumulado PPE (1599).',
+      },
     );
 
     const usuarioId = usuario?.id || usuario?.sub || undefined;
@@ -1110,6 +1184,10 @@ export class ActivosFijosService {
         dto.empresa_id,
         dto.cuenta_ingreso_venta_o_banco_id,
         'Banco / Caja / CxC Venta',
+        {
+          prefijosPermitidos: ['11', '13'],
+          detalleRegla: 'Debe ser una cuenta de Tesorería (11) o Cuenta por Cobrar (13).',
+        },
       );
     }
 
@@ -1179,6 +1257,10 @@ export class ActivosFijosService {
             dto.empresa_id,
             dto.cuenta_utilidad_venta_id,
             'Utilidad Venta PPE (4245)',
+            {
+              prefijosPermitidos: ['42', '41'],
+              detalleRegla: 'Debe ser una cuenta de ingreso / utilidad en venta (4245).',
+            },
           )
         : await this.buscarCuentaAuxiliarPorPrefijo(dto.empresa_id, ['424540', '4245'], '4245');
 
@@ -1202,6 +1284,10 @@ export class ActivosFijosService {
             dto.empresa_id,
             dto.cuenta_perdida_baja_id,
             'Pérdida Baja PPE (5310)',
+            {
+              prefijosPermitidos: ['53', '51', '52'],
+              detalleRegla: 'Debe ser una cuenta de pérdida/gasto en retiro de activos (5310).',
+            },
           )
         : await this.buscarCuentaAuxiliarPorPrefijo(dto.empresa_id, ['531035', '5310'], '5310');
 

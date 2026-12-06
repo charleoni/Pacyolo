@@ -406,7 +406,7 @@ type PucTarget =
                 <label class="block text-slate-300 font-semibold mb-1">Gasto Depreciación (5160/5260) *</label>
                 <button
                   type="button"
-                  [disabled]="modoEdicion() && tieneHistoriaEdicion()"
+                  [disabled]="modoEdicion() && tieneDepreciacionesEdicion()"
                   (click)="abrirLookupPuc('gasto_dep')"
                   class="w-full text-left bg-slate-800 border border-slate-700 rounded-xl px-3 py-2 text-slate-200 truncate cursor-pointer hover:border-indigo-500 disabled:opacity-50"
                 >
@@ -417,7 +417,7 @@ type PucTarget =
                 <label class="block text-slate-300 font-semibold mb-1">Depreciación Acumulada (1592) *</label>
                 <button
                   type="button"
-                  [disabled]="modoEdicion() && tieneHistoriaEdicion()"
+                  [disabled]="modoEdicion() && tieneDepreciacionesEdicion()"
                   (click)="abrirLookupPuc('acum_dep')"
                   class="w-full text-left bg-slate-800 border border-slate-700 rounded-xl px-3 py-2 text-slate-200 truncate cursor-pointer hover:border-indigo-500 disabled:opacity-50"
                 >
@@ -777,8 +777,8 @@ type PucTarget =
 
     <app-puc-lookup-modal
       [(visible)]="modalPucVisible"
-      titulo="Seleccionar Cuenta Contable PUC"
-      [cuentas]="cuentasPucDisponibles()"
+      [titulo]="tituloPucModal()"
+      [cuentas]="cuentasPucParaTarget()"
       (cuentaSeleccionada)="onCuentaPucSeleccionada($event)">
     </app-puc-lookup-modal>
   `,
@@ -861,6 +861,7 @@ export class ActivosFijosAdminComponent {
   modoEdicion = signal(false);
   activoEditandoId = signal<string | null>(null);
   tieneHistoriaEdicion = signal(false);
+  tieneDepreciacionesEdicion = signal(false);
   contabilizarAlta = signal(true);
 
   modalDepreciarAbierto = signal(false);
@@ -873,6 +874,105 @@ export class ActivosFijosAdminComponent {
   terceroTarget = signal<'proveedor' | 'comprador'>('proveedor');
   modalPucVisible = signal(false);
   pucTarget = signal<PucTarget>('activo');
+
+  tituloPucModal = computed(() => {
+    switch (this.pucTarget()) {
+      case 'activo':
+        return 'Seleccionar Cuenta de Activo PPE (Grupo 15)';
+      case 'gasto_dep':
+        return 'Seleccionar Cuenta de Gasto Depreciación (5160 / 5260 / 7X)';
+      case 'acum_dep':
+        return 'Seleccionar Cuenta de Depreciación Acumulada (1592)';
+      case 'contrapartida_alta':
+        return 'Seleccionar Contrapartida de Adquisición (Banco 11 / Proveedor 22-23)';
+      case 'gasto_det':
+        return 'Seleccionar Cuenta de Gasto por Deterioro (5199 / 5299)';
+      case 'acum_det':
+        return 'Seleccionar Cuenta de Deterioro Acumulado PPE (1599)';
+      case 'banco_venta':
+        return 'Seleccionar Cuenta de Ingreso Venta (Banco 11 / CxC 13)';
+      case 'utilidad_venta':
+        return 'Seleccionar Cuenta de Utilidad en Venta PPE (4245)';
+      case 'perdida_baja':
+        return 'Seleccionar Cuenta de Pérdida en Retiro / Baja (5310)';
+    }
+  });
+
+  cuentasPucParaTarget = computed(() => {
+    const todas = this.cuentasPucDisponibles();
+    const target = this.pucTarget();
+    const prefijoPrioritario = (cod: string, prefijos: string[]) =>
+      prefijos.some((p) => cod.startsWith(p)) ? 0 : 1;
+
+    switch (target) {
+      case 'activo':
+        return todas.filter(
+          (c) => c.codigo.startsWith('15') && !c.codigo.startsWith('1592') && !c.codigo.startsWith('1599'),
+        );
+      case 'gasto_dep':
+        return todas
+          .filter(
+            (c) =>
+              c.codigo.startsWith('51') ||
+              c.codigo.startsWith('52') ||
+              c.codigo.startsWith('53') ||
+              c.codigo.startsWith('7'),
+          )
+          .sort(
+            (a, b) =>
+              prefijoPrioritario(a.codigo, ['5160', '5260']) -
+              prefijoPrioritario(b.codigo, ['5160', '5260']),
+          );
+      case 'acum_dep':
+        return todas.filter((c) => c.codigo.startsWith('1592'));
+      case 'contrapartida_alta':
+        return todas
+          .filter(
+            (c) =>
+              c.codigo.startsWith('11') ||
+              c.codigo.startsWith('13') ||
+              c.codigo.startsWith('21') ||
+              c.codigo.startsWith('22') ||
+              c.codigo.startsWith('23') ||
+              c.codigo.startsWith('24') ||
+              c.codigo.startsWith('28') ||
+              c.codigo.startsWith('31'),
+          )
+          .sort(
+            (a, b) =>
+              prefijoPrioritario(a.codigo, ['1110', '2205', '2380']) -
+              prefijoPrioritario(b.codigo, ['1110', '2205', '2380']),
+          );
+      case 'gasto_det':
+        return todas
+          .filter((c) => c.codigo.startsWith('51') || c.codigo.startsWith('52') || c.codigo.startsWith('53'))
+          .sort(
+            (a, b) =>
+              prefijoPrioritario(a.codigo, ['5199', '5299']) -
+              prefijoPrioritario(b.codigo, ['5199', '5299']),
+          );
+      case 'acum_det':
+        return todas.filter((c) => c.codigo.startsWith('1599'));
+      case 'banco_venta':
+        return todas.filter((c) => c.codigo.startsWith('11') || c.codigo.startsWith('13'));
+      case 'utilidad_venta':
+        return todas
+          .filter((c) => c.codigo.startsWith('42') || c.codigo.startsWith('41'))
+          .sort(
+            (a, b) =>
+              prefijoPrioritario(a.codigo, ['4245']) - prefijoPrioritario(b.codigo, ['4245']),
+          );
+      case 'perdida_baja':
+        return todas
+          .filter((c) => c.codigo.startsWith('53') || c.codigo.startsWith('51') || c.codigo.startsWith('52'))
+          .sort(
+            (a, b) =>
+              prefijoPrioritario(a.codigo, ['5310']) - prefijoPrioritario(b.codigo, ['5310']),
+          );
+      default:
+        return todas;
+    }
+  });
 
   proveedorSeleccionado = signal<TerceroItem | null>(null);
   compradorSeleccionado = signal<TerceroItem | null>(null);
@@ -981,6 +1081,7 @@ export class ActivosFijosAdminComponent {
     this.modoEdicion.set(false);
     this.activoEditandoId.set(null);
     this.tieneHistoriaEdicion.set(false);
+    this.tieneDepreciacionesEdicion.set(false);
     this.habilitarCamposEstructura(true);
     const defaultCat =
       this.categoriasActivas().find((c) => c.codigo === 'EQUIPO_COMPUTO') ||
@@ -1008,14 +1109,15 @@ export class ActivosFijosAdminComponent {
 
   abrirModalEditar(a: ActivoFijoItem): void {
     const copia = JSON.parse(JSON.stringify(a)) as ActivoFijoItem;
-    const conHistoria =
-      !!copia.asiento_alta_id ||
+    const conDepreciaciones =
       Number(copia.depreciacion_acumulada || 0) > 0 ||
       Number(copia.deterioro_acumulado || 0) > 0;
+    const conHistoria = !!copia.asiento_alta_id || conDepreciaciones;
 
     this.modoEdicion.set(true);
     this.activoEditandoId.set(copia.id);
     this.tieneHistoriaEdicion.set(conHistoria);
+    this.tieneDepreciacionesEdicion.set(conDepreciaciones);
     this.habilitarCamposEstructura(!conHistoria);
 
     const catMatch =
@@ -1115,6 +1217,8 @@ export class ActivosFijosAdminComponent {
         payloadPatch.valor_salvamento = Number(raw.valor_salvamento);
         payloadPatch.vida_util_meses = Number(raw.vida_util_meses);
         payloadPatch.cuenta_activo_id = this.cuentaActivo()!.id;
+      }
+      if (!this.tieneDepreciacionesEdicion()) {
         payloadPatch.cuenta_depreciacion_gasto_id = this.cuentaGastoDep()!.id;
         payloadPatch.cuenta_depreciacion_acumulada_id = this.cuentaAcumDep()!.id;
       }

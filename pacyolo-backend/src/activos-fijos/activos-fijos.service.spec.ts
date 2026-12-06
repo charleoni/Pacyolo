@@ -439,4 +439,40 @@ describe('ActivosFijosService — Propiedad, Planta y Equipo NIC 16 / NIC 36', (
       }),
     ).rejects.toThrow(BadRequestException);
   });
+
+  it('debe rechazar cuentas contables inválidas como Caja (11050501) en Activo/Depreciación y rechazar lote depreciación con cuentas erróneas', async () => {
+    await expect(
+      service.crearActivo({
+        empresa_id: 'emp-1',
+        codigo_placa: 'AF-CAJA',
+        nombre: 'Portátil',
+        categoria: 'EQUIPO_COMPUTO',
+        fecha_adquisicion: '2026-12-01',
+        fecha_inicio_depreciacion: '2026-12-01',
+        costo_adquisicion: 3000000,
+        valor_salvamento: 0,
+        vida_util_meses: 36,
+        cuenta_activo_id: '1528',
+        cuenta_depreciacion_gasto_id: '11050501',
+        cuenta_depreciacion_acumulada_id: '1592',
+      }),
+    ).rejects.toThrow(BadRequestException);
+
+    await expect(
+      service.crearActivo({
+        empresa_id: 'emp-1',
+        codigo_placa: 'AF-CAJA2',
+        nombre: 'Portátil',
+        categoria: 'EQUIPO_COMPUTO',
+        fecha_adquisicion: '2026-12-01',
+        fecha_inicio_depreciacion: '2026-12-01',
+        costo_adquisicion: 3000000,
+        valor_salvamento: 0,
+        vida_util_meses: 36,
+        cuenta_activo_id: '1528',
+        cuenta_depreciacion_gasto_id: '5160',
+        cuenta_depreciacion_acumulada_id: '11050501',
+      }),
+    ).rejects.toThrow(BadRequestException);
+  });
 });

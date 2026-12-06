@@ -1,4 +1,4 @@
-import { Component, computed, input, model, output, signal } from '@angular/core';
+import { Component, computed, effect, input, model, output, signal } from '@angular/core';
 import { CommonModule } from '@angular/common';
 import { FormsModule } from '@angular/forms';
 
@@ -244,6 +244,15 @@ export class PucLookupModalComponent {
 
   readonly busqueda = signal('');
   readonly filtroClase = signal<string>('');
+
+  constructor() {
+    effect(() => {
+      if (this.visible()) {
+        this.busqueda.set('');
+        this.filtroClase.set('');
+      }
+    });
+  }
 
   esImputable(c: CuentaPucLookupItem): boolean {
     if (typeof c.permite_movimiento === 'boolean') {
