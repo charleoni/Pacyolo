@@ -2,14 +2,21 @@ import {
   Controller,
   Get,
   Post,
+  Patch,
   Body,
   Param,
   ParseUUIDPipe,
+  UseGuards,
 } from '@nestjs/common';
-import { ApiTags, ApiOperation, ApiResponse } from '@nestjs/swagger';
+import { ApiTags, ApiOperation, ApiResponse, ApiBearerAuth } from '@nestjs/swagger';
 import { EmpresasService } from './empresas.service.js';
 import { CreateEmpresaDto } from './dto/create-empresa.dto.js';
+import { ToggleEstadoEmpresaDto } from './dto/toggle-estado-empresa.dto.js';
 import { Empresa } from './entities/empresa.entity.js';
+import { JwtAuthGuard } from '../auth/jwt-auth.guard.js';
+import { RolesGuard } from '../auth/roles.guard.js';
+import { Roles } from '../auth/decorators/roles.decorator.js';
+import { RolUsuario } from '../usuarios/enums/rol-usuario.enum.js';
 
 @ApiTags('Empresas (Tenants)')
 @Controller('empresas')
@@ -50,5 +57,18 @@ export class EmpresasController {
     @Param('id', ParseUUIDPipe) id: string,
   ): Promise<{ api_key: string }> {
     return await this.empresasService.regenerarApiKey(id);
+  }
+
+  @Patch(':id/estado')
+  @UseGuards(JwtAuthGuard, RolesGuard)
+  @Roles(RolUsuario.SUPER_ADMIN)
+  @ApiBearerAuth()
+  @ApiOperation({ summary: 'Activar o suspender una empresa (Solo Super Admin)' })
+  @ApiResponse({ status: 200, description: 'Estado actualizado', type: Empresa })
+  async toggleEstado(
+    @Param('id', ParseUUIDPipe) id: string,
+    @Body() dto: ToggleEstadoEmpresaDto,
+  ): Promise<Empresa> {
+    return await this.empresasService.toggleEstado(id, dto.activo);
   }
 }

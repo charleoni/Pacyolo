@@ -93,4 +93,10 @@ export class EmpresasService {
     await this.empresaRepo.save(empresa);
     return { api_key: empresa.api_key_integracion };
   }
+
+  async toggleEstado(id: string, activo: boolean): Promise<Empresa> {
+    const empresa = await this.findOne(id);
+    empresa.activo = activo;
+    return await this.empresaRepo.save(empresa);
+  }
 }

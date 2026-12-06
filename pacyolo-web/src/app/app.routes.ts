@@ -21,6 +21,7 @@ import { ActivosFijosAdminComponent } from './features/dashboard/activos-fijos/a
 import { NominaAdminComponent } from './features/dashboard/nomina/nomina-admin.component';
 import { TributarioAdminComponent } from './features/dashboard/tributario/tributario-admin.component';
 import { AuditoriaEnterpriseAdminComponent } from './features/dashboard/auditoria-enterprise/auditoria-enterprise-admin.component';
+import { EmpresasAdminComponent } from './features/dashboard/empresas/empresas-admin.component';
 
 export const routes: Routes = [
   {
@@ -110,6 +111,10 @@ export const routes: Routes = [
       {
         path: 'usuarios',
         component: UsuariosAdminComponent,
+      },
+      {
+        path: 'empresas',
+        component: EmpresasAdminComponent,
       },
       {
         path: 'auditoria',
