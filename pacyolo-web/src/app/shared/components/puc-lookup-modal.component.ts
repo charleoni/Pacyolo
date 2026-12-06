@@ -151,8 +151,8 @@ export interface CuentaPucLookupItem {
           <div class="flex-1 overflow-y-auto p-4 space-y-1.5">
             @for (cuenta of cuentasFiltradas(); track cuenta.id) {
               <div
-                (click)="esImputable(cuenta) ? seleccionar(cuenta) : null"
-                [class]="esImputable(cuenta) ? 'hover:bg-slate-800/60 hover:border-emerald-500/50 cursor-pointer' : 'opacity-60 cursor-not-allowed bg-slate-950/40'"
+                (click)="(!soloAuxiliares() || esImputable(cuenta)) ? seleccionar(cuenta) : null"
+                [class]="(!soloAuxiliares() || esImputable(cuenta)) ? 'hover:bg-slate-800/60 hover:border-emerald-500/50 cursor-pointer' : 'opacity-60 cursor-not-allowed bg-slate-950/40'"
                 class="group p-3 bg-slate-950/80 border border-slate-800/80 rounded-xl transition flex items-center justify-between gap-3"
               >
                 <!-- Código y Nombre -->
@@ -184,7 +184,7 @@ export interface CuentaPucLookupItem {
                     {{ cuenta.naturaleza || 'DÉBITO' }}
                   </span>
 
-                  @if (esImputable(cuenta)) {
+                  @if (!soloAuxiliares() || esImputable(cuenta)) {
                     <button
                       type="button"
                       class="px-3 py-1 bg-emerald-600/30 group-hover:bg-emerald-600 text-emerald-300 group-hover:text-white rounded-lg text-xs font-semibold transition flex items-center gap-1"
