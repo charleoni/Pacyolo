@@ -4,7 +4,7 @@ import {
   NotFoundException,
   Optional,
 } from '@nestjs/common';
-import { DataSource, Repository, In } from 'typeorm';
+import { DataSource, Repository, In, Not } from 'typeorm';
 import { InjectRepository } from '@nestjs/typeorm';
 import {
   Asiento,
@@ -37,13 +37,14 @@ export class AsientosService {
       await this.periodosService.validarPeriodoAbierto(dto.empresa_id, dto.fecha_contable);
     }
 
-    // 1. Idempotencia: Si ya fue procesado externamente, retornar el existente
+    // 1. Idempotencia: Si ya fue procesado externamente (y no está ANULADO), retornar el existente
     if (dto.origen_sistema && dto.origen_documento_id) {
       const existente = await this.asientoRepo.findOne({
         where: {
           empresa_id: dto.empresa_id,
           origen_sistema: dto.origen_sistema,
           origen_documento_id: dto.origen_documento_id,
+          estado: Not(EstadoAsiento.ANULADO),
         },
         relations: {
           lineas: {

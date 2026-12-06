@@ -320,7 +320,7 @@ export class ActivosFijosService {
         glosa_general: `Alta de Activo Fijo [${placaLimpia}] ${dto.nombre}`,
         origen_sistema: 'ACTIVOS_FIJOS',
         origen_documento_tipo: 'ALTA_ACTIVO_FIJO',
-        origen_documento_id: `ALTA-${dto.empresa_id}-${placaLimpia}`,
+        origen_documento_id: `ALTA-${dto.empresa_id}-${placaLimpia}-${Date.now()}`,
         created_by: usuarioId,
         lineas: [
           {
@@ -826,13 +826,7 @@ export class ActivosFijosService {
       });
     }
 
-    const prevMes = await this.depreciacionRepo.find({
-      where: { empresa_id: dto.empresa_id, anio: dto.anio, mes: dto.mes },
-    });
-    const origenDocId =
-      prevMes.length === 0
-        ? `${dto.empresa_id}-${dto.anio}-${dto.mes}`
-        : `${dto.empresa_id}-${dto.anio}-${dto.mes}-${Date.now()}`;
+    const origenDocId = `${dto.empresa_id}-${dto.anio}-${dto.mes}-${Date.now()}`;
 
     const usuarioId = usuario?.id || usuario?.sub || undefined;
     const asiento = await this.asientosService.create({
@@ -966,7 +960,14 @@ export class ActivosFijosService {
     ];
     for (const asientoId of asientoIds) {
       if (typeof this.asientosService.anular === 'function') {
-        await this.asientosService.anular(asientoId, dto.motivo, usuarioId, true);
+        try {
+          await this.asientosService.anular(asientoId, dto.motivo, usuarioId, true);
+        } catch (err: any) {
+          const msg = String(err?.message || '');
+          if (!msg.includes('ya se encuentra anulado')) {
+            throw err;
+          }
+        }
       }
     }
 

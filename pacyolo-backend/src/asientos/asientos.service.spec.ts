@@ -1,7 +1,8 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { BadRequestException } from '@nestjs/common';
+import { Not } from 'typeorm';
 import { AsientosService } from './asientos.service.js';
-import { TipoComprobante } from './entities/asiento.entity.js';
+import { EstadoAsiento, TipoComprobante } from './entities/asiento.entity.js';
 
 describe('AsientosService — Motor de Partida Doble NIIF', () => {
   let service: AsientosService;
@@ -108,5 +109,50 @@ describe('AsientosService — Motor de Partida Doble NIIF', () => {
     await expect(
       service.anular('asiento-123', 'Motivo prueba', 'usuario-1', false),
     ).rejects.toThrow(BadRequestException);
+  });
+
+  it('debe excluir comprobantes ANULADO en la validación de idempotencia de create', async () => {
+    mockPucRepo.find.mockResolvedValue([
+      { id: 'c1', codigo: '5160', nombre: 'Depreciación', permite_movimiento: true },
+      { id: 'c2', codigo: '1592', nombre: 'Dep. Acum.', permite_movimiento: true },
+    ]);
+    const mockManager: any = {
+      findOne: vi.fn().mockResolvedValue({ consecutivo: 2 }),
+      save: vi.fn(async (_ent: any, entity: any) =>
+        Array.isArray(entity) ? entity : { id: 'nuevo-asiento-3', ...entity },
+      ),
+    };
+    mockDataSource.createQueryRunner.mockReturnValue({
+      connect: vi.fn(),
+      startTransaction: vi.fn(),
+      commitTransaction: vi.fn(),
+      rollbackTransaction: vi.fn(),
+      release: vi.fn(),
+      manager: mockManager,
+    });
+    mockAsientoRepo.findOne
+      .mockResolvedValueOnce(null)
+      .mockResolvedValueOnce({ id: 'nuevo-asiento-3', numero_comprobante: 'AJU-000003', lineas: [] });
+
+    await service.create({
+      empresa_id: 'emp-1',
+      tipo_comprobante: TipoComprobante.AJU,
+      fecha_contable: '2026-12-06',
+      glosa_general: 'Nueva depreciación tras reverso',
+      origen_sistema: 'ACTIVOS_FIJOS',
+      origen_documento_id: 'emp-1-2026-12',
+      lineas: [
+        { cuenta_id: 'c1', debito: 100000, credito: 0, glosa_detalle: 'Deb' },
+        { cuenta_id: 'c2', debito: 0, credito: 100000, glosa_detalle: 'Cre' },
+      ],
+    });
+
+    expect(mockAsientoRepo.findOne).toHaveBeenCalledWith(
+      expect.objectContaining({
+        where: expect.objectContaining({
+          estado: Not(EstadoAsiento.ANULADO),
+        }),
+      }),
+    );
   });
 });
