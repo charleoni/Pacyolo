@@ -6,7 +6,7 @@ import {
   Optional,
 } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
-import { Repository, Like, DataSource, EntityManager } from 'typeorm';
+import { Repository, Like, DataSource, EntityManager, IsNull } from 'typeorm';
 import { ActivoFijo, EstadoActivoFijo } from './entities/activo-fijo.entity.js';
 import {
   DepreciacionActivo,
@@ -15,6 +15,9 @@ import {
 } from './entities/depreciacion-movimiento.entity.js';
 import { PucCuenta } from '../puc/entities/puc.entity.js';
 import { PucService } from '../puc/puc.service.js';
+import { CategoriaActivoFijo } from '../parametros/entities/categoria-activo-fijo.entity.js';
+import { UbicacionActivoFijo } from '../parametros/entities/ubicacion-activo-fijo.entity.js';
+import { ParametrosService } from '../parametros/parametros.service.js';
 import { AsientosService } from '../asientos/asientos.service.js';
 import { TipoComprobante } from '../asientos/entities/asiento.entity.js';
 import { AuditoriaService } from '../auditoria/auditoria.service.js';
@@ -46,6 +49,14 @@ export class ActivosFijosService {
     private readonly dataSource?: DataSource,
     @Optional()
     private readonly pucService?: PucService,
+    @Optional()
+    @InjectRepository(CategoriaActivoFijo)
+    private readonly categoriaActivoRepo?: Repository<CategoriaActivoFijo>,
+    @Optional()
+    @InjectRepository(UbicacionActivoFijo)
+    private readonly ubicacionActivoRepo?: Repository<UbicacionActivoFijo>,
+    @Optional()
+    private readonly parametrosService?: ParametrosService,
   ) {}
 
   private async ejecutarEnTransaccion<T>(
@@ -111,6 +122,106 @@ export class ActivosFijosService {
     });
   }
 
+  private async resolverCategoriaActivo(
+    empresaId: string,
+    categoriaId?: string,
+    categoriaCodigo?: string,
+    permitirInactivoId?: string | null,
+  ): Promise<{ id: string | null; codigo: string }> {
+    const codigoLim = categoriaCodigo?.trim().toUpperCase();
+    if (!categoriaId && !codigoLim) {
+      throw new BadRequestException('Debe seleccionar una Categoría válida de Activo Fijo.');
+    }
+
+    if (!this.categoriaActivoRepo) {
+      return { id: categoriaId || null, codigo: codigoLim || 'OTROS' };
+    }
+
+    if ((await this.categoriaActivoRepo.count()) === 0 && this.parametrosService) {
+      await this.parametrosService.sembrarSemillasActivosFijos().catch(() => null);
+    }
+
+    let encontrada: CategoriaActivoFijo | null = null;
+    if (categoriaId) {
+      encontrada = await this.categoriaActivoRepo.findOne({
+        where: [
+          { id: categoriaId, empresa_id: empresaId },
+          { id: categoriaId, empresa_id: IsNull() },
+        ],
+      });
+    } else if (codigoLim) {
+      encontrada =
+        (await this.categoriaActivoRepo.findOne({
+          where: { codigo: codigoLim, empresa_id: empresaId },
+        })) ||
+        (await this.categoriaActivoRepo.findOne({
+          where: { codigo: codigoLim, empresa_id: IsNull() },
+        }));
+    }
+
+    if (!encontrada) {
+      throw new BadRequestException(
+        'La categoría de activo fijo seleccionada no existe en Parámetros o no pertenece a la empresa activa.',
+      );
+    }
+    if (!encontrada.activo && permitirInactivoId !== encontrada.id) {
+      throw new BadRequestException(
+        `La categoría '${encontrada.nombre}' (${encontrada.codigo}) se encuentra inactiva/anulada y no puede asignarse.`,
+      );
+    }
+    return { id: encontrada.id, codigo: encontrada.codigo };
+  }
+
+  private async resolverUbicacionActivo(
+    empresaId: string,
+    ubicacionId?: string,
+    ubicacionTexto?: string,
+    permitirInactivoId?: string | null,
+  ): Promise<{ id: string | null; nombre: string | null }> {
+    const textoLim = ubicacionTexto?.trim();
+    if (!ubicacionId && !textoLim) {
+      return { id: null, nombre: null };
+    }
+
+    if (!this.ubicacionActivoRepo) {
+      return { id: ubicacionId || null, nombre: textoLim || null };
+    }
+
+    if ((await this.ubicacionActivoRepo.count()) === 0 && this.parametrosService) {
+      await this.parametrosService.sembrarSemillasActivosFijos().catch(() => null);
+    }
+
+    let encontrada: UbicacionActivoFijo | null = null;
+    if (ubicacionId) {
+      encontrada = await this.ubicacionActivoRepo.findOne({
+        where: [
+          { id: ubicacionId, empresa_id: empresaId },
+          { id: ubicacionId, empresa_id: IsNull() },
+        ],
+      });
+    } else if (textoLim) {
+      encontrada = await this.ubicacionActivoRepo
+        .createQueryBuilder('u')
+        .where('(u.empresa_id = :empresaId OR u.empresa_id IS NULL)', { empresaId })
+        .andWhere('(UPPER(u.codigo) = :val OR UPPER(u.nombre) = :val)', {
+          val: textoLim.toUpperCase(),
+        })
+        .getOne();
+    }
+
+    if (!encontrada) {
+      throw new BadRequestException(
+        'La ubicación física seleccionada no existe en Parámetros del Sistema o no pertenece a la empresa activa.',
+      );
+    }
+    if (!encontrada.activo && permitirInactivoId !== encontrada.id) {
+      throw new BadRequestException(
+        `La ubicación física '${encontrada.nombre}' (${encontrada.codigo}) se encuentra inactiva/anulada y no puede asignarse.`,
+      );
+    }
+    return { id: encontrada.id, nombre: encontrada.nombre };
+  }
+
   /**
    * Crea un activo fijo con su ficha técnica NIIF (NIC 16) y opcionalmente contabiliza el alta.
    */
@@ -141,6 +252,17 @@ export class ActivosFijosService {
       dto.empresa_id,
       dto.cuenta_depreciacion_acumulada_id,
       'Depreciación Acumulada (1592)',
+    );
+
+    const categoriaResuelta = await this.resolverCategoriaActivo(
+      dto.empresa_id,
+      dto.categoria_id,
+      dto.categoria,
+    );
+    const ubicacionResuelta = await this.resolverUbicacionActivo(
+      dto.empresa_id,
+      dto.ubicacion_id,
+      dto.ubicacion_fisica,
     );
 
     const usuarioId = usuario?.id || usuario?.sub || undefined;
@@ -200,8 +322,10 @@ export class ActivosFijosService {
           codigo_placa: placaLimpia,
           nombre: dto.nombre.trim(),
           descripcion: dto.descripcion,
-          categoria: dto.categoria,
-          ubicacion_fisica: dto.ubicacion_fisica,
+          categoria_id: categoriaResuelta.id,
+          categoria: categoriaResuelta.codigo,
+          ubicacion_id: ubicacionResuelta.id,
+          ubicacion_fisica: ubicacionResuelta.nombre,
           centro_costo_id: dto.centro_costo_id,
           proveedor_id: dto.proveedor_id,
           factura_compra_ref: dto.factura_compra_ref,
@@ -268,6 +392,8 @@ export class ActivosFijosService {
       where: { empresa_id: empresaId },
       relations: {
         proveedor: true,
+        categoria_ref: true,
+        ubicacion_ref: true,
         cuenta_activo: true,
         cuenta_depreciacion_gasto: true,
         cuenta_depreciacion_acumulada: true,
@@ -282,6 +408,8 @@ export class ActivosFijosService {
       where: { id, empresa_id: empresaId },
       relations: {
         proveedor: true,
+        categoria_ref: true,
+        ubicacion_ref: true,
         cuenta_activo: true,
         cuenta_depreciacion_gasto: true,
         cuenta_depreciacion_acumulada: true,
@@ -403,8 +531,26 @@ export class ActivosFijosService {
 
     if (dto.nombre !== undefined) activo.nombre = dto.nombre.trim();
     if (dto.descripcion !== undefined) activo.descripcion = dto.descripcion;
-    if (dto.categoria !== undefined) activo.categoria = dto.categoria;
-    if (dto.ubicacion_fisica !== undefined) activo.ubicacion_fisica = dto.ubicacion_fisica;
+    if (dto.categoria_id !== undefined || dto.categoria !== undefined) {
+      const cat = await this.resolverCategoriaActivo(
+        empresaId,
+        dto.categoria_id,
+        dto.categoria,
+        activo.categoria_id,
+      );
+      activo.categoria_id = cat.id;
+      activo.categoria = cat.codigo;
+    }
+    if (dto.ubicacion_id !== undefined || dto.ubicacion_fisica !== undefined) {
+      const ubi = await this.resolverUbicacionActivo(
+        empresaId,
+        dto.ubicacion_id,
+        dto.ubicacion_fisica,
+        activo.ubicacion_id,
+      );
+      activo.ubicacion_id = ubi.id;
+      activo.ubicacion_fisica = ubi.nombre;
+    }
     if (dto.centro_costo_id !== undefined) activo.centro_costo_id = dto.centro_costo_id;
     if (dto.proveedor_id !== undefined) activo.proveedor_id = dto.proveedor_id;
     if (dto.factura_compra_ref !== undefined) activo.factura_compra_ref = dto.factura_compra_ref;

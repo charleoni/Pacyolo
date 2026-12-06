@@ -12,6 +12,8 @@ import { UnidadMedida } from './entities/unidad-medida.entity.js';
 import { CategoriaArticulo } from './entities/categoria-articulo.entity.js';
 import { Bodega } from './entities/bodega.entity.js';
 import { TipoMovimiento } from './entities/tipo-movimiento.entity.js';
+import { CategoriaActivoFijo } from './entities/categoria-activo-fijo.entity.js';
+import { UbicacionActivoFijo } from './entities/ubicacion-activo-fijo.entity.js';
 import { ParametrosService } from './parametros.service.js';
 import { ParametrosController } from './parametros.controller.js';
 
@@ -30,11 +32,13 @@ import { ParametrosController } from './parametros.controller.js';
       CategoriaArticulo,
       Bodega,
       TipoMovimiento,
+      CategoriaActivoFijo,
+      UbicacionActivoFijo,
     ]),
   ],
   controllers: [ParametrosController],
   providers: [ParametrosService],
-  exports: [ParametrosService],
+  exports: [ParametrosService, TypeOrmModule],
 })
 export class ParametrosModule implements OnModuleInit {
   constructor(private readonly parametrosService: ParametrosService) {}

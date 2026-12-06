@@ -33,10 +33,20 @@ export class CreateActivoFijoDto {
   @IsString()
   descripcion?: string;
 
-  @ApiProperty({ example: 'EQUIPO_COMPUTO' })
+  @ApiPropertyOptional({ description: 'ID de la categoría paramétrica de activo fijo' })
+  @IsOptional()
+  @IsUUID()
+  categoria_id?: string;
+
+  @ApiPropertyOptional({ example: 'EQUIPO_COMPUTO' })
+  @IsOptional()
   @IsString()
-  @IsNotEmpty()
-  categoria: string;
+  categoria?: string;
+
+  @ApiPropertyOptional({ description: 'ID de la ubicación física paramétrica' })
+  @IsOptional()
+  @IsUUID()
+  ubicacion_id?: string;
 
   @ApiPropertyOptional({ example: 'Oficina Principal — Piso 2' })
   @IsOptional()
@@ -225,8 +235,18 @@ export class UpdateActivoFijoDto {
 
   @ApiPropertyOptional()
   @IsOptional()
+  @IsUUID()
+  categoria_id?: string;
+
+  @ApiPropertyOptional()
+  @IsOptional()
   @IsString()
   categoria?: string;
+
+  @ApiPropertyOptional()
+  @IsOptional()
+  @IsUUID()
+  ubicacion_id?: string;
 
   @ApiPropertyOptional()
   @IsOptional()

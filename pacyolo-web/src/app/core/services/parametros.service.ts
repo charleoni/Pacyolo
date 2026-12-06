@@ -1,6 +1,7 @@
 import { Injectable, inject } from '@angular/core';
 import { HttpClient } from '@angular/common/http';
 import { Observable } from 'rxjs';
+import { environment } from '../../../environments/environment';
 
 export interface DepartamentoItem {
   id: string;
@@ -40,6 +41,7 @@ export interface ParametroItem {
   direccion?: string | null;
   naturaleza?: string | null;
   afecta_costo_promedio?: boolean;
+  vida_util_sugerida_meses?: number | null;
   activo: boolean;
   es_sistema: boolean;
   en_uso?: boolean;
@@ -52,7 +54,7 @@ export interface ParametroItem {
 })
 export class ParametrosService {
   private http = inject(HttpClient);
-  private apiUrl = 'http://localhost:3000/api/v1/parametros';
+  private apiUrl = `${environment.apiUrl}/parametros`;
 
   sembrarCatalogos(): Observable<{ mensaje: string }> {
     return this.http.post<{ mensaje: string }>(`${this.apiUrl}/sembrar`, {});
@@ -161,13 +163,40 @@ export class ParametrosService {
     return this.http.post<ParametroItem>(`${this.apiUrl}/tipos-movimiento`, data);
   }
 
-  // Activar / Inactivar
+  // 13. Categorías de Activos Fijos (NIC 16)
+  obtenerCategoriasActivos(): Observable<ParametroItem[]> {
+    return this.http.get<ParametroItem[]>(`${this.apiUrl}/categorias-activos`);
+  }
+
+  crearCategoriaActivo(data: Partial<ParametroItem>): Observable<ParametroItem> {
+    return this.http.post<ParametroItem>(`${this.apiUrl}/categorias-activos`, data);
+  }
+
+  // 14. Ubicaciones Físicas de Activos Fijos
+  obtenerUbicacionesActivos(): Observable<ParametroItem[]> {
+    return this.http.get<ParametroItem[]>(`${this.apiUrl}/ubicaciones-activos`);
+  }
+
+  crearUbicacionActivo(data: Partial<ParametroItem>): Observable<ParametroItem> {
+    return this.http.post<ParametroItem>(`${this.apiUrl}/ubicaciones-activos`, data);
+  }
+
+  // Activar / Inactivar-Anular
   cambiarEstado(catalogo: string, id: string, activo: boolean): Observable<ParametroItem> {
     return this.http.patch<ParametroItem>(`${this.apiUrl}/${catalogo}/${id}/estado`, { activo });
+  }
+
+  anularParametro(catalogo: string, id: string): Observable<ParametroItem> {
+    return this.http.post<ParametroItem>(`${this.apiUrl}/${catalogo}/${id}/anular`, {});
   }
 
   // Actualizar atributos de parámetro
   actualizarParametro(catalogo: string, id: string, data: Partial<ParametroItem>): Observable<ParametroItem> {
     return this.http.patch<ParametroItem>(`${this.apiUrl}/${catalogo}/${id}`, data);
+  }
+
+  // Eliminar parámetro personalizado no asociado
+  eliminarParametro(catalogo: string, id: string): Observable<{ mensaje: string }> {
+    return this.http.delete<{ mensaje: string }>(`${this.apiUrl}/${catalogo}/${id}`);
   }
 }

@@ -14,6 +14,8 @@ import { UnidadMedida } from './entities/unidad-medida.entity.js';
 import { CategoriaArticulo } from './entities/categoria-articulo.entity.js';
 import { Bodega } from './entities/bodega.entity.js';
 import { TipoMovimiento } from './entities/tipo-movimiento.entity.js';
+import { CategoriaActivoFijo } from './entities/categoria-activo-fijo.entity.js';
+import { UbicacionActivoFijo } from './entities/ubicacion-activo-fijo.entity.js';
 
 describe('ParametrosService', () => {
   let service: ParametrosService;
@@ -50,6 +52,8 @@ describe('ParametrosService', () => {
         { provide: getRepositoryToken(CategoriaArticulo), useValue: mockRepo },
         { provide: getRepositoryToken(Bodega), useValue: mockRepo },
         { provide: getRepositoryToken(TipoMovimiento), useValue: mockRepo },
+        { provide: getRepositoryToken(CategoriaActivoFijo), useValue: mockRepo },
+        { provide: getRepositoryToken(UbicacionActivoFijo), useValue: mockRepo },
       ],
     }).compile();
 
@@ -167,5 +171,66 @@ describe('ParametrosService', () => {
 
     const lista = await service.listarTiposMovimiento('emp-1');
     expect(lista).toBeDefined();
+  });
+
+  it('debe crear, editar, bloquear anulación si está asociado y eliminar si es personalizado libre en activos fijos', async () => {
+    mockRepo.count = vi.fn().mockResolvedValue(1);
+    mockRepo.remove = vi.fn().mockResolvedValue({});
+
+    const cat = await service.crearCategoriaActivo({
+      empresa_id: 'emp-1',
+      codigo: 'EQUIPO_LAB',
+      nombre: 'Equipos de Laboratorio',
+      vida_util_sugerida_meses: 84,
+    });
+    expect(cat.codigo).toBe('EQUIPO_LAB');
+
+    const ubi = await service.crearUbicacionActivo({
+      empresa_id: 'emp-1',
+      codigo: 'LAB-SUR',
+      nombre: 'Laboratorio Sede Sur',
+      responsable: 'Jefe Laboratorio',
+    });
+    expect(ubi.codigo).toBe('LAB-SUR');
+
+    // Simular categoría asociada a 2 activos: debe bloquear anulación y cambio de código
+    mockRepo.findOne.mockResolvedValueOnce({
+      id: 'cat-1',
+      empresa_id: 'emp-1',
+      codigo: 'EQUIPO_LAB',
+      nombre: 'Equipos de Laboratorio',
+      activo: true,
+      es_sistema: false,
+    });
+    vi.spyOn(service, 'consultarConteosUso').mockResolvedValueOnce(new Map([['cat-1', 2]]));
+    await expect(service.cambiarEstado('categorias-activos', 'cat-1', false)).rejects.toThrow(
+      'No es posible inactivar el parámetro',
+    );
+
+    mockRepo.findOne.mockResolvedValueOnce({
+      id: 'ubi-1',
+      empresa_id: 'emp-1',
+      codigo: 'LAB-SUR',
+      nombre: 'Laboratorio Sede Sur',
+      activo: true,
+      es_sistema: false,
+    });
+    vi.spyOn(service, 'consultarConteosUso').mockResolvedValueOnce(new Map([['ubi-1', 1]]));
+    await expect(service.eliminarParametro('ubicaciones-activos', 'ubi-1')).rejects.toThrow(
+      'No es posible eliminar el parámetro',
+    );
+
+    // Si no está asociado y no es del sistema, permite eliminar
+    mockRepo.findOne.mockResolvedValueOnce({
+      id: 'ubi-2',
+      empresa_id: 'emp-1',
+      codigo: 'LAB-TEMP',
+      nombre: 'Laboratorio Temporal',
+      activo: true,
+      es_sistema: false,
+    });
+    vi.spyOn(service, 'consultarConteosUso').mockResolvedValueOnce(new Map());
+    const elim = await service.eliminarParametro('ubicaciones-activos', 'ubi-2');
+    expect(elim.mensaje).toContain('eliminado correctamente');
   });
 });

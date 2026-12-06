@@ -2,6 +2,7 @@ import {
   Controller,
   Get,
   Post,
+  Delete,
   Body,
   Patch,
   Param,
@@ -26,6 +27,8 @@ import {
   CreateCategoriaArticuloDto,
   CreateBodegaDto,
   CreateTipoMovimientoDto,
+  CreateCategoriaActivoDto,
+  CreateUbicacionActivoDto,
   UpdateEstadoParametroDto,
   UpdateParametroDto,
 } from './dto/parametro.dto.js';
@@ -202,6 +205,34 @@ export class ParametrosController {
     return await this.parametrosService.crearTipoMovimiento(dto);
   }
 
+  // 13. CATEGORÍAS DE ACTIVOS FIJOS (NIC 16)
+  @Get('categorias-activos')
+  @ApiHeader({ name: 'x-empresa-id', required: false })
+  @ApiOperation({ summary: 'Listar categorías de activos fijos (NIC 16) con conteo de asociaciones' })
+  async listarCategoriasActivos(@Headers('x-empresa-id') empresaId?: string) {
+    return await this.parametrosService.listarCategoriasActivos(empresaId);
+  }
+
+  @Post('categorias-activos')
+  @ApiOperation({ summary: 'Crear nueva categoría de activos fijos' })
+  async crearCategoriaActivo(@Body() dto: CreateCategoriaActivoDto) {
+    return await this.parametrosService.crearCategoriaActivo(dto);
+  }
+
+  // 14. UBICACIONES FÍSICAS DE ACTIVOS FIJOS
+  @Get('ubicaciones-activos')
+  @ApiHeader({ name: 'x-empresa-id', required: false })
+  @ApiOperation({ summary: 'Listar ubicaciones físicas de activos fijos con conteo de asociaciones' })
+  async listarUbicacionesActivos(@Headers('x-empresa-id') empresaId?: string) {
+    return await this.parametrosService.listarUbicacionesActivos(empresaId);
+  }
+
+  @Post('ubicaciones-activos')
+  @ApiOperation({ summary: 'Crear nueva ubicación física de activos fijos' })
+  async crearUbicacionActivo(@Body() dto: CreateUbicacionActivoDto) {
+    return await this.parametrosService.crearUbicacionActivo(dto);
+  }
+
   // ACTUALIZACIÓN DE PARÁMETROS MAESTROS
   @Patch(':catalogo/:id')
   @ApiOperation({ summary: 'Actualizar atributos de un registro de tabla maestra' })
@@ -213,14 +244,35 @@ export class ParametrosController {
     return await this.parametrosService.actualizarParametro(catalogo, id, dto);
   }
 
-  // CAMBIO DE ESTADO (ACTIVAR / DESACTIVAR)
+  // CAMBIO DE ESTADO (ACTIVAR / ANULAR-INACTIVAR)
   @Patch(':catalogo/:id/estado')
-  @ApiOperation({ summary: 'Activar o desactivar un registro de tabla maestra' })
+  @ApiOperation({ summary: 'Activar o anular/inactivar un registro de tabla maestra (bloqueado si está asociado)' })
   async cambiarEstado(
     @Param('catalogo') catalogo: string,
     @Param('id') id: string,
     @Body() dto: UpdateEstadoParametroDto,
   ) {
     return await this.parametrosService.cambiarEstado(catalogo, id, dto.activo);
+  }
+
+  // ANULACIÓN EXPLÍCITA (ALIAS DE INACTIVACIÓN AUDITADA)
+  @Post(':catalogo/:id/anular')
+  @HttpCode(HttpStatus.OK)
+  @ApiOperation({ summary: 'Anular un registro de tabla maestra (bloqueado si está asociado)' })
+  async anularParametro(
+    @Param('catalogo') catalogo: string,
+    @Param('id') id: string,
+  ) {
+    return await this.parametrosService.cambiarEstado(catalogo, id, false);
+  }
+
+  // ELIMINACIÓN FÍSICA DE REGISTROS PERSONALIZADOS NO ASOCIADOS
+  @Delete(':catalogo/:id')
+  @ApiOperation({ summary: 'Eliminar registro personalizado no asociado ni oficial del sistema' })
+  async eliminarParametro(
+    @Param('catalogo') catalogo: string,
+    @Param('id') id: string,
+  ) {
+    return await this.parametrosService.eliminarParametro(catalogo, id);
   }
 }

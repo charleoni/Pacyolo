@@ -12,6 +12,8 @@ import {
 import { Empresa } from '../../empresas/entities/empresa.entity.js';
 import { Tercero } from '../../terceros/entities/tercero.entity.js';
 import { PucCuenta } from '../../puc/entities/puc.entity.js';
+import { CategoriaActivoFijo } from '../../parametros/entities/categoria-activo-fijo.entity.js';
+import { UbicacionActivoFijo } from '../../parametros/entities/ubicacion-activo-fijo.entity.js';
 
 export enum EstadoActivoFijo {
   ACTIVO = 'ACTIVO',
@@ -44,8 +46,24 @@ export class ActivoFijo {
   @Column({ type: 'text', nullable: true })
   descripcion?: string | null;
 
+  @Column({ type: 'uuid', nullable: true })
+  @Index()
+  categoria_id?: string | null;
+
+  @ManyToOne(() => CategoriaActivoFijo, { nullable: true })
+  @JoinColumn({ name: 'categoria_id' })
+  categoria_ref?: CategoriaActivoFijo | null;
+
   @Column({ type: 'varchar', length: 80 })
   categoria: string;
+
+  @Column({ type: 'uuid', nullable: true })
+  @Index()
+  ubicacion_id?: string | null;
+
+  @ManyToOne(() => UbicacionActivoFijo, { nullable: true })
+  @JoinColumn({ name: 'ubicacion_id' })
+  ubicacion_ref?: UbicacionActivoFijo | null;
 
   @Column({ type: 'varchar', length: 150, nullable: true })
   ubicacion_fisica?: string | null;

@@ -2,7 +2,9 @@ import { Component, signal, computed, inject, effect } from '@angular/core';
 import { CommonModule } from '@angular/common';
 import { FormsModule, ReactiveFormsModule, FormBuilder, FormGroup, Validators } from '@angular/forms';
 import { HttpClient } from '@angular/common/http';
+import { RouterLink } from '@angular/router';
 import { ActivosFijosService, ActivoFijoItem } from '../../../core/services/activos-fijos.service';
+import { ParametrosService, ParametroItem } from '../../../core/services/parametros.service';
 import { AuthService } from '../../../core/services/auth.service';
 import { NotificationService } from '../../../core/services/notification.service';
 import { environment } from '../../../../environments/environment';
@@ -29,6 +31,7 @@ type PucTarget =
     CommonModule,
     FormsModule,
     ReactiveFormsModule,
+    RouterLink,
     PucLookupModalComponent,
     TerceroLookupModalComponent,
     TablePaginationComponent,
@@ -112,12 +115,19 @@ type PucTarget =
           class="bg-slate-950 border border-slate-800 rounded-xl px-3 py-2 text-xs text-slate-200 cursor-pointer"
         >
           <option value="">Todas las Categorías</option>
-          <option value="EQUIPO_COMPUTO">Equipo de Cómputo</option>
-          <option value="EQUIPO_OFICINA">Equipo de Oficina</option>
-          <option value="MAQUINARIA_EQUIPO">Maquinaria y Equipo</option>
-          <option value="FLOTA_TRANSPORTE">Flota y Transporte</option>
-          <option value="EDIFICACIONES">Edificaciones</option>
-          <option value="OTROS">Otros Activos</option>
+          @for (cat of categoriasActivos(); track cat.id) {
+            <option [value]="cat.codigo">{{ cat.nombre }}</option>
+          }
+        </select>
+        <select
+          [ngModel]="filtroUbicacion()"
+          (ngModelChange)="filtroUbicacion.set($event); currentPage.set(1)"
+          class="bg-slate-950 border border-slate-800 rounded-xl px-3 py-2 text-xs text-slate-200 cursor-pointer"
+        >
+          <option value="">Todas las Ubicaciones</option>
+          @for (ubi of ubicacionesActivos(); track ubi.id) {
+            <option [value]="ubi.id">{{ ubi.nombre }}</option>
+          }
         </select>
         <select
           [ngModel]="filtroEstado()"
@@ -156,14 +166,14 @@ type PucTarget =
                   <td class="py-3 px-4">
                     <div class="font-bold text-white">{{ a.nombre }}</div>
                     <div class="text-[11px] text-slate-400">
-                      {{ a.ubicacion_fisica || 'Sin ubicación' }}
+                      {{ a.ubicacion_ref?.nombre || a.ubicacion_fisica || 'Sin ubicación' }}
                       @if (a.factura_compra_ref) {
                         <span class="ml-2 font-mono text-slate-500">Ref: {{ a.factura_compra_ref }}</span>
                       }
                     </div>
                   </td>
                   <td class="py-3 px-4">
-                    <div>{{ a.categoria }}</div>
+                    <div>{{ a.categoria_ref?.nombre || a.categoria }}</div>
                     <div class="text-[10px]">
                       @if (a.asiento_alta_id) {
                         <span class="text-emerald-400">● Alta contabilizada</span>
@@ -291,19 +301,49 @@ type PucTarget =
 
             <div class="grid grid-cols-1 md:grid-cols-3 gap-4">
               <div>
-                <label class="block text-slate-300 font-semibold mb-1">Categoría *</label>
-                <select formControlName="categoria" class="w-full bg-slate-800 border border-slate-700 text-white rounded-xl px-3 py-2">
-                  <option value="EQUIPO_COMPUTO">Equipo de Cómputo</option>
-                  <option value="EQUIPO_OFICINA">Equipo de Oficina</option>
-                  <option value="MAQUINARIA_EQUIPO">Maquinaria y Equipo</option>
-                  <option value="FLOTA_TRANSPORTE">Flota y Transporte</option>
-                  <option value="EDIFICACIONES">Edificaciones</option>
-                  <option value="OTROS">Otros Activos</option>
+                <div class="flex items-center justify-between mb-1">
+                  <label class="block text-slate-300 font-semibold">Categoría *</label>
+                  <a
+                    routerLink="/dashboard/parametros"
+                    [queryParams]="{ catalogo: 'categorias-activos' }"
+                    class="text-[10px] text-indigo-400 hover:text-indigo-300 underline"
+                    title="Crear o administrar categorías de activos en Parámetros"
+                  >
+                    ⚙️ Parametrizar
+                  </a>
+                </div>
+                <select
+                  formControlName="categoria_id"
+                  (change)="onCategoriaCambiada()"
+                  class="w-full bg-slate-800 border border-slate-700 text-white rounded-xl px-3 py-2"
+                >
+                  <option value="">-- Seleccionar categoría --</option>
+                  @for (cat of categoriasActivas(); track cat.id) {
+                    <option [value]="cat.id">[{{ cat.codigo }}] {{ cat.nombre }}</option>
+                  }
                 </select>
               </div>
               <div>
-                <label class="block text-slate-300 font-semibold mb-1">Ubicación Física</label>
-                <input type="text" formControlName="ubicacion_fisica" placeholder="Oficina / Bodega" class="w-full bg-slate-800 border border-slate-700 text-white rounded-xl px-3 py-2" />
+                <div class="flex items-center justify-between mb-1">
+                  <label class="block text-slate-300 font-semibold">Ubicación Física</label>
+                  <a
+                    routerLink="/dashboard/parametros"
+                    [queryParams]="{ catalogo: 'ubicaciones-activos' }"
+                    class="text-[10px] text-indigo-400 hover:text-indigo-300 underline"
+                    title="Crear o administrar ubicaciones físicas en Parámetros"
+                  >
+                    ⚙️ Parametrizar
+                  </a>
+                </div>
+                <select
+                  formControlName="ubicacion_id"
+                  class="w-full bg-slate-800 border border-slate-700 text-white rounded-xl px-3 py-2"
+                >
+                  <option value="">— Sin ubicación asignada —</option>
+                  @for (ubi of ubicacionesActivas(); track ubi.id) {
+                    <option [value]="ubi.id">[{{ ubi.codigo }}] {{ ubi.nombre }}</option>
+                  }
+                </select>
               </div>
               <div>
                 <label class="block text-slate-300 font-semibold mb-1">Factura Compra Ref.</label>
@@ -655,8 +695,8 @@ type PucTarget =
 
               <div class="grid grid-cols-2 gap-2.5 text-xs mb-5 bg-slate-50 p-3 rounded border">
                 <div><strong>Nombre:</strong> {{ fichaDetalle()!.activo.nombre }}</div>
-                <div><strong>Categoría:</strong> {{ fichaDetalle()!.activo.categoria }}</div>
-                <div><strong>Ubicación:</strong> {{ fichaDetalle()!.activo.ubicacion_fisica || 'N/A' }}</div>
+                <div><strong>Categoría:</strong> {{ fichaDetalle()!.activo.categoria_ref?.nombre || fichaDetalle()!.activo.categoria }}</div>
+                <div><strong>Ubicación:</strong> {{ fichaDetalle()!.activo.ubicacion_ref?.nombre || fichaDetalle()!.activo.ubicacion_fisica || 'N/A' }}</div>
                 <div><strong>Estado:</strong> {{ fichaDetalle()!.activo.estado }}</div>
                 <div><strong>Factura Ref:</strong> {{ fichaDetalle()!.activo.factura_compra_ref || 'N/A' }}</div>
                 <div><strong>Vida Útil:</strong> {{ fichaDetalle()!.activo.vida_util_meses }} meses</div>
@@ -745,6 +785,7 @@ type PucTarget =
 })
 export class ActivosFijosAdminComponent {
   private readonly activosService = inject(ActivosFijosService);
+  private readonly parametrosService = inject(ParametrosService);
   public readonly authService = inject(AuthService);
   private readonly notificaciones = inject(NotificationService);
   private readonly fb = inject(FormBuilder);
@@ -752,11 +793,16 @@ export class ActivosFijosAdminComponent {
 
   readonly Number = Number;
   activos = signal<ActivoFijoItem[]>([]);
+  categoriasActivos = signal<ParametroItem[]>([]);
+  ubicacionesActivos = signal<ParametroItem[]>([]);
+  categoriasActivas = computed(() => this.categoriasActivos().filter((c) => c.activo));
+  ubicacionesActivas = computed(() => this.ubicacionesActivos().filter((u) => u.activo));
   tercerosDisponibles = signal<TerceroItem[]>([]);
   cuentasPucDisponibles = signal<CuentaPucLookupItem[]>([]);
 
   busqueda = signal('');
   filtroCategoria = signal('');
+  filtroUbicacion = signal('');
   filtroEstado = signal('');
   currentPage = signal(1);
   pageSize = signal(15);
@@ -782,16 +828,26 @@ export class ActivosFijosAdminComponent {
   activosFiltrados = computed(() => {
     const q = this.busqueda().trim().toLowerCase();
     const cat = this.filtroCategoria();
+    const ubi = this.filtroUbicacion();
     const est = this.filtroEstado();
 
     return this.activos().filter((a) => {
       if (cat && a.categoria !== cat) return false;
+      if (ubi) {
+        const ubiObj = this.ubicacionesActivos().find((u) => u.id === ubi);
+        const coincide =
+          a.ubicacion_id === ubi ||
+          (ubiObj &&
+            (a.ubicacion_fisica || '').trim().toUpperCase() === ubiObj.nombre.trim().toUpperCase());
+        if (!coincide) return false;
+      }
       if (est && a.estado !== est) return false;
       if (!q) return true;
+      const ubiNombre = (a.ubicacion_ref?.nombre || a.ubicacion_fisica || '').toLowerCase();
       return (
         a.codigo_placa.toLowerCase().includes(q) ||
         a.nombre.toLowerCase().includes(q) ||
-        (a.ubicacion_fisica || '').toLowerCase().includes(q)
+        ubiNombre.includes(q)
       );
     });
   });
@@ -854,8 +910,8 @@ export class ActivosFijosAdminComponent {
     this.formActivo = this.fb.group({
       codigo_placa: ['', Validators.required],
       nombre: ['', Validators.required],
-      categoria: ['EQUIPO_COMPUTO', Validators.required],
-      ubicacion_fisica: [''],
+      categoria_id: ['', Validators.required],
+      ubicacion_id: [''],
       factura_compra_ref: [''],
       fecha_adquisicion: [hoy, Validators.required],
       fecha_inicio_depreciacion: [hoy, Validators.required],
@@ -888,6 +944,21 @@ export class ActivosFijosAdminComponent {
     this.http.get<CuentaPucLookupItem[]>(`${environment.apiUrl}/puc/auxiliares${query}`).subscribe({
       next: (c) => this.cuentasPucDisponibles.set(c || []),
     });
+    this.parametrosService.obtenerCategoriasActivos().subscribe({
+      next: (cats) => this.categoriasActivos.set(cats || []),
+    });
+    this.parametrosService.obtenerUbicacionesActivos().subscribe({
+      next: (ubis) => this.ubicacionesActivos.set(ubis || []),
+    });
+  }
+
+  onCategoriaCambiada(): void {
+    if (this.modoEdicion()) return;
+    const catId = this.formActivo.get('categoria_id')?.value;
+    const cat = this.categoriasActivas().find((c) => c.id === catId);
+    if (cat?.vida_util_sugerida_meses) {
+      this.formActivo.patchValue({ vida_util_meses: Number(cat.vida_util_sugerida_meses) });
+    }
   }
 
   private habilitarCamposEstructura(habilitar: boolean): void {
@@ -911,17 +982,20 @@ export class ActivosFijosAdminComponent {
     this.activoEditandoId.set(null);
     this.tieneHistoriaEdicion.set(false);
     this.habilitarCamposEstructura(true);
+    const defaultCat =
+      this.categoriasActivas().find((c) => c.codigo === 'EQUIPO_COMPUTO') ||
+      this.categoriasActivas()[0];
     this.formActivo.reset({
       codigo_placa: '',
       nombre: '',
-      categoria: 'EQUIPO_COMPUTO',
-      ubicacion_fisica: '',
+      categoria_id: defaultCat?.id || '',
+      ubicacion_id: '',
       factura_compra_ref: '',
       fecha_adquisicion: hoy,
       fecha_inicio_depreciacion: hoy,
       costo_adquisicion: 0,
       valor_salvamento: 0,
-      vida_util_meses: 60,
+      vida_util_meses: Number(defaultCat?.vida_util_sugerida_meses || 60),
     });
     this.contabilizarAlta.set(true);
     this.proveedorSeleccionado.set(null);
@@ -944,12 +1018,23 @@ export class ActivosFijosAdminComponent {
     this.tieneHistoriaEdicion.set(conHistoria);
     this.habilitarCamposEstructura(!conHistoria);
 
+    const catMatch =
+      copia.categoria_id ||
+      this.categoriasActivos().find((c) => c.codigo.toUpperCase() === (copia.categoria || '').toUpperCase())?.id ||
+      '';
+    const ubiMatch =
+      copia.ubicacion_id ||
+      this.ubicacionesActivos().find(
+        (u) => u.nombre.trim().toUpperCase() === (copia.ubicacion_fisica || '').trim().toUpperCase(),
+      )?.id ||
+      '';
+
     const toDateInput = (d?: string) => (d ? String(d).split('T')[0] : '');
     this.formActivo.reset({
       codigo_placa: copia.codigo_placa,
       nombre: copia.nombre,
-      categoria: copia.categoria,
-      ubicacion_fisica: copia.ubicacion_fisica || '',
+      categoria_id: catMatch,
+      ubicacion_id: ubiMatch,
       factura_compra_ref: copia.factura_compra_ref || '',
       fecha_adquisicion: toDateInput(copia.fecha_adquisicion),
       fecha_inicio_depreciacion: toDateInput(copia.fecha_inicio_depreciacion),
@@ -1007,13 +1092,17 @@ export class ActivosFijosAdminComponent {
     }
 
     const raw = this.formActivo.getRawValue();
+    const catSel = this.categoriasActivos().find((c) => c.id === raw.categoria_id);
+    const ubiSel = this.ubicacionesActivos().find((u) => u.id === raw.ubicacion_id);
 
     if (this.modoEdicion() && this.activoEditandoId()) {
       const id = this.activoEditandoId()!;
       const payloadPatch: any = {
         nombre: raw.nombre?.trim(),
-        categoria: raw.categoria,
-        ubicacion_fisica: raw.ubicacion_fisica?.trim() || undefined,
+        categoria_id: raw.categoria_id,
+        categoria: catSel?.codigo || undefined,
+        ubicacion_id: raw.ubicacion_id || null,
+        ubicacion_fisica: ubiSel?.nombre || '',
         factura_compra_ref: raw.factura_compra_ref?.trim() || undefined,
         proveedor_id: this.proveedorSeleccionado()?.id || undefined,
       };
@@ -1045,8 +1134,10 @@ export class ActivosFijosAdminComponent {
       .crearActivo({
         codigo_placa: raw.codigo_placa?.trim(),
         nombre: raw.nombre?.trim(),
-        categoria: raw.categoria,
-        ubicacion_fisica: raw.ubicacion_fisica?.trim() || undefined,
+        categoria_id: raw.categoria_id,
+        categoria: catSel?.codigo || undefined,
+        ubicacion_id: raw.ubicacion_id || undefined,
+        ubicacion_fisica: ubiSel?.nombre || undefined,
         factura_compra_ref: raw.factura_compra_ref?.trim() || undefined,
         fecha_adquisicion: raw.fecha_adquisicion,
         fecha_inicio_depreciacion: raw.fecha_inicio_depreciacion,

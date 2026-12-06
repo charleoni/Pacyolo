@@ -13,6 +13,9 @@ import { UnidadMedida } from './entities/unidad-medida.entity.js';
 import { CategoriaArticulo } from './entities/categoria-articulo.entity.js';
 import { Bodega } from './entities/bodega.entity.js';
 import { TipoMovimiento } from './entities/tipo-movimiento.entity.js';
+import { CategoriaActivoFijo } from './entities/categoria-activo-fijo.entity.js';
+import { UbicacionActivoFijo } from './entities/ubicacion-activo-fijo.entity.js';
+import { ActivoFijo } from '../activos-fijos/entities/activo-fijo.entity.js';
 import { Tercero } from '../terceros/entities/tercero.entity.js';
 import { Asiento } from '../asientos/entities/asiento.entity.js';
 import { PagoCxp } from '../cxp/entities/pago-cxp.entity.js';
@@ -27,6 +30,8 @@ import {
   CreateCategoriaArticuloDto,
   CreateBodegaDto,
   CreateTipoMovimientoDto,
+  CreateCategoriaActivoDto,
+  CreateUbicacionActivoDto,
   UpdateParametroDto,
 } from './dto/parametro.dto.js';
 
@@ -61,6 +66,12 @@ export class ParametrosService {
     private readonly tipoMovimientoRepo: Repository<TipoMovimiento>,
     @Optional()
     private readonly dataSource?: DataSource,
+    @Optional()
+    @InjectRepository(CategoriaActivoFijo)
+    private readonly categoriaActivoRepo?: Repository<CategoriaActivoFijo>,
+    @Optional()
+    @InjectRepository(UbicacionActivoFijo)
+    private readonly ubicacionActivoRepo?: Repository<UbicacionActivoFijo>,
   ) {}
 
   /**
@@ -384,7 +395,50 @@ export class ParametrosService {
       }
     }
 
-    this.logger.log('🌱 Catálogos de tablas maestras oficiales DIAN, geografía DANE e inventarios sembrados con éxito.');
+    // 13 & 14. Categorías y Ubicaciones Físicas de Activos Fijos (NIC 16)
+    await this.sembrarSemillasActivosFijos();
+
+    this.logger.log('🌱 Catálogos de tablas maestras oficiales DIAN, geografía DANE, inventarios y activos fijos sembrados con éxito.');
+  }
+
+  async sembrarSemillasActivosFijos(): Promise<void> {
+    if (this.categoriaActivoRepo) {
+      const categoriasActivosSemilla = [
+        { codigo: 'EQUIPO_COMPUTO', nombre: 'Equipo de Cómputo y Comunicación', vida_util_sugerida_meses: 60 },
+        { codigo: 'EQUIPO_OFICINA', nombre: 'Muebles y Equipo de Oficina', vida_util_sugerida_meses: 120 },
+        { codigo: 'MAQUINARIA_EQUIPO', nombre: 'Maquinaria y Equipo', vida_util_sugerida_meses: 120 },
+        { codigo: 'FLOTA_TRANSPORTE', nombre: 'Flota y Equipo de Transporte', vida_util_sugerida_meses: 60 },
+        { codigo: 'EDIFICACIONES', nombre: 'Construcciones y Edificaciones', vida_util_sugerida_meses: 240 },
+        { codigo: 'OTROS', nombre: 'Otros Activos Fijos', vida_util_sugerida_meses: 60 },
+      ];
+
+      for (const ca of categoriasActivosSemilla) {
+        const existe = await this.categoriaActivoRepo.findOne({ where: { codigo: ca.codigo, empresa_id: IsNull() } });
+        if (!existe) {
+          await this.categoriaActivoRepo.save(
+            this.categoriaActivoRepo.create({ ...ca, empresa_id: null, es_sistema: true, activo: true }),
+          );
+        }
+      }
+    }
+
+    if (this.ubicacionActivoRepo) {
+      const ubicacionesActivosSemilla = [
+        { codigo: 'SEDE-PRIN', nombre: 'Sede Principal', responsable: 'Administración General', direccion: 'Oficina Central' },
+        { codigo: 'OFIC-ADMIN', nombre: 'Oficina Administrativa', responsable: 'Gerencia Administrativa', direccion: 'Área Administrativa' },
+        { codigo: 'DATACENTER', nombre: 'Sala de Servidores / TI', responsable: 'Coordinación TI', direccion: 'Cuarto Técnico' },
+        { codigo: 'BOD-GENERAL', nombre: 'Bodega / Almacén General', responsable: 'Jefe de Almacén', direccion: 'Zona Operativa' },
+      ];
+
+      for (const ua of ubicacionesActivosSemilla) {
+        const existe = await this.ubicacionActivoRepo.findOne({ where: { codigo: ua.codigo, empresa_id: IsNull() } });
+        if (!existe) {
+          await this.ubicacionActivoRepo.save(
+            this.ubicacionActivoRepo.create({ ...ua, empresa_id: null, es_sistema: true, activo: true }),
+          );
+        }
+      }
+    }
   }
 
   // ==========================================
@@ -503,6 +557,46 @@ export class ParametrosService {
         const rows = await qb.getRawMany();
         for (const r of rows) {
           if (r.codigo) map.set(String(r.codigo), Number(r.conteo));
+        }
+      } else if (normCat === 'categorias-activos') {
+        const qb = this.dataSource
+          .getRepository(ActivoFijo)
+          .createQueryBuilder('af')
+          .select('af.categoria_id', 'categoria_id')
+          .addSelect('af.categoria', 'categoria')
+          .addSelect('COUNT(*)::int', 'conteo')
+          .groupBy('af.categoria_id')
+          .addGroupBy('af.categoria');
+        if (empresaId) qb.where('af.empresa_id = :empresaId', { empresaId });
+        const rows = await qb.getRawMany();
+        for (const r of rows) {
+          const c = Number(r.conteo || 0);
+          if (r.categoria_id) {
+            map.set(String(r.categoria_id), (map.get(String(r.categoria_id)) || 0) + c);
+          } else if (r.categoria) {
+            const key = String(r.categoria).trim().toUpperCase();
+            map.set(key, (map.get(key) || 0) + c);
+          }
+        }
+      } else if (normCat === 'ubicaciones-activos') {
+        const qb = this.dataSource
+          .getRepository(ActivoFijo)
+          .createQueryBuilder('af')
+          .select('af.ubicacion_id', 'ubicacion_id')
+          .addSelect('af.ubicacion_fisica', 'ubicacion_fisica')
+          .addSelect('COUNT(*)::int', 'conteo')
+          .groupBy('af.ubicacion_id')
+          .addGroupBy('af.ubicacion_fisica');
+        if (empresaId) qb.where('af.empresa_id = :empresaId', { empresaId });
+        const rows = await qb.getRawMany();
+        for (const r of rows) {
+          const c = Number(r.conteo || 0);
+          if (r.ubicacion_id) {
+            map.set(String(r.ubicacion_id), (map.get(String(r.ubicacion_id)) || 0) + c);
+          } else if (r.ubicacion_fisica) {
+            const key = `UBI:${String(r.ubicacion_fisica).trim().toUpperCase()}`;
+            map.set(key, (map.get(key) || 0) + c);
+          }
         }
       }
     } catch (err: any) {
@@ -850,52 +944,173 @@ export class ParametrosService {
   }
 
   // ==========================================
-  // INACTIVACIÓN Y ACTIVACIÓN (SOFT-DELETE)
+  // 13. CATEGORÍAS DE ACTIVOS FIJOS (NIC 16)
+  // ==========================================
+  async listarCategoriasActivos(empresaId?: string): Promise<any[]> {
+    if (!this.categoriaActivoRepo) return [];
+    const total = await this.categoriaActivoRepo.count();
+    if (total === 0) {
+      await this.sembrarSemillasActivosFijos();
+    }
+
+    const qb = this.categoriaActivoRepo.createQueryBuilder('c');
+    if (empresaId) {
+      qb.where('c.empresa_id = :empresaId OR c.empresa_id IS NULL', { empresaId });
+    } else {
+      qb.where('c.empresa_id IS NULL');
+    }
+    const items = await qb.orderBy('c.es_sistema', 'DESC').addOrderBy('c.codigo', 'ASC').getMany();
+    const conteos = await this.consultarConteosUso('categorias-activos', empresaId);
+    return items.map((item) => {
+      const conteo = this.calcularConteoEntidad('categorias-activos', item, conteos);
+      return {
+        ...item,
+        conteo_usos: conteo,
+        en_uso: conteo > 0,
+      };
+    });
+  }
+
+  async crearCategoriaActivo(dto: CreateCategoriaActivoDto): Promise<CategoriaActivoFijo> {
+    if (!this.categoriaActivoRepo) {
+      throw new BadRequestException('Repositorio de categorías de activos no disponible.');
+    }
+    const codigoNorm = dto.codigo.trim().toUpperCase();
+    const existe = await this.categoriaActivoRepo.findOne({
+      where: { codigo: codigoNorm, empresa_id: dto.empresa_id ? dto.empresa_id : IsNull() },
+    });
+    if (existe) {
+      throw new ConflictException(`La categoría de activo con código '${codigoNorm}' ya existe.`);
+    }
+    return await this.categoriaActivoRepo.save(
+      this.categoriaActivoRepo.create({
+        ...dto,
+        codigo: codigoNorm,
+        nombre: dto.nombre.trim(),
+        empresa_id: dto.empresa_id || null,
+        vida_util_sugerida_meses: dto.vida_util_sugerida_meses ?? null,
+        activo: dto.activo ?? true,
+        es_sistema: false,
+      }),
+    );
+  }
+
+  // ==========================================
+  // 14. UBICACIONES FÍSICAS DE ACTIVOS FIJOS
+  // ==========================================
+  async listarUbicacionesActivos(empresaId?: string): Promise<any[]> {
+    if (!this.ubicacionActivoRepo) return [];
+    const total = await this.ubicacionActivoRepo.count();
+    if (total === 0) {
+      await this.sembrarSemillasActivosFijos();
+    }
+
+    const qb = this.ubicacionActivoRepo.createQueryBuilder('u');
+    if (empresaId) {
+      qb.where('u.empresa_id = :empresaId OR u.empresa_id IS NULL', { empresaId });
+    } else {
+      qb.where('u.empresa_id IS NULL');
+    }
+    const items = await qb.orderBy('u.es_sistema', 'DESC').addOrderBy('u.codigo', 'ASC').getMany();
+    const conteos = await this.consultarConteosUso('ubicaciones-activos', empresaId);
+    return items.map((item) => {
+      const conteo = this.calcularConteoEntidad('ubicaciones-activos', item, conteos);
+      return {
+        ...item,
+        conteo_usos: conteo,
+        en_uso: conteo > 0,
+      };
+    });
+  }
+
+  async crearUbicacionActivo(dto: CreateUbicacionActivoDto): Promise<UbicacionActivoFijo> {
+    if (!this.ubicacionActivoRepo) {
+      throw new BadRequestException('Repositorio de ubicaciones físicas de activos no disponible.');
+    }
+    const codigoNorm = dto.codigo.trim().toUpperCase();
+    const existe = await this.ubicacionActivoRepo.findOne({
+      where: { codigo: codigoNorm, empresa_id: dto.empresa_id ? dto.empresa_id : IsNull() },
+    });
+    if (existe) {
+      throw new ConflictException(`La ubicación física con código '${codigoNorm}' ya existe.`);
+    }
+    return await this.ubicacionActivoRepo.save(
+      this.ubicacionActivoRepo.create({
+        ...dto,
+        codigo: codigoNorm,
+        nombre: dto.nombre.trim(),
+        responsable: dto.responsable?.trim() || null,
+        direccion: dto.direccion?.trim() || null,
+        empresa_id: dto.empresa_id || null,
+        activo: dto.activo ?? true,
+        es_sistema: false,
+      }),
+    );
+  }
+
+  private calcularConteoEntidad(catalogo: string, entidad: any, conteos: Map<string, number>): number {
+    const codigoKey = String(entidad.codigo || '').trim().toUpperCase();
+    const normCat = catalogo.toLowerCase();
+    if (normCat === 'ubicaciones-activos') {
+      const nombreKey = `UBI:${String(entidad.nombre || '').trim().toUpperCase()}`;
+      const codigoUbiKey = `UBI:${codigoKey}`;
+      return (
+        (conteos.get(entidad.id) || 0) +
+        (conteos.get(codigoKey) || 0) +
+        (conteos.get(nombreKey) || 0) +
+        (codigoUbiKey !== nombreKey ? conteos.get(codigoUbiKey) || 0 : 0)
+      );
+    }
+    if (normCat === 'categorias-activos') {
+      return (conteos.get(entidad.id) || 0) + (conteos.get(codigoKey) || 0);
+    }
+    return conteos.get(codigoKey) || conteos.get(entidad.codigo) || 0;
+  }
+
+  private obtenerRepositorioCatalogo(catalogo: string, incluirGeograficos = true): Repository<any> {
+    switch (catalogo.toLowerCase()) {
+      case 'tipos-identificacion':
+        return this.tipoIdRepo;
+      case 'tipos-persona':
+        return this.tipoPersonaRepo;
+      case 'regimenes-fiscales':
+        return this.regimenRepo;
+      case 'clasificaciones-tercero':
+        return this.clasificacionRepo;
+      case 'tipos-comprobante':
+        return this.comprobanteRepo;
+      case 'metodos-pago':
+        return this.metodoPagoRepo;
+      case 'departamentos':
+        if (!incluirGeograficos) break;
+        return this.deptoRepo;
+      case 'municipios':
+        if (!incluirGeograficos) break;
+        return this.municipioRepo;
+      case 'unidades-medida':
+        return this.unidadMedidaRepo;
+      case 'categorias-articulos':
+        return this.categoriaArticuloRepo;
+      case 'bodegas':
+        return this.bodegaRepo;
+      case 'tipos-movimiento':
+        return this.tipoMovimientoRepo;
+      case 'categorias-activos':
+        if (this.categoriaActivoRepo) return this.categoriaActivoRepo;
+        break;
+      case 'ubicaciones-activos':
+        if (this.ubicacionActivoRepo) return this.ubicacionActivoRepo;
+        break;
+    }
+    throw new BadRequestException(`Catálogo desconocido o no disponible: '${catalogo}'`);
+  }
+
+  // ==========================================
+  // INACTIVACIÓN / ANULACIÓN Y ACTIVACIÓN (SOFT-DELETE)
   // ==========================================
 
   async cambiarEstado(catalogo: string, id: string, activo: boolean): Promise<any> {
-    let repo: Repository<any>;
-
-    switch (catalogo.toLowerCase()) {
-      case 'tipos-identificacion':
-        repo = this.tipoIdRepo;
-        break;
-      case 'tipos-persona':
-        repo = this.tipoPersonaRepo;
-        break;
-      case 'regimenes-fiscales':
-        repo = this.regimenRepo;
-        break;
-      case 'clasificaciones-tercero':
-        repo = this.clasificacionRepo;
-        break;
-      case 'tipos-comprobante':
-        repo = this.comprobanteRepo;
-        break;
-      case 'metodos-pago':
-        repo = this.metodoPagoRepo;
-        break;
-      case 'departamentos':
-        repo = this.deptoRepo;
-        break;
-      case 'municipios':
-        repo = this.municipioRepo;
-        break;
-      case 'unidades-medida':
-        repo = this.unidadMedidaRepo;
-        break;
-      case 'categorias-articulos':
-        repo = this.categoriaArticuloRepo;
-        break;
-      case 'bodegas':
-        repo = this.bodegaRepo;
-        break;
-      case 'tipos-movimiento':
-        repo = this.tipoMovimientoRepo;
-        break;
-      default:
-        throw new BadRequestException(`Catálogo desconocido: '${catalogo}'`);
-    }
+    const repo = this.obtenerRepositorioCatalogo(catalogo, true);
 
     const entidad = await repo.findOne({ where: { id } });
     if (!entidad) {
@@ -903,11 +1118,10 @@ export class ParametrosService {
     }
 
     // VALIDACIÓN ESTRICTA DE INTEGRIDAD REFERENCIAL:
-    // Si se intenta inactivar (activo === false), verificar si está asociado a registros en el sistema
+    // Si se intenta inactivar/anular (activo === false), verificar si está asociado a registros en el sistema
     if (!activo) {
-      const conteos = await this.consultarConteosUso(catalogo);
-      const codigoKey = String(entidad.codigo).toUpperCase();
-      const conteo = conteos.get(codigoKey) || conteos.get(entidad.codigo) || 0;
+      const conteos = await this.consultarConteosUso(catalogo, entidad.empresa_id || undefined);
+      const conteo = this.calcularConteoEntidad(catalogo, entidad, conteos);
       if (conteo > 0) {
         throw new BadRequestException(
           `No es posible inactivar el parámetro '${entidad.nombre}' (${entidad.codigo}): actualmente está asociado a ${conteo} registro(s) en el sistema.`
@@ -924,42 +1138,7 @@ export class ParametrosService {
   // ==========================================
 
   async actualizarParametro(catalogo: string, id: string, dto: UpdateParametroDto): Promise<any> {
-    let repo: Repository<any>;
-
-    switch (catalogo.toLowerCase()) {
-      case 'tipos-identificacion':
-        repo = this.tipoIdRepo;
-        break;
-      case 'tipos-persona':
-        repo = this.tipoPersonaRepo;
-        break;
-      case 'regimenes-fiscales':
-        repo = this.regimenRepo;
-        break;
-      case 'clasificaciones-tercero':
-        repo = this.clasificacionRepo;
-        break;
-      case 'tipos-comprobante':
-        repo = this.comprobanteRepo;
-        break;
-      case 'metodos-pago':
-        repo = this.metodoPagoRepo;
-        break;
-      case 'unidades-medida':
-        repo = this.unidadMedidaRepo;
-        break;
-      case 'categorias-articulos':
-        repo = this.categoriaArticuloRepo;
-        break;
-      case 'bodegas':
-        repo = this.bodegaRepo;
-        break;
-      case 'tipos-movimiento':
-        repo = this.tipoMovimientoRepo;
-        break;
-      default:
-        throw new BadRequestException(`Catálogo desconocido o no editable: '${catalogo}'`);
-    }
+    const repo = this.obtenerRepositorioCatalogo(catalogo, false);
 
     const entidad = await repo.findOne({ where: { id } });
     if (!entidad) {
@@ -968,14 +1147,24 @@ export class ParametrosService {
 
     // Si se intenta modificar el código y ya está en uso, bloquear la mutación del código
     if (dto.codigo && dto.codigo.trim().toUpperCase() !== entidad.codigo.toUpperCase()) {
-      const conteos = await this.consultarConteosUso(catalogo);
-      const conteo = conteos.get(entidad.codigo.toUpperCase()) || 0;
+      const nuevoCodigo = dto.codigo.trim().toUpperCase();
+      const conteos = await this.consultarConteosUso(catalogo, entidad.empresa_id || undefined);
+      const conteo = this.calcularConteoEntidad(catalogo, entidad, conteos);
       if (conteo > 0) {
         throw new BadRequestException(
           `No es posible cambiar el código '${entidad.codigo}' a '${dto.codigo}' porque está asociado a ${conteo} registro(s) en el sistema. Puede modificar su denominación o atributos.`
         );
       }
-      entidad.codigo = dto.codigo.trim().toUpperCase();
+      const duplicado = await repo.findOne({
+        where: {
+          codigo: nuevoCodigo,
+          empresa_id: entidad.empresa_id ? entidad.empresa_id : IsNull(),
+        },
+      });
+      if (duplicado && duplicado.id !== entidad.id) {
+        throw new ConflictException(`Ya existe otro registro en '${catalogo}' con código '${nuevoCodigo}'.`);
+      }
+      entidad.codigo = nuevoCodigo;
     }
 
     if (dto.nombre && dto.nombre.trim().length > 0) {
@@ -1026,7 +1215,50 @@ export class ParametrosService {
     if (dto.afecta_costo_promedio !== undefined) {
       entidad.afecta_costo_promedio = dto.afecta_costo_promedio;
     }
+    if (dto.vida_util_sugerida_meses !== undefined) {
+      entidad.vida_util_sugerida_meses = dto.vida_util_sugerida_meses ?? null;
+    }
 
-    return await repo.save(entidad);
+    const guardado = await repo.save(entidad);
+
+    // Sincronizar etiqueta denormalizada en ActivoFijo cuando se actualiza la ubicación física
+    if (
+      catalogo.toLowerCase() === 'ubicaciones-activos' &&
+      this.dataSource &&
+      typeof this.dataSource.getRepository === 'function'
+    ) {
+      await this.dataSource
+        .getRepository(ActivoFijo)
+        .update({ ubicacion_id: guardado.id }, { ubicacion_fisica: guardado.nombre })
+        .catch(() => null);
+    }
+
+    return guardado;
+  }
+
+  // ==========================================
+  // ELIMINACIÓN FÍSICA DE REGISTROS PERSONALIZADOS NO ASOCIADOS
+  // ==========================================
+
+  async eliminarParametro(catalogo: string, id: string): Promise<{ mensaje: string }> {
+    const repo = this.obtenerRepositorioCatalogo(catalogo, false);
+    const entidad = await repo.findOne({ where: { id } });
+    if (!entidad) {
+      throw new NotFoundException(`Registro no encontrado en ${catalogo}`);
+    }
+    if (entidad.es_sistema) {
+      throw new BadRequestException(
+        `El parámetro oficial '${entidad.nombre}' (${entidad.codigo}) es del sistema y no puede eliminarse; puede inactivarlo/anularlo si no tiene usos asociados.`,
+      );
+    }
+    const conteos = await this.consultarConteosUso(catalogo, entidad.empresa_id || undefined);
+    const conteo = this.calcularConteoEntidad(catalogo, entidad, conteos);
+    if (conteo > 0) {
+      throw new BadRequestException(
+        `No es posible eliminar el parámetro '${entidad.nombre}' (${entidad.codigo}): actualmente está asociado a ${conteo} registro(s) en el sistema.`,
+      );
+    }
+    await repo.remove(entidad);
+    return { mensaje: `Parámetro '${entidad.nombre}' eliminado correctamente.` };
   }
 }

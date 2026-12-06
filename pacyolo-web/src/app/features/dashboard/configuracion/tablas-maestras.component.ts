@@ -1,6 +1,7 @@
-import { Component, OnInit, inject, signal, computed } from '@angular/core';
+import { Component, OnInit, inject, signal, effect } from '@angular/core';
 import { CommonModule } from '@angular/common';
 import { FormsModule } from '@angular/forms';
+import { ActivatedRoute } from '@angular/router';
 import {
   ParametrosService,
   ParametroItem,
@@ -22,11 +23,13 @@ export type CatalogoTipo =
   | 'unidades-medida'
   | 'categorias-articulos'
   | 'bodegas'
-  | 'tipos-movimiento';
+  | 'tipos-movimiento'
+  | 'categorias-activos'
+  | 'ubicaciones-activos';
 
 export interface CatalogoConfig {
   id: CatalogoTipo;
-  grupoId: 'terceros' | 'contabilidad' | 'geografia' | 'inventarios';
+  grupoId: 'terceros' | 'contabilidad' | 'geografia' | 'inventarios' | 'activos-fijos';
   nombre: string;
   descripcion: string;
   icono: string;
@@ -34,7 +37,7 @@ export interface CatalogoConfig {
 }
 
 export interface GrupoConfig {
-  id: 'terceros' | 'contabilidad' | 'geografia' | 'inventarios';
+  id: 'terceros' | 'contabilidad' | 'geografia' | 'inventarios' | 'activos-fijos';
   nombre: string;
   icono: string;
   descripcion: string;
@@ -263,6 +266,9 @@ export interface GrupoConfig {
                           <span *ngIf="item.naturaleza" class="px-1.5 py-0.5 rounded text-[9px] font-bold uppercase" [class]="item.naturaleza === 'ENTRADA' ? 'bg-emerald-500/20 text-emerald-300' : (item.naturaleza === 'SALIDA' ? 'bg-rose-500/20 text-rose-300' : 'bg-cyan-500/20 text-cyan-300')">
                             {{ item.naturaleza }}
                           </span>
+                          <span *ngIf="item.vida_util_sugerida_meses" class="font-mono text-indigo-300 mr-2">
+                            Vida útil sugerida: <b>{{ item.vida_util_sugerida_meses }} meses</b>
+                          </span>
                         </td>
                         <td class="py-3 px-4 text-center">
                           <span
@@ -304,7 +310,7 @@ export interface GrupoConfig {
                                 type="button"
                                 (click)="alternarEstado(item)"
                                 [disabled]="item.en_uso"
-                                [title]="item.en_uso ? 'Asociado a ' + item.conteo_usos + ' registro(s) en el sistema. No se puede inactivar.' : 'Inactivar parámetro'"
+                                [title]="item.en_uso ? 'Asociado a ' + item.conteo_usos + ' registro(s) en el sistema. No se puede anular/inactivar.' : 'Anular / Inactivar parámetro'"
                                 class="px-2.5 py-1 text-xs rounded-lg border transition inline-flex items-center gap-1"
                                 [class]="item.en_uso 
                                   ? 'opacity-50 cursor-not-allowed bg-slate-800 text-slate-400 border-slate-700 select-none' 
@@ -314,7 +320,7 @@ export interface GrupoConfig {
                                   <span class="text-[10px]">🔒</span>
                                   <span>Bloqueado</span>
                                 } @else {
-                                  <span>Inactivar</span>
+                                  <span>Anular</span>
                                 }
                               </button>
                             } @else {
@@ -325,6 +331,21 @@ export interface GrupoConfig {
                                 title="Reactivar parámetro para nuevas operaciones"
                               >
                                 <span>Reactivar</span>
+                              </button>
+                            }
+
+                            @if (!item.es_sistema) {
+                              <button
+                                type="button"
+                                (click)="eliminarItem(item)"
+                                [disabled]="item.en_uso"
+                                [title]="item.en_uso ? 'Asociado a ' + item.conteo_usos + ' registro(s). No se puede eliminar.' : 'Eliminar registro personalizado'"
+                                class="px-2 py-1 text-xs rounded-lg border transition inline-flex items-center gap-1"
+                                [class]="item.en_uso
+                                  ? 'opacity-40 cursor-not-allowed bg-slate-800 text-slate-500 border-slate-700 select-none'
+                                  : 'text-rose-400 hover:bg-rose-950/40 border-rose-800/40 cursor-pointer'"
+                              >
+                                <span>🗑️</span>
                               </button>
                             }
                           </div>
@@ -440,15 +461,17 @@ export interface GrupoConfig {
             <div>
               <div class="flex items-center justify-between mb-1">
                 <label class="block font-semibold text-slate-300">Código Único (Mnemónico) *</label>
-                @if (esEdicion()) {
-                  <span class="text-[10px] text-amber-400 font-mono">🔒 Inmutable una vez creado</span>
+                @if (esEdicion() && (nuevoRegistro.en_uso || nuevoRegistro.es_sistema)) {
+                  <span class="text-[10px] text-amber-400 font-mono">
+                    {{ nuevoRegistro.en_uso ? '🔒 Asociado (' + nuevoRegistro.conteo_usos + ' usos)' : '🔒 Código de sistema' }}
+                  </span>
                 }
               </div>
               <input
                 type="text"
                 [(ngModel)]="nuevoRegistro.codigo"
-                [disabled]="esEdicion()"
-                [class]="esEdicion() ? 'opacity-50 cursor-not-allowed bg-slate-900 border-slate-800 select-none' : 'bg-slate-950 focus:border-indigo-500'"
+                [disabled]="esEdicion() && (nuevoRegistro.en_uso || nuevoRegistro.es_sistema)"
+                [class]="esEdicion() && (nuevoRegistro.en_uso || nuevoRegistro.es_sistema) ? 'opacity-50 cursor-not-allowed bg-slate-900 border-slate-800 select-none' : 'bg-slate-950 focus:border-indigo-500'"
                 placeholder="Ej: PPT o CHEQUE_GERENCIA"
                 class="w-full border border-slate-800 rounded-xl px-3 py-2 text-white font-mono uppercase focus:outline-none"
               />
@@ -565,14 +588,14 @@ export interface GrupoConfig {
               </div>
             </div>
 
-            <!-- Campos específicos: Bodegas -->
-            <div *ngIf="catalogoActivo === 'bodegas'" class="space-y-3">
+            <!-- Campos específicos: Bodegas o Ubicaciones Físicas de Activos -->
+            <div *ngIf="catalogoActivo === 'bodegas' || catalogoActivo === 'ubicaciones-activos'" class="space-y-3">
               <div>
                 <label class="block font-semibold text-slate-300 mb-1">Responsable / Encargado</label>
                 <input
                   type="text"
                   [(ngModel)]="nuevoRegistro.responsable"
-                  placeholder="Ej: Carlos Pérez (Jefe de Almacén)"
+                  placeholder="Ej: Carlos Pérez (Jefe de Área)"
                   class="w-full bg-slate-950 border border-slate-800 rounded-xl px-3 py-2 text-white focus:outline-none focus:border-indigo-500"
                 />
               </div>
@@ -581,8 +604,22 @@ export interface GrupoConfig {
                 <input
                   type="text"
                   [(ngModel)]="nuevoRegistro.direccion"
-                  placeholder="Ej: Calle 10 # 45-20 Zona Industrial"
+                  placeholder="Ej: Sede Principal — Piso 2 Oficina TI"
                   class="w-full bg-slate-950 border border-slate-800 rounded-xl px-3 py-2 text-white focus:outline-none focus:border-indigo-500"
+                />
+              </div>
+            </div>
+
+            <!-- Campos específicos: Categorías de Activos Fijos -->
+            <div *ngIf="catalogoActivo === 'categorias-activos'" class="space-y-3">
+              <div>
+                <label class="block font-semibold text-slate-300 mb-1">Vida Útil Sugerida NIIF (Meses)</label>
+                <input
+                  type="number"
+                  min="1"
+                  [(ngModel)]="nuevoRegistro.vida_util_sugerida_meses"
+                  placeholder="Ej: 60 (5 años)"
+                  class="w-full bg-slate-950 border border-slate-800 rounded-xl px-3 py-2 text-white font-mono focus:outline-none focus:border-indigo-500"
                 />
               </div>
             </div>
@@ -668,6 +705,12 @@ export class TablasMaestrasComponent implements OnInit {
       nombre: 'Inventarios & Abastecimiento',
       icono: '📦',
       descripcion: 'Unidades de medida, bodegas, categorías de producto y tipos de movimientos',
+    },
+    {
+      id: 'activos-fijos',
+      nombre: 'Activos Fijos (NIC 16)',
+      icono: '🏢',
+      descripcion: 'Categorías contables/NIIF de PPE y ubicaciones físicas de custodia',
     },
   ];
 
@@ -758,6 +801,20 @@ export class TablasMaestrasComponent implements OnInit {
       descripcion: 'Clasificación de movimientos de almacén (Entrada Compra, Ajustes, Mermas, Traslados)',
       icono: '🔄',
     },
+    {
+      id: 'categorias-activos',
+      grupoId: 'activos-fijos',
+      nombre: 'Categorías de Activos Fijos',
+      descripcion: 'Clasificación NIIF de Propiedad, Planta y Equipo con vida útil sugerida',
+      icono: '🏷️',
+    },
+    {
+      id: 'ubicaciones-activos',
+      grupoId: 'activos-fijos',
+      nombre: 'Ubicaciones Físicas (Activos)',
+      descripcion: 'Sedes, oficinas, plantas y responsables físicos asignados a activos fijos',
+      icono: '📍',
+    },
   ];
 
   nuevoRegistro: any = {
@@ -776,13 +833,28 @@ export class TablasMaestrasComponent implements OnInit {
     direccion: '',
     naturaleza: 'ENTRADA',
     afecta_costo_promedio: true,
+    vida_util_sugerida_meses: 60,
   };
 
   private parametrosService = inject(ParametrosService);
   private authService = inject(AuthService);
   private notificationService = inject(NotificationService);
+  private route = inject(ActivatedRoute);
+
+  constructor() {
+    effect(() => {
+      const emp = this.authService.empresaActiva();
+      if (emp?.empresa_id) {
+        this.cargarDatos();
+      }
+    });
+  }
 
   ngOnInit(): void {
+    const qp = this.route.snapshot.queryParamMap.get('catalogo') as CatalogoTipo | null;
+    if (qp && this.catalogos.some((c) => c.id === qp)) {
+      this.catalogoActivo = qp;
+    }
     this.cargarDatos();
   }
 
@@ -865,6 +937,12 @@ export class TablasMaestrasComponent implements OnInit {
       case 'tipos-movimiento':
         obs = this.parametrosService.obtenerTiposMovimiento();
         break;
+      case 'categorias-activos':
+        obs = this.parametrosService.obtenerCategoriasActivos();
+        break;
+      case 'ubicaciones-activos':
+        obs = this.parametrosService.obtenerUbicacionesActivos();
+        break;
     }
 
     if (obs) {
@@ -930,14 +1008,42 @@ export class TablasMaestrasComponent implements OnInit {
     });
   }
 
-  alternarEstado(item: ParametroItem): void {
+  async alternarEstado(item: ParametroItem): Promise<void> {
     const nuevoEstado = !item.activo;
+    if (!nuevoEstado) {
+      const ok = await this.notificationService.confirm({
+        title: 'Anular / Inactivar Parámetro',
+        message: `¿Desea anular/inactivar '${item.nombre}' (${item.codigo})? No podrá utilizarse en nuevos registros hasta reactivarlo.`,
+        confirmText: 'Sí, anular/inactivar',
+        intent: 'warning',
+      });
+      if (!ok) return;
+    }
+
     this.parametrosService.cambiarEstado(this.catalogoActivo, item.id, nuevoEstado).subscribe({
       next: () => {
-        this.notificationService.info(`Parámetro marcado como ${nuevoEstado ? 'activo' : 'inactivo'}.`);
+        this.notificationService.info(`Parámetro marcado como ${nuevoEstado ? 'activo' : 'anulado/inactivo'}.`);
         this.cargarDatos();
       },
       error: (err) => this.notificationService.error(err.error?.message || 'Error cambiando estado.'),
+    });
+  }
+
+  async eliminarItem(item: ParametroItem): Promise<void> {
+    const ok = await this.notificationService.confirm({
+      title: 'Eliminar Parámetro Personalizado',
+      message: `¿Confirmas eliminar permanentemente '${item.nombre}' (${item.codigo})? Esta acción solo procede si no tiene registros asociados.`,
+      confirmText: 'Eliminar',
+      intent: 'danger',
+    });
+    if (!ok) return;
+
+    this.parametrosService.eliminarParametro(this.catalogoActivo, item.id).subscribe({
+      next: (res) => {
+        this.notificationService.success(res.mensaje || 'Parámetro eliminado.');
+        this.cargarDatos();
+      },
+      error: (err) => this.notificationService.error(err.error?.message || 'No fue posible eliminar.'),
     });
   }
 
@@ -960,6 +1066,8 @@ export class TablasMaestrasComponent implements OnInit {
       direccion: item.direccion || '',
       naturaleza: item.naturaleza || 'ENTRADA',
       afecta_costo_promedio: item.afecta_costo_promedio !== undefined ? !!item.afecta_costo_promedio : true,
+      vida_util_sugerida_meses: item.vida_util_sugerida_meses ?? null,
+      es_sistema: !!item.es_sistema,
       en_uso: !!item.en_uso,
       conteo_usos: item.conteo_usos || 0,
     };
@@ -986,6 +1094,8 @@ export class TablasMaestrasComponent implements OnInit {
       direccion: '',
       naturaleza: 'ENTRADA',
       afecta_costo_promedio: true,
+      vida_util_sugerida_meses: this.catalogoActivo === 'categorias-activos' ? 60 : null,
+      es_sistema: false,
       en_uso: false,
       conteo_usos: 0,
     };
@@ -1009,48 +1119,71 @@ export class TablasMaestrasComponent implements OnInit {
 
     // Si estamos en modo edición, llamar a actualizarParametro con payload limpio
     if (this.esEdicion() && this.idEditando()) {
-      const payloadUpdate: any = {
-        nombre: this.nuevoRegistro.nombre?.trim(),
-      };
+      let payloadUpdate: any;
+      const canEditCodigo = !this.nuevoRegistro.en_uso && !this.nuevoRegistro.es_sistema && this.nuevoRegistro.codigo;
 
-      if (this.nuevoRegistro.codigo_dian !== undefined) {
-        payloadUpdate.codigo_dian = this.nuevoRegistro.codigo_dian ? this.nuevoRegistro.codigo_dian.trim() : null;
-      }
-      if (this.nuevoRegistro.aplica_digito_verificacion !== undefined) {
-        payloadUpdate.aplica_digito_verificacion = !!this.nuevoRegistro.aplica_digito_verificacion;
-      }
-      if (this.nuevoRegistro.exige_razon_social !== undefined) {
-        payloadUpdate.exige_razon_social = !!this.nuevoRegistro.exige_razon_social;
-      }
-      if (this.nuevoRegistro.codigo_responsabilidad_dian !== undefined) {
-        payloadUpdate.codigo_responsabilidad_dian = this.nuevoRegistro.codigo_responsabilidad_dian ? this.nuevoRegistro.codigo_responsabilidad_dian.trim() : null;
-      }
-      if (this.nuevoRegistro.prefijo !== undefined) {
-        payloadUpdate.prefijo = this.nuevoRegistro.prefijo ? this.nuevoRegistro.prefijo.trim() : null;
-      }
-      if (this.nuevoRegistro.exige_referencia !== undefined) {
-        payloadUpdate.exige_referencia = !!this.nuevoRegistro.exige_referencia;
-      }
-      if (this.nuevoRegistro.cuenta_inventario !== undefined) {
-        payloadUpdate.cuenta_inventario = this.nuevoRegistro.cuenta_inventario ? this.nuevoRegistro.cuenta_inventario.trim() : null;
-      }
-      if (this.nuevoRegistro.cuenta_costo_venta !== undefined) {
-        payloadUpdate.cuenta_costo_venta = this.nuevoRegistro.cuenta_costo_venta ? this.nuevoRegistro.cuenta_costo_venta.trim() : null;
-      }
-      if (this.nuevoRegistro.cuenta_gasto !== undefined) {
-        payloadUpdate.cuenta_gasto = this.nuevoRegistro.cuenta_gasto ? this.nuevoRegistro.cuenta_gasto.trim() : null;
-      }
-      if (this.nuevoRegistro.responsable !== undefined) {
-        payloadUpdate.responsable = this.nuevoRegistro.responsable ? this.nuevoRegistro.responsable.trim() : null;
-      }
-      if (this.nuevoRegistro.direccion !== undefined) {
-        payloadUpdate.direccion = this.nuevoRegistro.direccion ? this.nuevoRegistro.direccion.trim() : null;
-      }
-      if (this.nuevoRegistro.naturaleza !== undefined) {
-        payloadUpdate.naturaleza = this.nuevoRegistro.naturaleza;
-      }
-      if (this.nuevoRegistro.afecta_costo_promedio !== undefined) {
-        payloadUpdate.afecta_costo_promedio = !!this.nuevoRegistro.afecta_costo_promedio;
+      if (this.catalogoActivo === 'categorias-activos') {
+        payloadUpdate = {
+          nombre: this.nuevoRegistro.nombre?.trim(),
+          ...(canEditCodigo ? { codigo: this.nuevoRegistro.codigo.trim().toUpperCase() } : {}),
+          ...(this.nuevoRegistro.vida_util_sugerida_meses
+            ? { vida_util_sugerida_meses: Number(this.nuevoRegistro.vida_util_sugerida_meses) }
+            : {}),
+        };
+      } else if (this.catalogoActivo === 'ubicaciones-activos') {
+        payloadUpdate = {
+          nombre: this.nuevoRegistro.nombre?.trim(),
+          ...(canEditCodigo ? { codigo: this.nuevoRegistro.codigo.trim().toUpperCase() } : {}),
+          responsable: this.nuevoRegistro.responsable ? this.nuevoRegistro.responsable.trim() : undefined,
+          direccion: this.nuevoRegistro.direccion ? this.nuevoRegistro.direccion.trim() : undefined,
+        };
+      } else {
+        payloadUpdate = {
+          nombre: this.nuevoRegistro.nombre?.trim(),
+        };
+
+        if (canEditCodigo) {
+          payloadUpdate.codigo = this.nuevoRegistro.codigo.trim().toUpperCase();
+        }
+        if (this.nuevoRegistro.codigo_dian !== undefined) {
+          payloadUpdate.codigo_dian = this.nuevoRegistro.codigo_dian ? this.nuevoRegistro.codigo_dian.trim() : null;
+        }
+        if (this.nuevoRegistro.aplica_digito_verificacion !== undefined) {
+          payloadUpdate.aplica_digito_verificacion = !!this.nuevoRegistro.aplica_digito_verificacion;
+        }
+        if (this.nuevoRegistro.exige_razon_social !== undefined) {
+          payloadUpdate.exige_razon_social = !!this.nuevoRegistro.exige_razon_social;
+        }
+        if (this.nuevoRegistro.codigo_responsabilidad_dian !== undefined) {
+          payloadUpdate.codigo_responsabilidad_dian = this.nuevoRegistro.codigo_responsabilidad_dian ? this.nuevoRegistro.codigo_responsabilidad_dian.trim() : null;
+        }
+        if (this.nuevoRegistro.prefijo !== undefined) {
+          payloadUpdate.prefijo = this.nuevoRegistro.prefijo ? this.nuevoRegistro.prefijo.trim() : null;
+        }
+        if (this.nuevoRegistro.exige_referencia !== undefined) {
+          payloadUpdate.exige_referencia = !!this.nuevoRegistro.exige_referencia;
+        }
+        if (this.nuevoRegistro.cuenta_inventario !== undefined) {
+          payloadUpdate.cuenta_inventario = this.nuevoRegistro.cuenta_inventario ? this.nuevoRegistro.cuenta_inventario.trim() : null;
+        }
+        if (this.nuevoRegistro.cuenta_costo_venta !== undefined) {
+          payloadUpdate.cuenta_costo_venta = this.nuevoRegistro.cuenta_costo_venta ? this.nuevoRegistro.cuenta_costo_venta.trim() : null;
+        }
+        if (this.nuevoRegistro.cuenta_gasto !== undefined) {
+          payloadUpdate.cuenta_gasto = this.nuevoRegistro.cuenta_gasto ? this.nuevoRegistro.cuenta_gasto.trim() : null;
+        }
+        if (this.nuevoRegistro.responsable !== undefined) {
+          payloadUpdate.responsable = this.nuevoRegistro.responsable ? this.nuevoRegistro.responsable.trim() : null;
+        }
+        if (this.nuevoRegistro.direccion !== undefined) {
+          payloadUpdate.direccion = this.nuevoRegistro.direccion ? this.nuevoRegistro.direccion.trim() : null;
+        }
+        if (this.nuevoRegistro.naturaleza !== undefined) {
+          payloadUpdate.naturaleza = this.nuevoRegistro.naturaleza;
+        }
+        if (this.nuevoRegistro.afecta_costo_promedio !== undefined) {
+          payloadUpdate.afecta_costo_promedio = !!this.nuevoRegistro.afecta_costo_promedio;
+        }
       }
 
       this.parametrosService
@@ -1069,13 +1202,33 @@ export class TablasMaestrasComponent implements OnInit {
       return;
     }
 
-    const { en_uso, conteo_usos, ...datosLimpios } = this.nuevoRegistro;
-    const payload = {
-      ...datosLimpios,
-      empresa_id: emp?.empresa_id || undefined,
-      codigo: this.nuevoRegistro.codigo.trim().toUpperCase(),
-      nombre: this.nuevoRegistro.nombre.trim(),
-    };
+    const { en_uso, conteo_usos, es_sistema, ...datosLimpios } = this.nuevoRegistro;
+    let payload: any;
+    if (this.catalogoActivo === 'categorias-activos') {
+      payload = {
+        empresa_id: emp?.empresa_id || undefined,
+        codigo: this.nuevoRegistro.codigo.trim().toUpperCase(),
+        nombre: this.nuevoRegistro.nombre.trim(),
+        ...(this.nuevoRegistro.vida_util_sugerida_meses
+          ? { vida_util_sugerida_meses: Number(this.nuevoRegistro.vida_util_sugerida_meses) }
+          : {}),
+      };
+    } else if (this.catalogoActivo === 'ubicaciones-activos') {
+      payload = {
+        empresa_id: emp?.empresa_id || undefined,
+        codigo: this.nuevoRegistro.codigo.trim().toUpperCase(),
+        nombre: this.nuevoRegistro.nombre.trim(),
+        ...(this.nuevoRegistro.responsable?.trim() ? { responsable: this.nuevoRegistro.responsable.trim() } : {}),
+        ...(this.nuevoRegistro.direccion?.trim() ? { direccion: this.nuevoRegistro.direccion.trim() } : {}),
+      };
+    } else {
+      payload = {
+        ...datosLimpios,
+        empresa_id: emp?.empresa_id || undefined,
+        codigo: this.nuevoRegistro.codigo.trim().toUpperCase(),
+        nombre: this.nuevoRegistro.nombre.trim(),
+      };
+    }
 
     let obs;
     switch (this.catalogoActivo) {
@@ -1108,6 +1261,12 @@ export class TablasMaestrasComponent implements OnInit {
         break;
       case 'tipos-movimiento':
         obs = this.parametrosService.crearTipoMovimiento(payload);
+        break;
+      case 'categorias-activos':
+        obs = this.parametrosService.crearCategoriaActivo(payload);
+        break;
+      case 'ubicaciones-activos':
+        obs = this.parametrosService.crearUbicacionActivo(payload);
         break;
     }
 

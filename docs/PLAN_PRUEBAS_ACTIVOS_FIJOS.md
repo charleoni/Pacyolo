@@ -27,7 +27,25 @@ Este plan cubre de extremo a extremo todas las operaciones posibles en el módul
 
 ---
 
-## Matriz Completa de Pruebas (12 Escenarios)
+## Matriz Completa de Pruebas (13 Escenarios)
+
+### Prueba 0 — CRUD Paramétrico de Categorías y Ubicaciones Físicas e Integridad Referencial
+- **Objetivo:** Verificar que **Categoría** y **Ubicación Física** en Activos Fijos no son campos quemados ni texto libre desconectado, sino catálogos paramétricos administrados desde **Parámetros del Sistema**, con protección estricta contra anulación, eliminación o mutación de código cuando están asociados a un activo.
+- **Dónde:** `Configuración → Parámetros del Sistema` (`/dashboard/parametros`) → Grupo **🏢 Activos Fijos (NIC 16)**:
+  1. **Categorías de Activos Fijos** (`categorías-activos`):
+     - Clic en **+ Nuevo Registro** → Código `EQUIPO_LAB`, Nombre `Equipos de Laboratorio QA`, Vida útil sugerida `48` meses → **Guardar**.
+     - Probar **✏️ Editar** (antes de asociar): cambiar nombre a `Equipos Especiales QA` y guardar → luego regresar a `Equipos de Laboratorio QA`.
+     - Probar **Anular** y luego **Reactivar** en una segunda categoría de prueba sin usos (`TEMP_CAT`, `Categoría Temporal`), confirmando que mientras está inactiva **no aparece** en el selector del formulario de Activos Fijos, y que **🗑️ Eliminar** funciona cuando no es oficial del sistema ni tiene asociaciones.
+  2. **Ubicaciones Físicas (Activos)** (`ubicaciones-activos`):
+     - Clic en **+ Nuevo Registro** → Código `LAB-QA`, Nombre `Laboratorio QA Piso 2`, Responsable `Ana María Gómez`, Dirección `Torre B - Piso 2` → **Guardar**.
+- **Prueba de Integridad Referencial (al asociar en Activos Fijos):**
+  1. Ir a `Contabilidad → Activos Fijos → + Nuevo Activo` y seleccionar Categoría `EQUIPO_LAB` (observar que sugiere `48` meses de vida útil automáticamente) y Ubicación Física `LAB-QA`. Guardar un activo (o usar `ACT-QA-01` de la Prueba 1).
+  2. Regresar a `Parámetros del Sistema → Activos Fijos (NIC 16)`:
+     - **Esperado:** Tanto `EQUIPO_LAB` como `LAB-QA` muestran el badge **`1 en uso`**.
+     - El botón de anulación muestra **`🔒 Bloqueado`** y está deshabilitado (`disabled`), el botón **`🗑️` (Eliminar)** queda bloqueado, y el backend (`PATCH /parametros/.../estado` o `POST .../anular` o `DELETE`) responde `400 Bad Request` si se intenta invocar directamente.
+     - Al pulsar **✏️ Editar** sobre la ubicación asociada, el campo **Código** está protegido (`🔒 Asociado (1 usos)`), mientras que editar el **Nombre** o **Responsable** actualiza correctamente y sincroniza el nombre visible en los activos vinculados.
+
+---
 
 ### Prueba 1 — Alta de Activo con Contabilización Automática (`CAU`) y Validación Contable
 - **Objetivo:** Verificar que al adquirir e incorporar un activo nuevo desde el ERP, nazca tanto su ficha técnica como el comprobante contable `CAU`, evitando descuadres en Auditoría Enterprise.

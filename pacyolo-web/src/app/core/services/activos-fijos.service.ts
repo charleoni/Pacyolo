@@ -9,7 +9,11 @@ export interface ActivoFijoItem {
   codigo_placa: string;
   nombre: string;
   descripcion?: string;
+  categoria_id?: string | null;
+  categoria_ref?: { id: string; codigo: string; nombre: string; vida_util_sugerida_meses?: number | null } | null;
   categoria: string;
+  ubicacion_id?: string | null;
+  ubicacion_ref?: { id: string; codigo: string; nombre: string; responsable?: string | null; direccion?: string | null } | null;
   ubicacion_fisica?: string;
   factura_compra_ref?: string;
   fecha_adquisicion: string;

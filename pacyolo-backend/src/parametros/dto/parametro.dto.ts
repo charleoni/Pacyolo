@@ -344,6 +344,72 @@ export class CreateTipoMovimientoDto {
   activo?: boolean;
 }
 
+export class CreateCategoriaActivoDto {
+  @ApiPropertyOptional({ description: 'ID de la empresa tenant (null = global)' })
+  @IsOptional()
+  @IsUUID()
+  empresa_id?: string;
+
+  @ApiProperty({ example: 'EQUIPO_MEDICO' })
+  @IsString()
+  @IsNotEmpty()
+  @MaxLength(50)
+  codigo: string;
+
+  @ApiProperty({ example: 'Equipos Médicos y Científicos' })
+  @IsString()
+  @IsNotEmpty()
+  @MaxLength(120)
+  nombre: string;
+
+  @ApiPropertyOptional({ example: 60, description: 'Vida útil sugerida NIIF en meses' })
+  @IsOptional()
+  @IsNumber()
+  @Min(1)
+  vida_util_sugerida_meses?: number | null;
+
+  @ApiPropertyOptional({ default: true })
+  @IsOptional()
+  @IsBoolean()
+  activo?: boolean;
+}
+
+export class CreateUbicacionActivoDto {
+  @ApiPropertyOptional({ description: 'ID de la empresa tenant (null = global)' })
+  @IsOptional()
+  @IsUUID()
+  empresa_id?: string;
+
+  @ApiProperty({ example: 'PISO-3-TI' })
+  @IsString()
+  @IsNotEmpty()
+  @MaxLength(50)
+  codigo: string;
+
+  @ApiProperty({ example: 'Oficina Principal — Piso 3 Tecnología' })
+  @IsString()
+  @IsNotEmpty()
+  @MaxLength(150)
+  nombre: string;
+
+  @ApiPropertyOptional({ example: 'Coordinador TI' })
+  @IsOptional()
+  @IsString()
+  @MaxLength(150)
+  responsable?: string;
+
+  @ApiPropertyOptional({ example: 'Cra 15 # 93-40 Piso 3' })
+  @IsOptional()
+  @IsString()
+  @MaxLength(200)
+  direccion?: string;
+
+  @ApiPropertyOptional({ default: true })
+  @IsOptional()
+  @IsBoolean()
+  activo?: boolean;
+}
+
 export class UpdateEstadoParametroDto {
   @ApiProperty({ example: true })
   @IsBoolean()
@@ -459,4 +525,10 @@ export class UpdateParametroDto {
   @IsOptional()
   @IsBoolean()
   afecta_costo_promedio?: boolean;
+
+  @ApiPropertyOptional({ example: 60 })
+  @IsOptional()
+  @IsNumber()
+  @Min(1)
+  vida_util_sugerida_meses?: number | null;
 }

@@ -11,6 +11,8 @@ describe('ActivosFijosService — Propiedad, Planta y Equipo NIC 16 / NIC 36', (
   let mockDepRepo: any;
   let mockMovRepo: any;
   let mockPucRepo: any;
+  let mockCatRepo: any;
+  let mockUbiRepo: any;
   let mockAsientosService: any;
   let mockAuditoriaService: any;
 
@@ -68,6 +70,34 @@ describe('ActivosFijosService — Propiedad, Planta y Equipo NIC 16 / NIC 36', (
     mockAuditoriaService = {
       registrarLog: vi.fn().mockResolvedValue(null),
     };
+    mockCatRepo = {
+      count: vi.fn().mockResolvedValue(1),
+      findOne: vi.fn(async ({ where }: any) => ({
+        id: Array.isArray(where) ? where[0].id : where.id || 'cat-computo',
+        codigo: Array.isArray(where) ? 'EQUIPO_COMPUTO' : where.codigo || 'EQUIPO_COMPUTO',
+        nombre: 'Equipo de Cómputo',
+        activo: true,
+      })),
+    };
+    mockUbiRepo = {
+      count: vi.fn().mockResolvedValue(1),
+      findOne: vi.fn(async ({ where }: any) => ({
+        id: Array.isArray(where) ? where[0].id : where.id || 'ubi-sede',
+        codigo: 'SEDE-PRIN',
+        nombre: 'Sede Principal',
+        activo: true,
+      })),
+      createQueryBuilder: vi.fn().mockReturnValue({
+        where: vi.fn().mockReturnThis(),
+        andWhere: vi.fn().mockReturnThis(),
+        getOne: vi.fn().mockResolvedValue({
+          id: 'ubi-sede',
+          codigo: 'SEDE-PRIN',
+          nombre: 'Sede Norte Piso 3',
+          activo: true,
+        }),
+      }),
+    };
 
     service = new ActivosFijosService(
       mockActivoRepo,
@@ -76,6 +106,10 @@ describe('ActivosFijosService — Propiedad, Planta y Equipo NIC 16 / NIC 36', (
       mockPucRepo,
       mockAsientosService,
       mockAuditoriaService,
+      undefined,
+      undefined,
+      mockCatRepo,
+      mockUbiRepo,
     );
   });
 
@@ -348,6 +382,57 @@ describe('ActivosFijosService — Propiedad, Planta y Equipo NIC 16 / NIC 36', (
         costo_adquisicion: 1000000,
         valor_salvamento: 1000000,
         vida_util_meses: 12,
+        cuenta_activo_id: 'puc-15',
+        cuenta_depreciacion_gasto_id: 'puc-5160',
+        cuenta_depreciacion_acumulada_id: 'puc-1592',
+      }),
+    ).rejects.toThrow(BadRequestException);
+  });
+
+  it('debe rechazar asignar una categoría o ubicación física inactiva/anulada', async () => {
+    mockCatRepo.findOne.mockResolvedValueOnce({
+      id: 'cat-inactiva',
+      codigo: 'OBSOLETA',
+      nombre: 'Categoría Inactiva',
+      activo: false,
+    });
+
+    await expect(
+      service.crearActivo({
+        empresa_id: 'emp-1',
+        codigo_placa: 'AF-003',
+        nombre: 'Laptop',
+        categoria_id: 'cat-inactiva',
+        fecha_adquisicion: '2026-10-01',
+        fecha_inicio_depreciacion: '2026-10-01',
+        costo_adquisicion: 2000000,
+        valor_salvamento: 0,
+        vida_util_meses: 36,
+        cuenta_activo_id: 'puc-15',
+        cuenta_depreciacion_gasto_id: 'puc-5160',
+        cuenta_depreciacion_acumulada_id: 'puc-1592',
+      }),
+    ).rejects.toThrow(BadRequestException);
+
+    mockUbiRepo.findOne.mockResolvedValueOnce({
+      id: 'ubi-inactiva',
+      codigo: 'BOD-OLD',
+      nombre: 'Bodega Cerrada',
+      activo: false,
+    });
+
+    await expect(
+      service.crearActivo({
+        empresa_id: 'emp-1',
+        codigo_placa: 'AF-004',
+        nombre: 'Laptop',
+        categoria_id: 'cat-computo',
+        ubicacion_id: 'ubi-inactiva',
+        fecha_adquisicion: '2026-10-01',
+        fecha_inicio_depreciacion: '2026-10-01',
+        costo_adquisicion: 2000000,
+        valor_salvamento: 0,
+        vida_util_meses: 36,
         cuenta_activo_id: 'puc-15',
         cuenta_depreciacion_gasto_id: 'puc-5160',
         cuenta_depreciacion_acumulada_id: 'puc-1592',
