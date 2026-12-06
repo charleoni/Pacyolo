@@ -8,13 +8,18 @@ import {
   ParseUUIDPipe,
   Request,
   BadRequestException,
+  UseGuards,
 } from '@nestjs/common';
-import { ApiTags, ApiOperation, ApiResponse, ApiQuery } from '@nestjs/swagger';
+import { ApiTags, ApiOperation, ApiResponse, ApiQuery, ApiBearerAuth } from '@nestjs/swagger';
+import { JwtAuthGuard } from '../auth/jwt-auth.guard.js';
+import { RolesGuard } from '../auth/roles.guard.js';
 import { PucService } from './puc.service.js';
 import { CreatePucCuentaDto } from './dto/create-puc-cuenta.dto.js';
 import { PucCuenta } from './entities/puc.entity.js';
 
 @ApiTags('PUC (Plan Único de Cuentas NIIF)')
+@ApiBearerAuth()
+@UseGuards(JwtAuthGuard, RolesGuard)
 @Controller('puc')
 export class PucController {
   constructor(private readonly pucService: PucService) {}

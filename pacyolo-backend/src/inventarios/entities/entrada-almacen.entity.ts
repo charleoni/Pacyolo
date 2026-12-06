@@ -10,6 +10,7 @@ import {
   OneToMany,
   JoinColumn,
 } from 'typeorm';
+import { Empresa } from '../../empresas/entities/empresa.entity.js';
 import { Tercero } from '../../terceros/entities/tercero.entity.js';
 import { Bodega } from '../../parametros/entities/bodega.entity.js';
 import { TipoMovimiento } from '../../parametros/entities/tipo-movimiento.entity.js';
@@ -21,6 +22,7 @@ export type EstadoEntradaAlmacen = 'CONFIRMADA' | 'ANULADA';
 
 @Entity({ name: 'inv_entradas_almacen', schema: 'core' })
 @Unique(['empresa_id', 'numero_entrada'])
+@Index(['empresa_id', 'fecha_entrada'])
 export class EntradaAlmacen {
   @PrimaryGeneratedColumn('uuid')
   id: string;
@@ -28,6 +30,10 @@ export class EntradaAlmacen {
   @Column({ type: 'uuid' })
   @Index()
   empresa_id: string;
+
+  @ManyToOne(() => Empresa, { onDelete: 'RESTRICT' })
+  @JoinColumn({ name: 'empresa_id' })
+  empresa: Empresa;
 
   @Column({ type: 'varchar', length: 30 })
   numero_entrada: string; // ej: EA-0001
@@ -57,6 +63,7 @@ export class EntradaAlmacen {
   bodega: Bodega;
 
   @Column({ type: 'uuid', nullable: true })
+  @Index()
   tipo_movimiento_id: string | null;
 
   @ManyToOne(() => TipoMovimiento, { eager: true, nullable: true, onDelete: 'SET NULL' })

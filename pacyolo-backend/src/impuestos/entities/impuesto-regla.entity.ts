@@ -53,6 +53,7 @@ export class ImpuestoRegla {
   base_minima: number; // En pesos colombianos (COP). Ej: 1270000 para compras declarantes
 
   @Column({ type: 'uuid' })
+  @Index()
   cuenta_credito_id: string;
 
   @ManyToOne(() => PucCuenta)
@@ -60,6 +61,7 @@ export class ImpuestoRegla {
   cuenta_credito: PucCuenta;
 
   @Column({ type: 'uuid', nullable: true })
+  @Index()
   cuenta_debito_id: string | null;
 
   @ManyToOne(() => PucCuenta, { nullable: true })

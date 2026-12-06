@@ -6,8 +6,11 @@ import {
   Param,
   Query,
   ParseUUIDPipe,
+  UseGuards,
 } from '@nestjs/common';
-import { ApiTags, ApiOperation, ApiResponse, ApiParam } from '@nestjs/swagger';
+import { ApiTags, ApiOperation, ApiResponse, ApiParam, ApiBearerAuth } from '@nestjs/swagger';
+import { JwtAuthGuard } from '../auth/jwt-auth.guard.js';
+import { RolesGuard } from '../auth/roles.guard.js';
 import { CxpService } from './cxp.service.js';
 import { CausarFacturaCxpDto } from './dto/causar-factura-cxp.dto.js';
 import { FilterCxpDto } from './dto/filter-cxp.dto.js';
@@ -16,6 +19,8 @@ import { CuentaPorPagar } from './entities/cuenta-por-pagar.entity.js';
 import { PagoCxp } from './entities/pago-cxp.entity.js';
 
 @ApiTags('Cuentas por Pagar (CxP)')
+@ApiBearerAuth()
+@UseGuards(JwtAuthGuard, RolesGuard)
 @Controller('cxp')
 export class CxpController {
   constructor(private readonly cxpService: CxpService) {}

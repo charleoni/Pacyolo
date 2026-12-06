@@ -167,6 +167,10 @@ export class InventariosService {
   }
 
   async registrarEntradaAlmacen(dto: CreateEntradaAlmacenDto): Promise<EntradaAlmacen> {
+    const empresaIdVal = dto.empresa_id;
+    if (!empresaIdVal) {
+      throw new BadRequestException('empresa_id es obligatorio para registrar una entrada de almacén.');
+    }
     if (!dto.lineas || dto.lineas.length === 0) {
       throw new BadRequestException('La entrada de almacén debe tener al menos una línea de producto.');
     }
@@ -181,7 +185,7 @@ export class InventariosService {
     let numeroEntrada = dto.numero_entrada;
     if (!numeroEntrada) {
       const conteo = await this.entradaRepo.count({
-        where: { empresa_id: dto.empresa_id ? dto.empresa_id : IsNull() },
+        where: { empresa_id: empresaIdVal },
       });
       numeroEntrada = `EA-${String(conteo + 1).padStart(4, '0')}`;
     }
@@ -293,7 +297,7 @@ export class InventariosService {
         // 2. Actualizar saldo por bodega
         let saldoBodega = await queryRunner.manager.findOne(SaldoBodega, {
           where: {
-            empresa_id: dto.empresa_id || '00000000-0000-0000-0000-000000000000',
+            empresa_id: empresaIdVal,
             bodega_id: dto.bodega_id,
             articulo_id: articulo.id,
           },
@@ -313,7 +317,7 @@ export class InventariosService {
 
         if (!saldoBodega) {
           saldoBodega = queryRunner.manager.create(SaldoBodega, {
-            empresa_id: dto.empresa_id || '00000000-0000-0000-0000-000000000000',
+            empresa_id: empresaIdVal,
             bodega_id: dto.bodega_id,
             articulo_id: articulo.id,
             stock_actual: nuevoStockBodega,
@@ -339,7 +343,7 @@ export class InventariosService {
 
         // 4. Registrar movimiento en Kardex inmutable
         const kardex = queryRunner.manager.create(KardexMovimiento, {
-          empresa_id: dto.empresa_id || '00000000-0000-0000-0000-000000000000',
+          empresa_id: empresaIdVal,
           articulo_id: articulo.id,
           bodega_id: dto.bodega_id,
           tipo_movimiento_id: tipoMovId,
@@ -368,7 +372,7 @@ export class InventariosService {
         const conteoPrevias = await queryRunner.manager.count(EntradaAlmacen, {
           where: {
             orden_compra_id: ordenVinculada.id,
-            empresa_id: dto.empresa_id || '00000000-0000-0000-0000-000000000000',
+            empresa_id: empresaIdVal,
           },
         });
         numeroEntrega = conteoPrevias + 1;
@@ -405,7 +409,7 @@ export class InventariosService {
 
       // 6. Crear cabecera EntradaAlmacen
       const entrada = queryRunner.manager.create(EntradaAlmacen, {
-        empresa_id: dto.empresa_id || '00000000-0000-0000-0000-000000000000',
+        empresa_id: empresaIdVal,
         numero_entrada: numeroEntrada,
         orden_compra_id: dto.orden_compra_id || null,
         proveedor_id: dto.proveedor_id,
@@ -440,7 +444,7 @@ export class InventariosService {
             entradasPrevias = await this.entradaRepo.find({
               where: {
                 orden_compra_id: dto.orden_compra_id,
-                empresa_id: dto.empresa_id || '00000000-0000-0000-0000-000000000000',
+                empresa_id: empresaIdVal,
                 estado: 'CONFIRMADA',
               },
             });
@@ -465,7 +469,7 @@ export class InventariosService {
           }
 
           const cxp = await this.cxpService.causarFactura({
-            empresa_id: dto.empresa_id || '00000000-0000-0000-0000-000000000000',
+            empresa_id: empresaIdVal,
             tercero_id: dto.proveedor_id,
             codigo_concepto: 'COMPRA_INVENTARIO',
             numero_factura_proveedor: dto.numero_factura_proveedor,
@@ -568,11 +572,13 @@ export class InventariosService {
   }
 
   async registrarNotaAjuste(dto: CreateNotaAjusteDto): Promise<NotaAjuste> {
+    const empresaIdVal = dto.empresa_id;
+    if (!empresaIdVal) {
+      throw new BadRequestException('empresa_id es obligatorio para registrar una nota de ajuste.');
+    }
     if (!dto.lineas || dto.lineas.length === 0) {
       throw new BadRequestException('La nota de ajuste debe contener al menos una línea.');
     }
-
-    const empresaIdVal = dto.empresa_id || '00000000-0000-0000-0000-000000000000';
     let numeroNota = dto.numero_nota;
     if (!numeroNota) {
       let conteo = await this.notaAjusteRepo.count({
@@ -711,7 +717,7 @@ export class InventariosService {
         // Consultar saldo por bodega antes de mutar
         let saldoBodega = await queryRunner.manager.findOne(SaldoBodega, {
           where: {
-            empresa_id: dto.empresa_id || '00000000-0000-0000-0000-000000000000',
+            empresa_id: empresaIdVal,
             bodega_id: dto.bodega_id,
             articulo_id: articulo.id,
           },
@@ -769,7 +775,7 @@ export class InventariosService {
 
         if (!saldoBodega) {
           saldoBodega = queryRunner.manager.create(SaldoBodega, {
-            empresa_id: dto.empresa_id || '00000000-0000-0000-0000-000000000000',
+            empresa_id: empresaIdVal,
             bodega_id: dto.bodega_id,
             articulo_id: articulo.id,
             stock_actual: nuevoStockBodega,
@@ -793,7 +799,7 @@ export class InventariosService {
         const tm = await queryRunner.manager.findOne(TipoMovimiento, { where: { codigo: codMov } });
 
         const kardex = queryRunner.manager.create(KardexMovimiento, {
-          empresa_id: dto.empresa_id || '00000000-0000-0000-0000-000000000000',
+          empresa_id: empresaIdVal,
           articulo_id: articulo.id,
           bodega_id: dto.bodega_id,
           tipo_movimiento_id: tm ? tm.id : null,
@@ -874,7 +880,7 @@ export class InventariosService {
       }
 
       const nota = queryRunner.manager.create(NotaAjuste, {
-        empresa_id: dto.empresa_id || '00000000-0000-0000-0000-000000000000',
+        empresa_id: empresaIdVal,
         numero_nota: numeroNota,
         bodega_id: dto.bodega_id,
         entrada_almacen_id: dto.entrada_almacen_id || null,
@@ -899,7 +905,7 @@ export class InventariosService {
     // CONTABILIZACIÓN AUTOMÁTICA OBLIGATORIA (ERP & NIIF NIC 2)
     // Generar Comprobante Contable de Ajuste (Tipo AJU) con estricta partida doble
     // =========================================================================
-    const empresaIdContable = dto.empresa_id || entradaVinculada?.empresa_id || '00000000-0000-0000-0000-000000000000';
+    const empresaIdContable = dto.empresa_id || entradaVinculada?.empresa_id || empresaIdVal;
     if (empresaIdContable && totalAjuste > 0) {
       try {
         const lineasContables: CreateAsientoLineaDto[] = [];
@@ -1296,6 +1302,10 @@ export class InventariosService {
     lineas_trasladadas: number;
     mensaje: string;
   }> {
+    const empresaIdVal = dto.empresa_id;
+    if (!empresaIdVal) {
+      throw new BadRequestException('empresa_id es obligatorio para registrar un traslado entre bodegas.');
+    }
     if (!dto.lineas || dto.lineas.length === 0) {
       throw new BadRequestException('El traslado debe contener al menos un artículo.');
     }
@@ -1319,7 +1329,7 @@ export class InventariosService {
     const conteo = await this.kardexRepo.count({
       where: {
         documento_referencia: Like('TR-%'),
-        ...(dto.empresa_id ? { empresa_id: dto.empresa_id } : {}),
+        empresa_id: empresaIdVal,
       },
     });
     const numeroTraslado = `TR-${String(Math.floor(conteo / 2) + 1).padStart(4, '0')}`;
@@ -1343,7 +1353,7 @@ export class InventariosService {
         // 1. Validar y descontar stock en bodega origen
         let saldoOrigen = await queryRunner.manager.findOne(SaldoBodega, {
           where: {
-            empresa_id: dto.empresa_id || '00000000-0000-0000-0000-000000000000',
+            empresa_id: empresaIdVal,
             bodega_id: dto.bodega_origen_id,
             articulo_id: articulo.id,
           },
@@ -1366,7 +1376,7 @@ export class InventariosService {
         // 2. Incrementar stock en bodega destino
         let saldoDestino = await queryRunner.manager.findOne(SaldoBodega, {
           where: {
-            empresa_id: dto.empresa_id || '00000000-0000-0000-0000-000000000000',
+            empresa_id: empresaIdVal,
             bodega_id: dto.bodega_destino_id,
             articulo_id: articulo.id,
           },
@@ -1381,7 +1391,7 @@ export class InventariosService {
 
         if (!saldoDestino) {
           saldoDestino = queryRunner.manager.create(SaldoBodega, {
-            empresa_id: dto.empresa_id || '00000000-0000-0000-0000-000000000000',
+            empresa_id: empresaIdVal,
             bodega_id: dto.bodega_destino_id,
             articulo_id: articulo.id,
             stock_actual: nuevoStockDestino,
@@ -1395,7 +1405,7 @@ export class InventariosService {
 
         // 3. Kardex: Salida de Bodega Origen
         const kardexSalida = queryRunner.manager.create(KardexMovimiento, {
-          empresa_id: dto.empresa_id || '00000000-0000-0000-0000-000000000000',
+          empresa_id: empresaIdVal,
           articulo_id: articulo.id,
           bodega_id: dto.bodega_origen_id,
           tipo_movimiento_id: tipoMovId,
@@ -1417,7 +1427,7 @@ export class InventariosService {
 
         // 4. Kardex: Entrada a Bodega Destino
         const kardexEntrada = queryRunner.manager.create(KardexMovimiento, {
-          empresa_id: dto.empresa_id || '00000000-0000-0000-0000-000000000000',
+          empresa_id: empresaIdVal,
           articulo_id: articulo.id,
           bodega_id: dto.bodega_destino_id,
           tipo_movimiento_id: tipoMovId,

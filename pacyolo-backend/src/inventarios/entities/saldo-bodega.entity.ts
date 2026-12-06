@@ -9,6 +9,7 @@ import {
   ManyToOne,
   JoinColumn,
 } from 'typeorm';
+import { Empresa } from '../../empresas/entities/empresa.entity.js';
 import { Articulo } from './articulo.entity.js';
 import { Bodega } from '../../parametros/entities/bodega.entity.js';
 
@@ -21,6 +22,10 @@ export class SaldoBodega {
   @Column({ type: 'uuid' })
   @Index()
   empresa_id: string;
+
+  @ManyToOne(() => Empresa, { onDelete: 'RESTRICT' })
+  @JoinColumn({ name: 'empresa_id' })
+  empresa: Empresa;
 
   @Column({ type: 'uuid' })
   @Index()

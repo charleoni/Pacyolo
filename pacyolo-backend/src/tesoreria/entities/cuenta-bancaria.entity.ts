@@ -45,6 +45,7 @@ export class CuentaBancaria {
   numero_cuenta: string; // Ej: '1023-456789-01'
 
   @Column({ type: 'uuid' })
+  @Index()
   cuenta_puc_id: string;
 
   @ManyToOne(() => PucCuenta)

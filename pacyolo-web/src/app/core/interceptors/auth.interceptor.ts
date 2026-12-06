@@ -3,6 +3,7 @@ import { inject } from '@angular/core';
 import { catchError, throwError } from 'rxjs';
 import { AuthService } from '../services/auth.service';
 import { NotificationService } from '../services/notification.service';
+import { environment } from '../../../environments/environment';
 
 export const authInterceptor: HttpInterceptorFn = (req, next) => {
   const authService = inject(AuthService);
@@ -20,7 +21,11 @@ export const authInterceptor: HttpInterceptorFn = (req, next) => {
     headers = headers.set('x-empresa-id', empresaActiva.empresa_id);
   }
 
-  const clonedReq = req.clone({ headers });
+  const targetUrl = req.url.startsWith('http://localhost:3000/api/v1')
+    ? req.url.replace('http://localhost:3000/api/v1', environment.apiUrl)
+    : req.url;
+
+  const clonedReq = req.clone({ url: targetUrl, headers });
   return next(clonedReq).pipe(
     catchError((error: HttpErrorResponse) => {
       if (error.status === 401) {

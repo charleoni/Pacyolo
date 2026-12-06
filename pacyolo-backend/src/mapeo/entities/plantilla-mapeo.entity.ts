@@ -44,6 +44,7 @@ export class PlantillaMapeo {
   tipo_concepto: TipoConceptoMapeo;
 
   @Column({ type: 'uuid' })
+  @Index()
   cuenta_debito_id: string; // Para COMPRA_GASTO es la cuenta de gasto o inventario (51xx, 1435)
 
   @ManyToOne(() => PucCuenta)
@@ -51,6 +52,7 @@ export class PlantillaMapeo {
   cuenta_debito: PucCuenta;
 
   @Column({ type: 'uuid' })
+  @Index()
   cuenta_credito_id: string; // Para COMPRA_GASTO es la cuenta de pasivo/CxP (220505, 2335xx)
 
   @ManyToOne(() => PucCuenta)

@@ -80,9 +80,11 @@ interface LineaForm {
               class="w-full bg-slate-950 border border-slate-800 rounded-xl px-3 py-2 text-xs text-slate-200 focus:outline-none focus:border-indigo-500"
             >
               <option value="">-- Seleccionar Tipo Comprobante --</option>
-              <option *ngFor="let comp of tiposComprobante()" [value]="comp.codigo">
-                {{ comp.codigo }} — {{ comp.nombre }} {{ comp.prefijo ? ('[' + comp.prefijo + ']') : '' }}
-              </option>
+              @for (comp of tiposComprobante(); track comp.codigo) {
+                <option [value]="comp.codigo">
+                  {{ comp.codigo }} — {{ comp.nombre }} {{ comp.prefijo ? ('[' + comp.prefijo + ']') : '' }}
+                </option>
+              }
             </select>
           </div>
 
@@ -139,7 +141,8 @@ interface LineaForm {
                   </tr>
                 </thead>
                 <tbody class="divide-y divide-slate-800/60">
-                  <tr *ngFor="let linea of lineas; let i = index" class="hover:bg-slate-800/20">
+                  @for (linea of lineas; track $index; let i = $index) {
+                  <tr class="hover:bg-slate-800/20">
                     <!-- Selector de Cuenta PUC con Enterprise Lookup -->
                     <td class="p-2">
                       @if (obtenerCuenta(linea.cuenta_id); as cta) {
@@ -270,6 +273,7 @@ interface LineaForm {
                       </button>
                     </td>
                   </tr>
+                  }
                 </tbody>
               </table>
             </div>

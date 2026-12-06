@@ -10,8 +10,11 @@ import {
   ParseUUIDPipe,
   HttpCode,
   HttpStatus,
+  UseGuards,
 } from '@nestjs/common';
-import { ApiTags, ApiOperation, ApiResponse, ApiParam } from '@nestjs/swagger';
+import { ApiTags, ApiOperation, ApiResponse, ApiParam, ApiBearerAuth } from '@nestjs/swagger';
+import { JwtAuthGuard } from '../auth/jwt-auth.guard.js';
+import { RolesGuard } from '../auth/roles.guard.js';
 import { ImpuestosService } from './impuestos.service.js';
 import { CreateImpuestoReglaDto } from './dto/create-impuesto-regla.dto.js';
 import { UpdateImpuestoReglaDto } from './dto/update-impuesto-regla.dto.js';
@@ -21,6 +24,8 @@ import { CalculoImpuestosResultadoDto } from './dto/calculo-impuestos-resultado.
 import { ImpuestoRegla } from './entities/impuesto-regla.entity.js';
 
 @ApiTags('Impuestos y Retenciones')
+@ApiBearerAuth()
+@UseGuards(JwtAuthGuard, RolesGuard)
 @Controller('impuestos')
 export class ImpuestosController {
   constructor(private readonly impuestosService: ImpuestosService) {}

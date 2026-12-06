@@ -26,6 +26,7 @@ export class DepreciacionActivo {
   empresa: Empresa;
 
   @Column({ type: 'uuid' })
+  @Index()
   activo_fijo_id: string;
 
   @ManyToOne(() => ActivoFijo, { onDelete: 'CASCADE' })
@@ -77,6 +78,7 @@ export class MovimientoActivoFijo {
   empresa: Empresa;
 
   @Column({ type: 'uuid' })
+  @Index()
   activo_fijo_id: string;
 
   @ManyToOne(() => ActivoFijo, { onDelete: 'CASCADE' })

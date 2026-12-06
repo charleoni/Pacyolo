@@ -19,11 +19,14 @@ import { Roles } from '../auth/decorators/roles.decorator.js';
 import { RolUsuario } from '../usuarios/enums/rol-usuario.enum.js';
 
 @ApiTags('Empresas (Tenants)')
+@ApiBearerAuth()
+@UseGuards(JwtAuthGuard, RolesGuard)
 @Controller('empresas')
 export class EmpresasController {
   constructor(private readonly empresasService: EmpresasService) {}
 
   @Post()
+  @Roles(RolUsuario.SUPER_ADMIN, RolUsuario.ADMIN_EMPRESA)
   @ApiOperation({
     summary: 'Registrar una nueva empresa (Tenant contable)',
     description:
@@ -51,6 +54,7 @@ export class EmpresasController {
   }
 
   @Post(':id/regenerar-api-key')
+  @Roles(RolUsuario.SUPER_ADMIN, RolUsuario.ADMIN_EMPRESA)
   @ApiOperation({ summary: 'Regenerar API Key de integración para una empresa' })
   @ApiResponse({ status: 200, description: 'Nueva API Key generada' })
   async regenerarApiKey(
@@ -60,9 +64,7 @@ export class EmpresasController {
   }
 
   @Patch(':id/estado')
-  @UseGuards(JwtAuthGuard, RolesGuard)
   @Roles(RolUsuario.SUPER_ADMIN)
-  @ApiBearerAuth()
   @ApiOperation({ summary: 'Activar o suspender una empresa (Solo Super Admin)' })
   @ApiResponse({ status: 200, description: 'Estado actualizado', type: Empresa })
   async toggleEstado(

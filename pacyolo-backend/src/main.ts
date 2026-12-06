@@ -6,8 +6,14 @@ import { AppModule } from './app.module.js';
 async function bootstrap() {
   const app = await NestFactory.create(AppModule);
 
-  // CORS habilitado para comunicación con web y clientes externos
-  app.enableCors();
+  // CORS restringido a orígenes configurados (o localhost Angular en desarrollo)
+  const corsOrigins = process.env.CORS_ORIGINS
+    ? process.env.CORS_ORIGINS.split(',').map((o) => o.trim()).filter(Boolean)
+    : ['http://localhost:4200', 'http://127.0.0.1:4200'];
+  app.enableCors({
+    origin: corsOrigins,
+    credentials: true,
+  });
 
   // Prefijo global de API
   app.setGlobalPrefix('api/v1');

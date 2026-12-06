@@ -13,6 +13,9 @@ import { UnidadMedida } from './entities/unidad-medida.entity.js';
 import { CategoriaArticulo } from './entities/categoria-articulo.entity.js';
 import { Bodega } from './entities/bodega.entity.js';
 import { TipoMovimiento } from './entities/tipo-movimiento.entity.js';
+import { Tercero } from '../terceros/entities/tercero.entity.js';
+import { Asiento } from '../asientos/entities/asiento.entity.js';
+import { PagoCxp } from '../cxp/entities/pago-cxp.entity.js';
 import {
   CreateTipoIdentificacionDto,
   CreateTipoPersonaDto,
@@ -394,7 +397,7 @@ export class ParametrosService {
    */
   async consultarConteosUso(catalogo: string, empresaId?: string): Promise<Map<string, number>> {
     const map = new Map<string, number>();
-    if (!this.dataSource || typeof this.dataSource.query !== 'function') {
+    if (!this.dataSource || typeof this.dataSource.getRepository !== 'function') {
       return map;
     }
 
@@ -402,64 +405,102 @@ export class ParametrosService {
       const normCat = catalogo.toLowerCase();
 
       if (normCat === 'tipos-identificacion') {
-        const rows = await this.dataSource.query(
-          `SELECT tipo_identificacion as codigo, COUNT(*)::int as conteo FROM core.core_terceros GROUP BY tipo_identificacion`
-        );
+        const qb = this.dataSource
+          .getRepository(Tercero)
+          .createQueryBuilder('t')
+          .select('t.tipo_identificacion', 'codigo')
+          .addSelect('COUNT(*)::int', 'conteo')
+          .groupBy('t.tipo_identificacion');
+        if (empresaId) qb.where('t.empresa_id = :empresaId', { empresaId });
+        const rows = await qb.getRawMany();
         for (const r of rows) {
           if (r.codigo) map.set(String(r.codigo).toUpperCase(), Number(r.conteo));
         }
       } else if (normCat === 'tipos-persona') {
-        const rows = await this.dataSource.query(
-          `SELECT tipo_persona as codigo, COUNT(*)::int as conteo FROM core.core_terceros GROUP BY tipo_persona`
-        );
+        const qb = this.dataSource
+          .getRepository(Tercero)
+          .createQueryBuilder('t')
+          .select('t.tipo_persona', 'codigo')
+          .addSelect('COUNT(*)::int', 'conteo')
+          .groupBy('t.tipo_persona');
+        if (empresaId) qb.where('t.empresa_id = :empresaId', { empresaId });
+        const rows = await qb.getRawMany();
         for (const r of rows) {
           if (r.codigo) map.set(String(r.codigo).toUpperCase(), Number(r.conteo));
         }
       } else if (normCat === 'regimenes-fiscales') {
-        const rows = await this.dataSource.query(
-          `SELECT regimen_iva as codigo, COUNT(*)::int as conteo FROM core.core_terceros GROUP BY regimen_iva`
-        );
+        const qb = this.dataSource
+          .getRepository(Tercero)
+          .createQueryBuilder('t')
+          .select('t.regimen_iva', 'codigo')
+          .addSelect('COUNT(*)::int', 'conteo')
+          .groupBy('t.regimen_iva');
+        if (empresaId) qb.where('t.empresa_id = :empresaId', { empresaId });
+        const rows = await qb.getRawMany();
         for (const r of rows) {
           if (r.codigo) map.set(String(r.codigo).toUpperCase(), Number(r.conteo));
         }
       } else if (normCat === 'clasificaciones-tercero') {
-        const rows = await this.dataSource.query(
-          `SELECT 
-             SUM(CASE WHEN es_cliente THEN 1 ELSE 0 END)::int as cliente_count,
-             SUM(CASE WHEN es_proveedor THEN 1 ELSE 0 END)::int as proveedor_count,
-             SUM(CASE WHEN es_empleado THEN 1 ELSE 0 END)::int as empleado_count
-           FROM core.core_terceros`
-        );
-        if (rows && rows[0]) {
-          map.set('CLIENTE', Number(rows[0].cliente_count || 0));
-          map.set('PROVEEDOR', Number(rows[0].proveedor_count || 0));
-          map.set('EMPLEADO', Number(rows[0].empleado_count || 0));
+        const qb = this.dataSource
+          .getRepository(Tercero)
+          .createQueryBuilder('t')
+          .select('SUM(CASE WHEN t.es_cliente THEN 1 ELSE 0 END)::int', 'cliente_count')
+          .addSelect('SUM(CASE WHEN t.es_proveedor THEN 1 ELSE 0 END)::int', 'proveedor_count')
+          .addSelect('SUM(CASE WHEN t.es_empleado THEN 1 ELSE 0 END)::int', 'empleado_count');
+        if (empresaId) qb.where('t.empresa_id = :empresaId', { empresaId });
+        const row = await qb.getRawOne();
+        if (row) {
+          map.set('CLIENTE', Number(row.cliente_count || 0));
+          map.set('PROVEEDOR', Number(row.proveedor_count || 0));
+          map.set('EMPLEADO', Number(row.empleado_count || 0));
         }
       } else if (normCat === 'tipos-comprobante') {
-        const rows = await this.dataSource.query(
-          `SELECT tipo_comprobante as codigo, COUNT(*)::int as conteo FROM contabilidad.cont_asientos GROUP BY tipo_comprobante`
-        );
+        const qb = this.dataSource
+          .getRepository(Asiento)
+          .createQueryBuilder('a')
+          .select('a.tipo_comprobante', 'codigo')
+          .addSelect('COUNT(*)::int', 'conteo')
+          .groupBy('a.tipo_comprobante');
+        if (empresaId) qb.where('a.empresa_id = :empresaId', { empresaId });
+        const rows = await qb.getRawMany();
         for (const r of rows) {
           if (r.codigo) map.set(String(r.codigo).toUpperCase(), Number(r.conteo));
         }
       } else if (normCat === 'metodos-pago') {
-        const rows = await this.dataSource.query(
-          `SELECT metodo_pago as codigo, COUNT(*)::int as conteo FROM contabilidad.cont_pagos_cxp GROUP BY metodo_pago`
-        );
+        const qb = this.dataSource
+          .getRepository(PagoCxp)
+          .createQueryBuilder('p')
+          .select('p.metodo_pago', 'codigo')
+          .addSelect('COUNT(*)::int', 'conteo')
+          .groupBy('p.metodo_pago');
+        if (empresaId) qb.where('p.empresa_id = :empresaId', { empresaId });
+        const rows = await qb.getRawMany();
         for (const r of rows) {
           if (r.codigo) map.set(String(r.codigo).toUpperCase(), Number(r.conteo));
         }
       } else if (normCat === 'departamentos') {
-        const rows = await this.dataSource.query(
-          `SELECT departamento_codigo as codigo, COUNT(*)::int as conteo FROM core.core_terceros WHERE departamento_codigo IS NOT NULL GROUP BY departamento_codigo`
-        );
+        const qb = this.dataSource
+          .getRepository(Tercero)
+          .createQueryBuilder('t')
+          .select('t.departamento_codigo', 'codigo')
+          .addSelect('COUNT(*)::int', 'conteo')
+          .where('t.departamento_codigo IS NOT NULL')
+          .groupBy('t.departamento_codigo');
+        if (empresaId) qb.andWhere('t.empresa_id = :empresaId', { empresaId });
+        const rows = await qb.getRawMany();
         for (const r of rows) {
           if (r.codigo) map.set(String(r.codigo), Number(r.conteo));
         }
       } else if (normCat === 'municipios') {
-        const rows = await this.dataSource.query(
-          `SELECT codigo_municipio as codigo, COUNT(*)::int as conteo FROM core.core_terceros WHERE codigo_municipio IS NOT NULL GROUP BY codigo_municipio`
-        );
+        const qb = this.dataSource
+          .getRepository(Tercero)
+          .createQueryBuilder('t')
+          .select('t.codigo_municipio', 'codigo')
+          .addSelect('COUNT(*)::int', 'conteo')
+          .where('t.codigo_municipio IS NOT NULL')
+          .groupBy('t.codigo_municipio');
+        if (empresaId) qb.andWhere('t.empresa_id = :empresaId', { empresaId });
+        const rows = await qb.getRawMany();
         for (const r of rows) {
           if (r.codigo) map.set(String(r.codigo), Number(r.conteo));
         }

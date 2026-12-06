@@ -72,6 +72,9 @@ export class ComprasService {
   }
 
   async crearOrden(dto: CreateOrdenCompraDto): Promise<OrdenCompra> {
+    if (!dto.empresa_id) {
+      throw new BadRequestException('empresa_id es obligatorio para crear una orden de compra.');
+    }
     if (!dto.lineas || dto.lineas.length === 0) {
       throw new BadRequestException('La orden de compra debe contener al menos una línea de producto.');
     }
@@ -86,7 +89,7 @@ export class ComprasService {
     let numeroOrden = dto.numero_orden;
     if (!numeroOrden) {
       const conteo = await this.ordenRepo.count({
-        where: { empresa_id: dto.empresa_id ? dto.empresa_id : IsNull() },
+        where: { empresa_id: dto.empresa_id },
       });
       numeroOrden = `OC-${String(conteo + 1).padStart(4, '0')}`;
     }
@@ -128,7 +131,7 @@ export class ComprasService {
     }
 
     const nuevaOrden = this.ordenRepo.create({
-      empresa_id: dto.empresa_id || '00000000-0000-0000-0000-000000000000',
+      empresa_id: dto.empresa_id,
       numero_orden: numeroOrden,
       proveedor_id: dto.proveedor_id,
       bodega_destino_id: dto.bodega_destino_id || null,

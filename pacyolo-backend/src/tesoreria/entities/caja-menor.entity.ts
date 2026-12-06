@@ -41,6 +41,7 @@ export class CajaMenor {
   nombre: string; // Ej: 'Caja Menor Administración Central'
 
   @Column({ type: 'uuid' })
+  @Index()
   responsable_id: string;
 
   @ManyToOne(() => Tercero)
@@ -48,6 +49,7 @@ export class CajaMenor {
   responsable: Tercero;
 
   @Column({ type: 'uuid' })
+  @Index()
   cuenta_puc_id: string;
 
   @ManyToOne(() => PucCuenta)

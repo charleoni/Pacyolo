@@ -270,9 +270,11 @@ export interface Tercero {
                   (change)="onCambioIdentificacionRapido()"
                   class="w-full bg-slate-950 border border-slate-800 rounded-xl px-3 py-2 text-white focus:outline-none focus:border-indigo-500"
                 >
-                  <option *ngFor="let t of tiposIdentificacion()" [value]="t.codigo">
-                    {{ t.codigo }} — {{ t.nombre }}
-                  </option>
+                  @for (t of tiposIdentificacion(); track t.codigo) {
+                    <option [value]="t.codigo">
+                      {{ t.codigo }} — {{ t.nombre }}
+                    </option>
+                  }
                 </select>
               </div>
 
@@ -313,9 +315,11 @@ export interface Tercero {
                   [(ngModel)]="formRapido.tipo_persona"
                   class="w-full bg-slate-950 border border-slate-800 rounded-xl px-3 py-2 text-white focus:outline-none focus:border-indigo-500"
                 >
-                  <option *ngFor="let tp of tiposPersona()" [value]="tp.codigo">
-                    {{ tp.nombre }}
-                  </option>
+                  @for (tp of tiposPersona(); track tp.codigo) {
+                    <option [value]="tp.codigo">
+                      {{ tp.nombre }}
+                    </option>
+                  }
                 </select>
               </div>
 
@@ -325,9 +329,11 @@ export interface Tercero {
                   [(ngModel)]="formRapido.regimen_iva"
                   class="w-full bg-slate-950 border border-slate-800 rounded-xl px-3 py-2 text-white focus:outline-none focus:border-indigo-500"
                 >
-                  <option *ngFor="let rf of regimenesFiscales()" [value]="rf.codigo">
-                    {{ rf.nombre }}
-                  </option>
+                  @for (rf of regimenesFiscales(); track rf.codigo) {
+                    <option [value]="rf.codigo">
+                      {{ rf.nombre }}
+                    </option>
+                  }
                 </select>
               </div>
             </div>
@@ -340,9 +346,11 @@ export interface Tercero {
                   (change)="onMunicipioRapidoChange()"
                   class="w-full bg-slate-950 border border-slate-800 rounded-xl px-3 py-2 text-white focus:outline-none focus:border-indigo-500"
                 >
-                  <option *ngFor="let m of municipios()" [value]="m.codigo">
-                    {{ m.nombre }} ({{ m.departamento_nombre }})
-                  </option>
+                  @for (m of municipios(); track m.codigo) {
+                    <option [value]="m.codigo">
+                      {{ m.nombre }} ({{ m.departamento_nombre }})
+                    </option>
+                  }
                 </select>
               </div>
 
@@ -518,9 +526,11 @@ export interface Tercero {
                     [class]="esEdicion() ? 'bg-slate-900/80 text-slate-400 border-slate-800 cursor-not-allowed select-none' : 'bg-slate-950 text-white border-slate-800 focus:border-indigo-500'"
                     class="w-full border rounded-xl px-3 py-2 focus:outline-none"
                   >
-                    <option *ngFor="let t of tiposIdentificacion()" [value]="t.codigo">
-                      {{ t.codigo }} — {{ t.nombre }}
-                    </option>
+                    @for (t of tiposIdentificacion(); track t.codigo) {
+                      <option [value]="t.codigo">
+                        {{ t.codigo }} — {{ t.nombre }}
+                      </option>
+                    }
                   </select>
                 </div>
 
@@ -688,9 +698,11 @@ export interface Tercero {
                     class="w-full bg-slate-950 border border-slate-800 rounded-xl px-3 py-2 text-white focus:outline-none focus:border-indigo-500"
                   >
                     <option value="">-- Seleccionar Departamento --</option>
-                    <option *ngFor="let d of departamentos()" [value]="d.codigo">
-                      {{ d.codigo }} - {{ d.nombre }}
-                    </option>
+                    @for (d of departamentos(); track d.codigo) {
+                      <option [value]="d.codigo">
+                        {{ d.codigo }} - {{ d.nombre }}
+                      </option>
+                    }
                   </select>
                 </div>
 
@@ -702,9 +714,11 @@ export interface Tercero {
                     class="w-full bg-slate-950 border border-slate-800 rounded-xl px-3 py-2 text-white focus:outline-none focus:border-indigo-500"
                   >
                     <option value="">-- Seleccionar Municipio --</option>
-                    <option *ngFor="let m of municipiosFiltrados()" [value]="m.codigo">
-                      {{ m.codigo }} - {{ m.nombre }}
-                    </option>
+                    @for (m of municipiosFiltrados(); track m.codigo) {
+                      <option [value]="m.codigo">
+                        {{ m.codigo }} - {{ m.nombre }}
+                      </option>
+                    }
                   </select>
                 </div>
               </div>
@@ -763,9 +777,11 @@ export interface Tercero {
                     [(ngModel)]="fichaTercero.regimen_iva"
                     class="w-full bg-slate-950 border border-slate-800 rounded-xl px-3 py-2 text-white focus:outline-none focus:border-indigo-500"
                   >
-                    <option *ngFor="let rf of regimenesFiscales()" [value]="rf.codigo">
-                      {{ rf.codigo }} — {{ rf.nombre }}
-                    </option>
+                    @for (rf of regimenesFiscales(); track rf.codigo) {
+                      <option [value]="rf.codigo">
+                        {{ rf.codigo }} — {{ rf.nombre }}
+                      </option>
+                    }
                   </select>
                 </div>
 

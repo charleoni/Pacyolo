@@ -33,6 +33,9 @@ export class AuthService {
   ) {}
 
   private getCaptchaSecret(): string {
+    if (process.env.NODE_ENV === 'production' && !process.env.JWT_SECRET) {
+      throw new Error('JWT_SECRET es obligatorio para firmar CAPTCHA en producción.');
+    }
     return (
       process.env.JWT_SECRET ||
       'pacyolo_captcha_secret_dev_2026_hmac_sha256'

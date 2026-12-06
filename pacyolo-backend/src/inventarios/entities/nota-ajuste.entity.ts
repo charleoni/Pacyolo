@@ -10,6 +10,7 @@ import {
   OneToMany,
   JoinColumn,
 } from 'typeorm';
+import { Empresa } from '../../empresas/entities/empresa.entity.js';
 import { Bodega } from '../../parametros/entities/bodega.entity.js';
 import { Articulo } from './articulo.entity.js';
 import { Asiento } from '../../asientos/entities/asiento.entity.js';
@@ -25,6 +26,7 @@ export type TipoAjusteInventario =
 
 @Entity({ name: 'inv_notas_ajuste', schema: 'core' })
 @Unique(['empresa_id', 'numero_nota'])
+@Index(['empresa_id', 'fecha_ajuste'])
 export class NotaAjuste {
   @PrimaryGeneratedColumn('uuid')
   id: string;
@@ -32,6 +34,10 @@ export class NotaAjuste {
   @Column({ type: 'uuid' })
   @Index()
   empresa_id: string;
+
+  @ManyToOne(() => Empresa, { onDelete: 'RESTRICT' })
+  @JoinColumn({ name: 'empresa_id' })
+  empresa: Empresa;
 
   @Column({ type: 'varchar', length: 30 })
   numero_nota: string; // ej: AJ-0001
@@ -76,6 +82,7 @@ export class NotaAjuste {
   proveedor?: Tercero | null;
 
   @Column({ type: 'uuid', nullable: true })
+  @Index()
   asiento_id: string | null;
 
   @ManyToOne(() => Asiento, { nullable: true, eager: true, onDelete: 'SET NULL' })

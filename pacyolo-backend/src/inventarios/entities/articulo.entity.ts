@@ -9,6 +9,7 @@ import {
   ManyToOne,
   JoinColumn,
 } from 'typeorm';
+import { Empresa } from '../../empresas/entities/empresa.entity.js';
 import { CategoriaArticulo } from '../../parametros/entities/categoria-articulo.entity.js';
 import { UnidadMedida } from '../../parametros/entities/unidad-medida.entity.js';
 
@@ -16,6 +17,7 @@ export type TipoArticulo = 'INVENTARIABLE' | 'SERVICIO' | 'CONSUMIBLE';
 
 @Entity({ name: 'inv_articulos', schema: 'core' })
 @Unique(['empresa_id', 'codigo'])
+@Index(['empresa_id', 'activo'])
 export class Articulo {
   @PrimaryGeneratedColumn('uuid')
   id: string;
@@ -23,6 +25,10 @@ export class Articulo {
   @Column({ type: 'uuid', nullable: true })
   @Index()
   empresa_id: string | null;
+
+  @ManyToOne(() => Empresa, { nullable: true, onDelete: 'CASCADE' })
+  @JoinColumn({ name: 'empresa_id' })
+  empresa?: Empresa | null;
 
   @Column({ type: 'varchar', length: 50 })
   codigo: string; // SKU o código interno
@@ -41,6 +47,7 @@ export class Articulo {
   tipo_articulo: TipoArticulo;
 
   @Column({ type: 'uuid', nullable: true })
+  @Index()
   categoria_id: string | null;
 
   @ManyToOne(() => CategoriaArticulo, { eager: true, nullable: true, onDelete: 'SET NULL' })
@@ -48,6 +55,7 @@ export class Articulo {
   categoria: CategoriaArticulo | null;
 
   @Column({ type: 'uuid', nullable: true })
+  @Index()
   unidad_medida_id: string | null;
 
   @ManyToOne(() => UnidadMedida, { eager: true, nullable: true, onDelete: 'SET NULL' })

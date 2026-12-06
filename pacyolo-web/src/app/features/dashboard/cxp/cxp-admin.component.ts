@@ -832,9 +832,11 @@ interface PagoHistorial {
                 class="w-full bg-slate-950 border border-slate-800 rounded-xl px-3 py-2 text-xs text-emerald-400 focus:outline-none focus:border-indigo-500 font-medium"
               >
                 <option value="">-- Seleccionar Concepto --</option>
-                <option *ngFor="let c of conceptos()" [value]="c.codigo_concepto">
-                  {{ c.nombre_concepto }} ({{ c.codigo_concepto }})
-                </option>
+                @for (c of conceptos(); track c.codigo_concepto) {
+                  <option [value]="c.codigo_concepto">
+                    {{ c.nombre_concepto }} ({{ c.codigo_concepto }})
+                  </option>
+                }
               </select>
             </div>
 
@@ -1013,9 +1015,11 @@ interface PagoHistorial {
                   class="w-full bg-slate-950 border border-slate-800 rounded-xl px-3 py-2 text-xs text-slate-200 focus:outline-none focus:border-indigo-500"
                 >
                   <option value="">-- Seleccionar Medio de Pago --</option>
-                  <option *ngFor="let m of metodosPago()" [value]="m.codigo">
-                    {{ m.nombre }} {{ m.codigo_dian ? ('(DIAN ' + m.codigo_dian + ')') : '' }}
-                  </option>
+                  @for (m of metodosPago(); track m.codigo) {
+                    <option [value]="m.codigo">
+                      {{ m.nombre }} {{ m.codigo_dian ? ('(DIAN ' + m.codigo_dian + ')') : '' }}
+                    </option>
+                  }
                 </select>
               </div>
 
@@ -1081,7 +1085,8 @@ interface PagoHistorial {
                 </tr>
               </thead>
               <tbody class="divide-y divide-slate-800/60">
-                <tr *ngFor="let p of historialPagos()" class="hover:bg-slate-800/30">
+                @for (p of historialPagos() || []; track p.id || $index) {
+                <tr class="hover:bg-slate-800/30">
                   <td class="py-2.5 px-3 font-mono text-slate-400">{{ p.fecha_pago }}</td>
                   <td class="py-2.5 px-3">
                     <span class="block font-semibold text-slate-200">{{ p.metodo_pago }}</span>
@@ -1124,6 +1129,7 @@ interface PagoHistorial {
                     }
                   </td>
                 </tr>
+                }
                 <tr *ngIf="historialPagos()?.length === 0">
                   <td colspan="6" class="py-6 text-center text-slate-500">
                     No se han registrado pagos para esta factura aún.

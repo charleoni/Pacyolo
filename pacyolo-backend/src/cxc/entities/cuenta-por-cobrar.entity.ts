@@ -36,6 +36,7 @@ export class CuentaPorCobrar {
   empresa: Empresa;
 
   @Column({ type: 'uuid' })
+  @Index()
   tercero_id: string; // Cliente
 
   @ManyToOne(() => Tercero)
@@ -43,6 +44,7 @@ export class CuentaPorCobrar {
   tercero: Tercero;
 
   @Column({ type: 'uuid', nullable: true })
+  @Index()
   asiento_id: string | null; // Asiento contable (tipo CAU / FAC), nulo si está en borrador
 
   @ManyToOne(() => Asiento, { nullable: true })
@@ -50,6 +52,7 @@ export class CuentaPorCobrar {
   asiento: Asiento | null;
 
   @Column({ type: 'uuid' })
+  @Index()
   cuenta_activo_id: string; // Cuenta 130505 donde se debitó la cartera
 
   @ManyToOne(() => PucCuenta)

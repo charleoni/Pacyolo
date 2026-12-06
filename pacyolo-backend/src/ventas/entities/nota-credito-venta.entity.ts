@@ -48,6 +48,7 @@ export class NotaCreditoVenta {
   consecutivo: string; // Ej: NC-0001
 
   @Column({ type: 'uuid' })
+  @Index()
   factura_id: string;
 
   @ManyToOne(() => FacturaVenta)
@@ -55,6 +56,7 @@ export class NotaCreditoVenta {
   factura: FacturaVenta;
 
   @Column({ type: 'uuid' })
+  @Index()
   cliente_id: string;
 
   @ManyToOne(() => Tercero)
@@ -82,6 +84,7 @@ export class NotaCreditoVenta {
   cuenta_reembolso_id: string | null; // Cuenta PUC de caja/banco si fue DEVOLUCION_DINERO
 
   @Column({ type: 'uuid', nullable: true })
+  @Index()
   asiento_id: string | null; // Asiento comercial (reversión de ingreso e IVA vs cartera/caja/anticipo)
 
   @ManyToOne(() => Asiento, { nullable: true })
@@ -89,6 +92,7 @@ export class NotaCreditoVenta {
   asiento: Asiento | null;
 
   @Column({ type: 'uuid', nullable: true })
+  @Index()
   asiento_costo_id: string | null; // Asiento de reversión de costeo (Débito 14 <-> Crédito 61)
 
   @ManyToOne(() => Asiento, { nullable: true })
@@ -135,6 +139,7 @@ export class NotaCreditoVentaLinea {
   id: string;
 
   @Column({ type: 'uuid' })
+  @Index()
   nota_credito_id: string;
 
   @ManyToOne(() => NotaCreditoVenta, (nc) => nc.lineas, { onDelete: 'CASCADE' })
@@ -142,6 +147,7 @@ export class NotaCreditoVentaLinea {
   nota_credito: NotaCreditoVenta;
 
   @Column({ type: 'uuid' })
+  @Index()
   articulo_id: string;
 
   @ManyToOne(() => Articulo)
@@ -149,6 +155,7 @@ export class NotaCreditoVentaLinea {
   articulo: Articulo;
 
   @Column({ type: 'uuid', nullable: true })
+  @Index()
   bodega_id: string | null;
 
   @ManyToOne(() => Bodega, { nullable: true })

@@ -54,6 +54,7 @@ describe('ComprasService', () => {
 
   it('debe crear una orden de compra calculando subtotales e impuestos', async () => {
     const oc = await service.crearOrden({
+      empresa_id: 'empresa-1',
       proveedor_id: 'prov-1',
       fecha_emision: '2026-10-19',
       lineas: [

@@ -68,6 +68,7 @@ export class PucCuenta {
   es_cuenta_banco: boolean;
 
   @Column({ type: 'uuid', nullable: true })
+  @Index()
   parent_id: string;
 
   @ManyToOne(() => PucCuenta, (c) => c.children, { onDelete: 'RESTRICT' })

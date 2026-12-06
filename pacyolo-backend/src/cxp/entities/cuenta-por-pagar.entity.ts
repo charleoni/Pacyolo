@@ -36,6 +36,7 @@ export class CuentaPorPagar {
   empresa: Empresa;
 
   @Column({ type: 'uuid' })
+  @Index()
   tercero_id: string;
 
   @ManyToOne(() => Tercero)
@@ -43,6 +44,7 @@ export class CuentaPorPagar {
   tercero: Tercero;
 
   @Column({ type: 'uuid' })
+  @Index()
   asiento_id: string; // Asiento de causación (tipo CAU)
 
   @ManyToOne(() => Asiento)
@@ -50,6 +52,7 @@ export class CuentaPorPagar {
   asiento: Asiento;
 
   @Column({ type: 'uuid' })
+  @Index()
   cuenta_pasivo_id: string; // Cuenta 220505 o 2335xx donde se acreditó la deuda
 
   @ManyToOne(() => PucCuenta)

@@ -111,6 +111,7 @@ export class NominaDetalle {
   periodo: NominaPeriodo;
 
   @Column({ type: 'uuid' })
+  @Index()
   contrato_id: string;
 
   @ManyToOne(() => NominaContrato)

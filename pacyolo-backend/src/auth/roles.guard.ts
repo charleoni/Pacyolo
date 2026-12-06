@@ -38,10 +38,12 @@ export class RolesGuard implements CanActivate {
     }
 
     // Identificar el tenant objetivo (desde header 'x-empresa-id', query param, o route param)
+    const esRutaEmpresas =
+      typeof request.url === 'string' && request.url.includes('/empresas');
     const empresaId =
       request.headers['x-empresa-id'] ||
       request.params?.empresa_id ||
-      request.params?.id || // En rutas de empresa
+      (esRutaEmpresas ? request.params?.id : undefined) ||
       request.query?.empresa_id ||
       request.body?.empresa_id;
 

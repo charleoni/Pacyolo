@@ -9,20 +9,27 @@ import {
   HttpCode,
   HttpStatus,
   ParseUUIDPipe,
+  UseGuards,
 } from '@nestjs/common';
-import { ApiTags, ApiOperation, ApiResponse, ApiParam } from '@nestjs/swagger';
+import { ApiTags, ApiOperation, ApiResponse, ApiParam, ApiBearerAuth } from '@nestjs/swagger';
 import { UsuariosService } from './usuarios.service.js';
 import { CreateUsuarioDto } from './dto/create-usuario.dto.js';
 import { AsignarRolEmpresaDto } from './dto/asignar-rol-empresa.dto.js';
 import { UpdateRolEmpresaDto } from './dto/update-rol-empresa.dto.js';
 import { RolUsuario } from './enums/rol-usuario.enum.js';
+import { JwtAuthGuard } from '../auth/jwt-auth.guard.js';
+import { RolesGuard } from '../auth/roles.guard.js';
+import { Roles } from '../auth/decorators/roles.decorator.js';
 
 @ApiTags('Usuarios & Control de Acceso (RBAC)')
+@ApiBearerAuth()
+@UseGuards(JwtAuthGuard, RolesGuard)
 @Controller('usuarios')
 export class UsuariosController {
   constructor(private readonly usuariosService: UsuariosService) {}
 
   @Post()
+  @Roles(RolUsuario.SUPER_ADMIN, RolUsuario.ADMIN_EMPRESA)
   @HttpCode(HttpStatus.CREATED)
   @ApiOperation({
     summary: 'Crear o invitar nuevo usuario al sistema con rol asignado',
@@ -46,6 +53,7 @@ export class UsuariosController {
   }
 
   @Post('asignar-rol')
+  @Roles(RolUsuario.SUPER_ADMIN, RolUsuario.ADMIN_EMPRESA)
   @HttpCode(HttpStatus.OK)
   @ApiOperation({ summary: 'Asignar o vincular un rol de usuario a una empresa' })
   async asignarRol(@Body() dto: AsignarRolEmpresaDto) {
@@ -53,6 +61,7 @@ export class UsuariosController {
   }
 
   @Patch(':usuario_id/empresa/:empresa_id/rol')
+  @Roles(RolUsuario.SUPER_ADMIN, RolUsuario.ADMIN_EMPRESA)
   @HttpCode(HttpStatus.OK)
   @ApiOperation({ summary: 'Actualizar el rol de un usuario en una empresa específica' })
   async updateRol(
@@ -69,6 +78,7 @@ export class UsuariosController {
   }
 
   @Delete(':usuario_id/empresa/:empresa_id')
+  @Roles(RolUsuario.SUPER_ADMIN, RolUsuario.ADMIN_EMPRESA)
   @HttpCode(HttpStatus.NO_CONTENT)
   @ApiOperation({ summary: 'Revocar o desactivar acceso de un usuario a una empresa' })
   async desactivar(

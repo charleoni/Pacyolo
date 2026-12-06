@@ -218,7 +218,8 @@ interface Asiento {
                 </tr>
               </thead>
               <tbody class="divide-y divide-slate-800/60">
-                <tr *ngFor="let l of asientoDetalle()?.lineas" class="hover:bg-slate-800/30">
+                @for (l of asientoDetalle()?.lineas || []; track l.id || $index) {
+                <tr class="hover:bg-slate-800/30">
                   <td class="py-2.5 px-3 font-mono font-medium text-emerald-400">
                     {{ l.cuenta?.codigo }} - {{ l.cuenta?.nombre }}
                   </td>
@@ -233,6 +234,7 @@ interface Asiento {
                     {{ l.credito | currency:'COP':'symbol-narrow':'1.0-0' }}
                   </td>
                 </tr>
+                }
               </tbody>
             </table>
           </div>

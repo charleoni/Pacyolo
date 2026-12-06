@@ -35,6 +35,7 @@ export class CajaMenorGasto {
   empresa: Empresa;
 
   @Column({ type: 'uuid' })
+  @Index()
   caja_menor_id: string;
 
   @ManyToOne(() => CajaMenor, { onDelete: 'CASCADE' })
@@ -48,6 +49,7 @@ export class CajaMenorGasto {
   fecha_gasto: Date;
 
   @Column({ type: 'uuid' })
+  @Index()
   tercero_id: string;
 
   @ManyToOne(() => Tercero)
@@ -58,6 +60,7 @@ export class CajaMenorGasto {
   concepto: string; // Ej: 'Compra papelería de urgencia'
 
   @Column({ type: 'uuid' })
+  @Index()
   cuenta_gasto_id: string;
 
   @ManyToOne(() => PucCuenta)

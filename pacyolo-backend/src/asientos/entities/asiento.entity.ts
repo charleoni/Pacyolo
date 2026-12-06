@@ -35,6 +35,7 @@ export enum EstadoAsiento {
 @Unique(['empresa_id', 'tipo_comprobante', 'consecutivo'])
 @Index(['empresa_id', 'tipo_comprobante', 'consecutivo'])
 @Index(['empresa_id', 'fecha_contable'])
+@Index(['empresa_id', 'estado', 'fecha_contable'])
 @Index(['origen_sistema', 'origen_documento_id'])
 export class Asiento {
   @PrimaryGeneratedColumn('uuid')

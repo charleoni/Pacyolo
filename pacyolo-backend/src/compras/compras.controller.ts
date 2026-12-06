@@ -7,8 +7,11 @@ import {
   Param,
   Query,
   Headers,
+  UseGuards,
 } from '@nestjs/common';
 import { ApiTags, ApiOperation, ApiBearerAuth, ApiHeader } from '@nestjs/swagger';
+import { JwtAuthGuard } from '../auth/jwt-auth.guard.js';
+import { RolesGuard } from '../auth/roles.guard.js';
 import { ComprasService } from './compras.service.js';
 import {
   CreateOrdenCompraDto,
@@ -18,6 +21,7 @@ import {
 
 @ApiTags('Compras')
 @ApiBearerAuth()
+@UseGuards(JwtAuthGuard, RolesGuard)
 @Controller('compras')
 export class ComprasController {
   constructor(private readonly comprasService: ComprasService) {}

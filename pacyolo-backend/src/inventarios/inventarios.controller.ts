@@ -8,8 +8,11 @@ import {
   Query,
   Headers,
   Req,
+  UseGuards,
 } from '@nestjs/common';
 import { ApiTags, ApiOperation, ApiBearerAuth, ApiHeader } from '@nestjs/swagger';
+import { JwtAuthGuard } from '../auth/jwt-auth.guard.js';
+import { RolesGuard } from '../auth/roles.guard.js';
 import { InventariosService } from './inventarios.service.js';
 import {
   CreateArticuloDto,
@@ -21,6 +24,7 @@ import {
 
 @ApiTags('Inventarios')
 @ApiBearerAuth()
+@UseGuards(JwtAuthGuard, RolesGuard)
 @Controller('inventarios')
 export class InventariosController {
   constructor(private readonly inventariosService: InventariosService) {}

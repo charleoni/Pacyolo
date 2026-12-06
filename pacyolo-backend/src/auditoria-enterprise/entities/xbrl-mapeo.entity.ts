@@ -32,6 +32,7 @@ export class XbrlMapeoPuc {
   empresa: Empresa;
 
   @Column({ type: 'uuid' })
+  @Index()
   puc_id: string;
 
   @ManyToOne(() => PucCuenta, { onDelete: 'CASCADE' })

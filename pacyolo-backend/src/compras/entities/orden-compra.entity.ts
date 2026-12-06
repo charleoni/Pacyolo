@@ -10,6 +10,7 @@ import {
   OneToMany,
   JoinColumn,
 } from 'typeorm';
+import { Empresa } from '../../empresas/entities/empresa.entity.js';
 import { Tercero } from '../../terceros/entities/tercero.entity.js';
 import { Bodega } from '../../parametros/entities/bodega.entity.js';
 import { Articulo } from '../../inventarios/entities/articulo.entity.js';
@@ -25,6 +26,8 @@ export type EstadoOrdenCompra =
 
 @Entity({ name: 'compras_ordenes', schema: 'core' })
 @Unique(['empresa_id', 'numero_orden'])
+@Index(['empresa_id', 'estado'])
+@Index(['empresa_id', 'fecha_emision'])
 export class OrdenCompra {
   @PrimaryGeneratedColumn('uuid')
   id: string;
@@ -32,6 +35,10 @@ export class OrdenCompra {
   @Column({ type: 'uuid' })
   @Index()
   empresa_id: string;
+
+  @ManyToOne(() => Empresa, { onDelete: 'RESTRICT' })
+  @JoinColumn({ name: 'empresa_id' })
+  empresa: Empresa;
 
   @Column({ type: 'varchar', length: 30 })
   numero_orden: string; // ej: OC-0001
@@ -45,6 +52,7 @@ export class OrdenCompra {
   proveedor: Tercero;
 
   @Column({ type: 'uuid', nullable: true })
+  @Index()
   bodega_destino_id: string | null;
 
   @ManyToOne(() => Bodega, { eager: true, nullable: true, onDelete: 'SET NULL' })
@@ -76,6 +84,7 @@ export class OrdenCompra {
   asiento_id: string | null;
 
   @Column({ type: 'uuid', nullable: true })
+  @Index()
   cxp_id: string | null;
 
   @ManyToOne(() => CuentaPorPagar, { eager: true, nullable: true, onDelete: 'SET NULL' })

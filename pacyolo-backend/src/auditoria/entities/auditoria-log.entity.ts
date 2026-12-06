@@ -3,8 +3,11 @@ import {
   PrimaryGeneratedColumn,
   Column,
   CreateDateColumn,
+  ManyToOne,
+  JoinColumn,
   Index,
 } from 'typeorm';
+import { Empresa } from '../../empresas/entities/empresa.entity.js';
 
 @Entity({ name: 'core_audit_logs', schema: 'core' })
 @Index(['empresa_id', 'created_at'])
@@ -16,6 +19,10 @@ export class AuditoriaLog {
 
   @Column({ type: 'uuid', nullable: true })
   empresa_id: string | null;
+
+  @ManyToOne(() => Empresa, { nullable: true, onDelete: 'SET NULL' })
+  @JoinColumn({ name: 'empresa_id' })
+  empresa?: Empresa | null;
 
   @Column({ type: 'uuid', nullable: true })
   usuario_id: string | null;

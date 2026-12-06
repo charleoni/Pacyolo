@@ -20,15 +20,19 @@ import { PasswordResetToken } from './entities/password-reset-token.entity.js';
     JwtModule.registerAsync({
       imports: [ConfigModule],
       inject: [ConfigService],
-      useFactory: (configService: ConfigService) => ({
-        secret: configService.get<string>(
-          'JWT_SECRET',
-          'pacyolo_jwt_secret_dev_2026_super_seguro_firmado_niif',
-        ),
-        signOptions: {
-          expiresIn: (configService.get<string>('JWT_EXPIRATION', '8h')) as any,
-        },
-      }),
+      useFactory: (configService: ConfigService) => {
+        const jwtSecret = configService.get<string>('JWT_SECRET');
+        if (process.env.NODE_ENV === 'production' && !jwtSecret) {
+          throw new Error('JWT_SECRET es obligatorio en entorno de producción.');
+        }
+        return {
+          secret:
+            jwtSecret || 'pacyolo_jwt_secret_dev_2026_super_seguro_firmado_niif',
+          signOptions: {
+            expiresIn: (configService.get<string>('JWT_EXPIRATION', '8h')) as any,
+          },
+        };
+      },
     }),
   ],
   controllers: [AuthController],

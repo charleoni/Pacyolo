@@ -33,6 +33,7 @@ export class CajaMenorArqueo {
   empresa: Empresa;
 
   @Column({ type: 'uuid' })
+  @Index()
   caja_menor_id: string;
 
   @ManyToOne(() => CajaMenor, { onDelete: 'CASCADE' })
@@ -49,6 +50,7 @@ export class CajaMenorArqueo {
   auditor_id?: string | null; // Usuario que ejecuta el arqueo
 
   @Column({ type: 'uuid' })
+  @Index()
   custodio_id: string;
 
   @ManyToOne(() => Tercero)

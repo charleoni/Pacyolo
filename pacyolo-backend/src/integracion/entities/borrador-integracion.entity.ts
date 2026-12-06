@@ -66,6 +66,7 @@ export class BorradorIntegracion {
   asiento_propuesto: Record<string, any>; // Las líneas y cuentas contables pre-calculadas
 
   @Column({ type: 'uuid', nullable: true })
+  @Index()
   asiento_id: string | null; // Asiento contable final cuando se aprueba
 
   @ManyToOne(() => Asiento, { nullable: true })

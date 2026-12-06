@@ -43,6 +43,7 @@ export class ConciliacionBancaria {
   empresa: Empresa;
 
   @Column({ type: 'uuid' })
+  @Index()
   cuenta_bancaria_id: string;
 
   @ManyToOne(() => CuentaBancaria, { onDelete: 'CASCADE' })
@@ -50,6 +51,7 @@ export class ConciliacionBancaria {
   cuenta_bancaria: CuentaBancaria;
 
   @Column({ type: 'uuid' })
+  @Index()
   extracto_id: string;
 
   @ManyToOne(() => ExtractoBancario)

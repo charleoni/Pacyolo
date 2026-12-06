@@ -5,6 +5,7 @@ import { HttpClient } from '@angular/common/http';
 import { Router } from '@angular/router';
 import { AuthService } from '../../../core/services/auth.service';
 import { NotificationService } from '../../../core/services/notification.service';
+import { environment } from '../../../../environments/environment';
 
 interface EmpresaTenant {
   id: string;
@@ -427,8 +428,8 @@ export class EmpresasAdminComponent implements OnInit {
   private readonly authService = inject(AuthService);
   private readonly notify = inject(NotificationService);
   private readonly router = inject(Router);
-  private readonly apiUrl = 'http://localhost:3000/api/v1/empresas';
-  private readonly usuariosUrl = 'http://localhost:3000/api/v1/usuarios';
+  private readonly apiUrl = `${environment.apiUrl}/empresas`;
+  private readonly usuariosUrl = `${environment.apiUrl}/usuarios`;
 
   readonly empresas = signal<EmpresaTenant[]>([]);
   readonly cargando = signal(false);

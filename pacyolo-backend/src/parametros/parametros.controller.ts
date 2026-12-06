@@ -9,8 +9,11 @@ import {
   HttpCode,
   HttpStatus,
   Query,
+  UseGuards,
 } from '@nestjs/common';
-import { ApiTags, ApiOperation, ApiResponse, ApiHeader } from '@nestjs/swagger';
+import { ApiTags, ApiOperation, ApiResponse, ApiHeader, ApiBearerAuth } from '@nestjs/swagger';
+import { JwtAuthGuard } from '../auth/jwt-auth.guard.js';
+import { RolesGuard } from '../auth/roles.guard.js';
 import { ParametrosService } from './parametros.service.js';
 import {
   CreateTipoIdentificacionDto,
@@ -28,6 +31,8 @@ import {
 } from './dto/parametro.dto.js';
 
 @ApiTags('Tablas Maestras & Parametrización Dinámica')
+@ApiBearerAuth()
+@UseGuards(JwtAuthGuard, RolesGuard)
 @Controller('parametros')
 export class ParametrosController {
   constructor(private readonly parametrosService: ParametrosService) {}

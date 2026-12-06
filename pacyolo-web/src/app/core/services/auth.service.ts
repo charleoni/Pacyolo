@@ -3,12 +3,13 @@ import { HttpClient } from '@angular/common/http';
 import { Router } from '@angular/router';
 import { Observable, tap } from 'rxjs';
 import { LoginResponse, UsuarioSesion, EmpresaSesion } from '../models/auth.model';
+import { environment } from '../../../environments/environment';
 
 @Injectable({
   providedIn: 'root',
 })
 export class AuthService {
-  private readonly apiUrl = 'http://localhost:3000/api/v1';
+  private readonly apiUrl = environment.apiUrl;
   private readonly TOKEN_KEY = 'pacyolo_token';
   private readonly USER_KEY = 'pacyolo_user';
   private readonly EMPRESA_KEY = 'pacyolo_empresa_activa';

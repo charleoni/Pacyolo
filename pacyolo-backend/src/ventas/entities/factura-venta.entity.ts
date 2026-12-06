@@ -59,6 +59,7 @@ export class FacturaVenta {
   tipo_documento: TipoFacturaVenta;
 
   @Column({ type: 'uuid' })
+  @Index()
   cliente_id: string;
 
   @ManyToOne(() => Tercero)
@@ -66,6 +67,7 @@ export class FacturaVenta {
   cliente: Tercero;
 
   @Column({ type: 'uuid', nullable: true })
+  @Index()
   asiento_id: string | null; // Comprobante contable de la venta (ingreso, impuestos y cartera/caja)
 
   @ManyToOne(() => Asiento, { nullable: true })
@@ -73,6 +75,7 @@ export class FacturaVenta {
   asiento: Asiento | null;
 
   @Column({ type: 'uuid', nullable: true })
+  @Index()
   asiento_costo_id: string | null; // Comprobante contable de costeo automático (Débito 61 <-> Crédito 14)
 
   @ManyToOne(() => Asiento, { nullable: true })
@@ -157,6 +160,7 @@ export class FacturaVentaLinea {
   id: string;
 
   @Column({ type: 'uuid' })
+  @Index()
   factura_id: string;
 
   @ManyToOne(() => FacturaVenta, (factura) => factura.lineas, { onDelete: 'CASCADE' })
@@ -164,6 +168,7 @@ export class FacturaVentaLinea {
   factura: FacturaVenta;
 
   @Column({ type: 'uuid' })
+  @Index()
   articulo_id: string;
 
   @ManyToOne(() => Articulo)
@@ -171,6 +176,7 @@ export class FacturaVentaLinea {
   articulo: Articulo;
 
   @Column({ type: 'uuid', nullable: true })
+  @Index()
   bodega_id: string | null;
 
   @ManyToOne(() => Bodega, { nullable: true })

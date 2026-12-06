@@ -2,10 +2,21 @@ import { describe, it, expect, beforeAll, afterAll } from 'vitest';
 import { Test, TestingModule } from '@nestjs/testing';
 import { INestApplication, ValidationPipe } from '@nestjs/common';
 import request from 'supertest';
+import { JwtService } from '@nestjs/jwt';
 import { AppModule } from '../src/app.module.js';
 
 describe('PACYOLO — Ciclo de Vida Contable E2E', () => {
   let app: INestApplication;
+  let tokenSuperAdmin: string;
+  const authApi = () => {
+    const srv = app.getHttpServer();
+    return {
+      get: (u: string) => request(srv).get(u).set('Authorization', `Bearer ${tokenSuperAdmin}`),
+      post: (u: string) => request(srv).post(u).set('Authorization', `Bearer ${tokenSuperAdmin}`),
+      patch: (u: string) => request(srv).patch(u).set('Authorization', `Bearer ${tokenSuperAdmin}`),
+      delete: (u: string) => request(srv).delete(u).set('Authorization', `Bearer ${tokenSuperAdmin}`),
+    };
+  };
   let empresaId: string;
   let terceroId: string;
   let cuentaCajaId: string;
@@ -28,6 +39,14 @@ describe('PACYOLO — Ciclo de Vida Contable E2E', () => {
       }),
     );
     await app.init();
+    tokenSuperAdmin = moduleFixture.get(JwtService).sign({
+      sub: '00000000-0000-0000-0000-000000000001',
+      email: 'e2e_superadmin@pacyolo.test',
+      nombres: 'E2E',
+      apellidos: 'SuperAdmin',
+      es_super_admin: true,
+      empresas: [],
+    });
   });
 
   afterAll(async () => {
@@ -36,7 +55,7 @@ describe('PACYOLO — Ciclo de Vida Contable E2E', () => {
 
   it('1. Debe registrar una nueva Empresa y calcular su DV de forma automática', async () => {
     const nitRandom = `901${Math.floor(100000 + Math.random() * 900000)}`;
-    const res = await request(app.getHttpServer())
+    const res = await authApi()
       .post('/api/v1/empresas')
       .send({
         nit: nitRandom,
@@ -53,7 +72,7 @@ describe('PACYOLO — Ciclo de Vida Contable E2E', () => {
   });
 
   it('2. Debe sembrar el catálogo PUC NIIF Colombia estándar para la empresa', async () => {
-    const res = await request(app.getHttpServer())
+    const res = await authApi()
       .post(`/api/v1/puc/sembrar/${empresaId}`)
       .expect(201);
 
@@ -61,7 +80,7 @@ describe('PACYOLO — Ciclo de Vida Contable E2E', () => {
   });
 
   it('3. Debe consultar las cuentas auxiliares para imputación contable', async () => {
-    const res = await request(app.getHttpServer())
+    const res = await authApi()
       .get(`/api/v1/puc/auxiliares?empresa_id=${empresaId}`)
       .expect(200);
 
@@ -77,7 +96,7 @@ describe('PACYOLO — Ciclo de Vida Contable E2E', () => {
   });
 
   it('4. Debe registrar un Tercero asociado a la empresa', async () => {
-    const res = await request(app.getHttpServer())
+    const res = await authApi()
       .post('/api/v1/terceros')
       .send({
         empresa_id: empresaId,
@@ -94,7 +113,7 @@ describe('PACYOLO — Ciclo de Vida Contable E2E', () => {
   });
 
   it('5. Debe RECHAZAR con 400 un asiento contable descuadrado', async () => {
-    const res = await request(app.getHttpServer())
+    const res = await authApi()
       .post('/api/v1/asientos')
       .send({
         empresa_id: empresaId,
@@ -122,7 +141,7 @@ describe('PACYOLO — Ciclo de Vida Contable E2E', () => {
   });
 
   it('6. Debe REGISTRAR con 201 un comprobante contable cuadrado con numeración DIA-000001', async () => {
-    const res = await request(app.getHttpServer())
+    const res = await authApi()
       .post('/api/v1/asientos')
       .send({
         empresa_id: empresaId,
@@ -156,7 +175,7 @@ describe('PACYOLO — Ciclo de Vida Contable E2E', () => {
   });
 
   it('7. Debe consultar el Libro Diario de la empresa y reflejar el comprobante registrado', async () => {
-    const res = await request(app.getHttpServer())
+    const res = await authApi()
       .get(`/api/v1/asientos?empresa_id=${empresaId}`)
       .expect(200);
 
@@ -166,7 +185,7 @@ describe('PACYOLO — Ciclo de Vida Contable E2E', () => {
   });
 
   it('8. Debe SEMBRAR con 201 las reglas estándar de impuestos y retenciones para la empresa', async () => {
-    const res = await request(app.getHttpServer())
+    const res = await authApi()
       .post(`/api/v1/impuestos/sembrar/${empresaId}`)
       .expect(201);
 
@@ -179,7 +198,7 @@ describe('PACYOLO — Ciclo de Vida Contable E2E', () => {
   });
 
   it('9. Debe LISTAR con 200 las reglas tributarias de la empresa con sus cuentas PUC asociadas', async () => {
-    const res = await request(app.getHttpServer())
+    const res = await authApi()
       .get(`/api/v1/impuestos?empresa_id=${empresaId}`)
       .expect(200);
 
@@ -193,7 +212,7 @@ describe('PACYOLO — Ciclo de Vida Contable E2E', () => {
   });
 
   it('10. Debe CALCULAR con 200 retenciones e IVA para una compra de $2.500.000 con desglose contable', async () => {
-    const res = await request(app.getHttpServer())
+    const res = await authApi()
       .post('/api/v1/impuestos/calcular')
       .send({
         empresa_id: empresaId,
@@ -216,7 +235,7 @@ describe('PACYOLO — Ciclo de Vida Contable E2E', () => {
   });
 
   it('11. Debe SEMBRAR con 201 las plantillas estándar de mapeo conceptual para la empresa', async () => {
-    const res = await request(app.getHttpServer())
+    const res = await authApi()
       .post(`/api/v1/mapeo-conceptos/sembrar/${empresaId}`)
       .expect(201);
 
@@ -229,7 +248,7 @@ describe('PACYOLO — Ciclo de Vida Contable E2E', () => {
   });
 
   it('12. Debe CONSULTAR con 200 la plantilla por código de concepto mnemónico', async () => {
-    const res = await request(app.getHttpServer())
+    const res = await authApi()
       .get(`/api/v1/mapeo-conceptos/codigo/${empresaId}/COMPRA_INVENTARIO`)
       .expect(200);
 
@@ -241,7 +260,7 @@ describe('PACYOLO — Ciclo de Vida Contable E2E', () => {
   });
 
   it('13. Debe CAUSAR con 201 una factura de compra a proveedor (CxP) generando asiento CAU y registro de deuda', async () => {
-    const res = await request(app.getHttpServer())
+    const res = await authApi()
       .post('/api/v1/cxp/causar')
       .send({
         empresa_id: empresaId,
@@ -269,7 +288,7 @@ describe('PACYOLO — Ciclo de Vida Contable E2E', () => {
   });
 
   it('14. Debe CONSULTAR el resumen de cartera de proveedores reflejando la deuda por vencer', async () => {
-    const res = await request(app.getHttpServer())
+    const res = await authApi()
       .get(`/api/v1/cxp/cartera/${empresaId}`)
       .expect(200);
 
@@ -281,7 +300,7 @@ describe('PACYOLO — Ciclo de Vida Contable E2E', () => {
   });
 
   it('15. Debe PAGAR con 201 la factura generando comprobante de egreso EGR y liquidando saldo a cero', async () => {
-    const res = await request(app.getHttpServer())
+    const res = await authApi()
       .post('/api/v1/cxp/pagar')
       .send({
         empresa_id: empresaId,
@@ -306,7 +325,7 @@ describe('PACYOLO — Ciclo de Vida Contable E2E', () => {
   });
 
   it('16. Debe LISTAR con 200 el historial de pagos de la factura mostrando el comprobante EGR', async () => {
-    const res = await request(app.getHttpServer())
+    const res = await authApi()
       .get(`/api/v1/cxp/${cxpId}/pagos`)
       .expect(200);
 
@@ -317,7 +336,7 @@ describe('PACYOLO — Ciclo de Vida Contable E2E', () => {
   });
 
   it('17. Debe CONSULTAR la cartera de proveedores reflejando deuda cero tras el pago total', async () => {
-    const res = await request(app.getHttpServer())
+    const res = await authApi()
       .get(`/api/v1/cxp/cartera/${empresaId}`)
       .expect(200);
 
@@ -326,7 +345,7 @@ describe('PACYOLO — Ciclo de Vida Contable E2E', () => {
   });
 
   it('18. Debe INGESTAR con 201 una Factura de Venta desde API externa en modo INMEDIATA y generar CxC y comprobante CAU', async () => {
-    const res = await request(app.getHttpServer())
+    const res = await authApi()
       .post('/api/v1/integracion/facturas-venta')
       .send({
         empresa_id: empresaId,
@@ -354,7 +373,7 @@ describe('PACYOLO — Ciclo de Vida Contable E2E', () => {
     expect(res.body.asiento.numero_comprobante).toMatch(/^CAU-\d{6}$/);
 
     // Verificación de Idempotencia: reenviar la misma factura no debe duplicar
-    const resIdempotente = await request(app.getHttpServer())
+    const resIdempotente = await authApi()
       .post('/api/v1/integracion/facturas-venta')
       .send({
         empresa_id: empresaId,
@@ -375,7 +394,7 @@ describe('PACYOLO — Ciclo de Vida Contable E2E', () => {
 
   it('19. Debe INGESTAR con 201 una Factura de Venta en modo REVISION_PREVIA, dejarla en borrador y luego APROBARLA', async () => {
     // 1. Envío en modo REVISION_PREVIA
-    const resBorrador = await request(app.getHttpServer())
+    const resBorrador = await authApi()
       .post('/api/v1/integracion/facturas-venta')
       .send({
         empresa_id: empresaId,
@@ -398,7 +417,7 @@ describe('PACYOLO — Ciclo de Vida Contable E2E', () => {
     const borradorId = resBorrador.body.borrador.id;
 
     // 2. Consultar bandeja de borradores
-    const resList = await request(app.getHttpServer())
+    const resList = await authApi()
       .get(`/api/v1/integracion/borradores/${empresaId}`)
       .expect(200);
 
@@ -407,7 +426,7 @@ describe('PACYOLO — Ciclo de Vida Contable E2E', () => {
     expect(encontrado).toBeDefined();
 
     // 3. Aprobar borrador
-    const resAprobar = await request(app.getHttpServer())
+    const resAprobar = await authApi()
       .post(`/api/v1/integracion/borradores/${borradorId}/aprobar`)
       .send({ revisado_por: 'CONTADOR_LIDER' })
       .expect(200);
@@ -420,7 +439,7 @@ describe('PACYOLO — Ciclo de Vida Contable E2E', () => {
   });
 
   it('20. Debe INGESTAR con 201 un Recaudo/Cobro de Factura en modo INMEDIATA generando comprobante ING y cancelando cartera', async () => {
-    const res = await request(app.getHttpServer())
+    const res = await authApi()
       .post('/api/v1/integracion/recaudos')
       .send({
         empresa_id: empresaId,
@@ -446,7 +465,7 @@ describe('PACYOLO — Ciclo de Vida Contable E2E', () => {
     expect(res.body.cuenta_por_cobrar.estado).toBe('COBRADA_TOTAL');
 
     // Verificación de Idempotencia del recaudo
-    const resIdempotente = await request(app.getHttpServer())
+    const resIdempotente = await authApi()
       .post('/api/v1/integracion/recaudos')
       .send({
         empresa_id: empresaId,
@@ -465,12 +484,12 @@ describe('PACYOLO — Ciclo de Vida Contable E2E', () => {
 
   it('21. Debe LISTAR con 200 el historial de recaudos de una factura de venta', async () => {
     // Primero consultamos la CxC para tener su ID
-    const cxcBuscada = await request(app.getHttpServer())
+    const cxcBuscada = await authApi()
       .get(`/api/v1/asientos?empresa_id=${empresaId}`)
       .expect(200);
 
     // Consultamos por endpoint de recaudos usando el número de factura
-    const resHistorial = await request(app.getHttpServer())
+    const resHistorial = await authApi()
       .post('/api/v1/integracion/recaudos')
       .send({
         empresa_id: empresaId,
@@ -484,7 +503,7 @@ describe('PACYOLO — Ciclo de Vida Contable E2E', () => {
       .expect(201);
 
     const cxcId = resHistorial.body.recaudo.cuenta_por_cobrar_id;
-    const res = await request(app.getHttpServer())
+    const res = await authApi()
       .get(`/api/v1/integracion/cxc/${cxcId}/recaudos`)
       .expect(200);
 
@@ -496,7 +515,7 @@ describe('PACYOLO — Ciclo de Vida Contable E2E', () => {
 
   it('22. Debe INGESTAR un Recaudo en modo REVISION_PREVIA y luego APROBARLO desde la bandeja de borradores', async () => {
     // 1. Ingestar recaudo en modo REVISION_PREVIA sobre FAC-VENTA-002 (saldo 595.000)
-    const resBorradorRecaudo = await request(app.getHttpServer())
+    const resBorradorRecaudo = await authApi()
       .post('/api/v1/integracion/recaudos')
       .send({
         empresa_id: empresaId,
@@ -518,7 +537,7 @@ describe('PACYOLO — Ciclo de Vida Contable E2E', () => {
     const borradorRecaudoId = resBorradorRecaudo.body.borrador.id;
 
     // 2. Filtrar borradores por tipo_documento = RECAUDO_COBRO
-    const resFiltrados = await request(app.getHttpServer())
+    const resFiltrados = await authApi()
       .get(`/api/v1/integracion/borradores/${empresaId}?tipo_documento=RECAUDO_COBRO`)
       .expect(200);
 
@@ -527,7 +546,7 @@ describe('PACYOLO — Ciclo de Vida Contable E2E', () => {
     expect(encontrado).toBeDefined();
 
     // 3. Aprobar borrador de recaudo
-    const resAprobarRec = await request(app.getHttpServer())
+    const resAprobarRec = await authApi()
       .post(`/api/v1/integracion/borradores/${borradorRecaudoId}/aprobar`)
       .send({ revisado_por: 'AUDITOR_TESORERIA' })
       .expect(200);
@@ -541,7 +560,7 @@ describe('PACYOLO — Ciclo de Vida Contable E2E', () => {
 
   it('23. Debe INGESTAR un documento en modo REVISION_PREVIA y RECHAZARLO con motivo documentado de auditoría', async () => {
     // 1. Ingestar factura en modo REVISION_PREVIA
-    const resBorradorRechazo = await request(app.getHttpServer())
+    const resBorradorRechazo = await authApi()
       .post('/api/v1/integracion/facturas-venta')
       .send({
         empresa_id: empresaId,
@@ -560,7 +579,7 @@ describe('PACYOLO — Ciclo de Vida Contable E2E', () => {
     const borradorId = resBorradorRechazo.body.borrador.id;
 
     // 2. Rechazar el borrador
-    const resRechazo = await request(app.getHttpServer())
+    const resRechazo = await authApi()
       .post(`/api/v1/integracion/borradores/${borradorId}/rechazar`)
       .send({
         motivo: 'Pedido cancelado por el cliente antes del despacho',
@@ -575,7 +594,7 @@ describe('PACYOLO — Ciclo de Vida Contable E2E', () => {
   });
 
   it('24. Debe SUSCRIBIR con 201 un Webhook externo con firma HMAC-SHA256 para eventos contables', async () => {
-    const res = await request(app.getHttpServer())
+    const res = await authApi()
       .post('/api/v1/webhooks')
       .send({
         empresa_id: empresaId,
@@ -595,7 +614,7 @@ describe('PACYOLO — Ciclo de Vida Contable E2E', () => {
   });
 
   it('25. Debe LISTAR con 200 las suscripciones de webhooks de la empresa', async () => {
-    const res = await request(app.getHttpServer())
+    const res = await authApi()
       .get(`/api/v1/webhooks/empresa/${empresaId}`)
       .expect(200);
 
@@ -606,7 +625,7 @@ describe('PACYOLO — Ciclo de Vida Contable E2E', () => {
 
   it('26. Debe REGISTRAR con 201 un nuevo Usuario y asignarlo a la Empresa con rol CONTADOR_LIDER', async () => {
     const emailTest = `contador_${Date.now()}@pacyolo.test`;
-    const res = await request(app.getHttpServer())
+    const res = await authApi()
       .post('/api/v1/usuarios')
       .send({
         email: emailTest,
@@ -626,7 +645,7 @@ describe('PACYOLO — Ciclo de Vida Contable E2E', () => {
   });
 
   it('27. Debe LISTAR con 200 el equipo de trabajo y roles asignados en la empresa tenant', async () => {
-    const res = await request(app.getHttpServer())
+    const res = await authApi()
       .get(`/api/v1/usuarios/empresa/${empresaId}`)
       .expect(200);
 
@@ -643,7 +662,7 @@ describe('PACYOLO — Ciclo de Vida Contable E2E', () => {
 
   it('28. Debe INICIAR SESIÓN con 200 (POST /api/v1/auth/login) y retornar access_token con contexto de empresa', async () => {
     // 1. Crear usuario primero
-    await request(app.getHttpServer())
+    await authApi()
       .post('/api/v1/usuarios')
       .send({
         email: emailLoginTest,
@@ -656,7 +675,7 @@ describe('PACYOLO — Ciclo de Vida Contable E2E', () => {
       .expect(201);
 
     // 2. Intentar login con clave errónea -> 401
-    await request(app.getHttpServer())
+    await authApi()
       .post('/api/v1/auth/login')
       .send({
         email: emailLoginTest,
@@ -665,7 +684,7 @@ describe('PACYOLO — Ciclo de Vida Contable E2E', () => {
       .expect(401);
 
     // 3. Login exitoso con credenciales correctas -> 200
-    const res = await request(app.getHttpServer())
+    const res = await authApi()
       .post('/api/v1/auth/login')
       .send({
         email: emailLoginTest,
@@ -691,7 +710,7 @@ describe('PACYOLO — Ciclo de Vida Contable E2E', () => {
       .expect(401);
 
     // 2. Con token válido -> 200
-    const res = await request(app.getHttpServer())
+    const res = await authApi()
       .get('/api/v1/auth/perfil')
       .set('Authorization', `Bearer ${tokenJwtUsuario}`)
       .expect(200);
@@ -708,7 +727,7 @@ describe('PACYOLO — Ciclo de Vida Contable E2E', () => {
   it('30. Debe ACTUALIZAR el rol de un usuario en la empresa con 200 (PATCH /api/v1/usuarios/:id/empresa/:empresa_id/rol)', async () => {
     // 1. Crear un usuario auxiliar
     const emailAux = `auxiliar_${Date.now()}@pacyolo.test`;
-    const resUser = await request(app.getHttpServer())
+    const resUser = await authApi()
       .post('/api/v1/usuarios')
       .send({
         email: emailAux,
@@ -723,7 +742,7 @@ describe('PACYOLO — Ciclo de Vida Contable E2E', () => {
     usuarioGestionId = resUser.body.id;
 
     // 2. Cambiar de AUXILIAR_CONTABLE a CONTADOR_LIDER
-    const resUpdate = await request(app.getHttpServer())
+    const resUpdate = await authApi()
       .patch(`/api/v1/usuarios/${usuarioGestionId}/empresa/${empresaId}/rol`)
       .send({
         rol: 'CONTADOR_LIDER',
@@ -735,12 +754,12 @@ describe('PACYOLO — Ciclo de Vida Contable E2E', () => {
   });
 
   it('31. Debe REVOCAR/DESACTIVAR acceso de un usuario a la empresa con 204 (DELETE /api/v1/usuarios/:id/empresa/:empresa_id)', async () => {
-    await request(app.getHttpServer())
+    await authApi()
       .delete(`/api/v1/usuarios/${usuarioGestionId}/empresa/${empresaId}`)
       .expect(204);
 
     // Verificar en la lista que su membresía ya no está activa
-    const resList = await request(app.getHttpServer())
+    const resList = await authApi()
       .get(`/api/v1/usuarios/empresa/${empresaId}`)
       .expect(200);
 
@@ -761,7 +780,7 @@ describe('PACYOLO — Ciclo de Vida Contable E2E', () => {
   it('33. Debe RECHAZAR con 403 Forbidden a un AUXILIAR_CONTABLE y PERMITIR con 200 a un ADMIN_EMPRESA', async () => {
     // 1. Crear usuario con rol AUXILIAR_CONTABLE e iniciar sesión
     const emailAuxiliar = `auxiliar_rbac_${Date.now()}@pacyolo.test`;
-    await request(app.getHttpServer())
+    await authApi()
       .post('/api/v1/usuarios')
       .send({
         email: emailAuxiliar,
@@ -773,7 +792,7 @@ describe('PACYOLO — Ciclo de Vida Contable E2E', () => {
       })
       .expect(201);
 
-    const resLoginAux = await request(app.getHttpServer())
+    const resLoginAux = await authApi()
       .post('/api/v1/auth/login')
       .send({
         email: emailAuxiliar,
@@ -784,7 +803,7 @@ describe('PACYOLO — Ciclo de Vida Contable E2E', () => {
     const tokenAuxiliar = resLoginAux.body.access_token;
 
     // 2. Auxiliar intenta anular comprobante en la empresa -> 403 Forbidden
-    const resForbidden = await request(app.getHttpServer())
+    const resForbidden = await authApi()
       .post(`/api/v1/asientos/${asientoId}/anular`)
       .set('Authorization', `Bearer ${tokenAuxiliar}`)
       .set('x-empresa-id', empresaId)
@@ -796,7 +815,7 @@ describe('PACYOLO — Ciclo de Vida Contable E2E', () => {
     expect(resForbidden.body.message).toContain('Acceso denegado');
 
     // 3. Administrador de Empresa (tokenJwtUsuario obtenido en test 28) anula exitosamente -> 200 OK
-    const resSuccess = await request(app.getHttpServer())
+    const resSuccess = await authApi()
       .post(`/api/v1/asientos/${asientoId}/anular`)
       .set('Authorization', `Bearer ${tokenJwtUsuario}`)
       .set('x-empresa-id', empresaId)

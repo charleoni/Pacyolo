@@ -27,6 +27,7 @@ export class ExogenaMapeoPuc {
   empresa: Empresa;
 
   @Column({ type: 'uuid' })
+  @Index()
   cuenta_id: string;
 
   @ManyToOne(() => PucCuenta, { onDelete: 'CASCADE' })

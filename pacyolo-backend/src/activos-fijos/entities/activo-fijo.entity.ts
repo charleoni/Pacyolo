@@ -53,6 +53,7 @@ export class ActivoFijo {
   centro_costo_id?: string | null;
 
   @Column({ type: 'uuid', nullable: true })
+  @Index()
   proveedor_id?: string | null;
 
   @ManyToOne(() => Tercero, { nullable: true })
@@ -94,6 +95,7 @@ export class ActivoFijo {
   estado: EstadoActivoFijo;
 
   @Column({ type: 'uuid' })
+  @Index()
   cuenta_activo_id: string; // 15XX
 
   @ManyToOne(() => PucCuenta)
@@ -101,6 +103,7 @@ export class ActivoFijo {
   cuenta_activo: PucCuenta;
 
   @Column({ type: 'uuid' })
+  @Index()
   cuenta_depreciacion_gasto_id: string; // 5160 / 5260
 
   @ManyToOne(() => PucCuenta)
@@ -108,6 +111,7 @@ export class ActivoFijo {
   cuenta_depreciacion_gasto: PucCuenta;
 
   @Column({ type: 'uuid' })
+  @Index()
   cuenta_depreciacion_acumulada_id: string; // 1592
 
   @ManyToOne(() => PucCuenta)
@@ -115,6 +119,7 @@ export class ActivoFijo {
   cuenta_depreciacion_acumulada: PucCuenta;
 
   @Column({ type: 'uuid', nullable: true })
+  @Index()
   asiento_alta_id?: string | null;
 
   @Column({ type: 'uuid', nullable: true })

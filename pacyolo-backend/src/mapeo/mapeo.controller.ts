@@ -10,8 +10,11 @@ import {
   ParseUUIDPipe,
   HttpCode,
   HttpStatus,
+  UseGuards,
 } from '@nestjs/common';
-import { ApiTags, ApiOperation, ApiResponse, ApiParam } from '@nestjs/swagger';
+import { ApiTags, ApiOperation, ApiResponse, ApiParam, ApiBearerAuth } from '@nestjs/swagger';
+import { JwtAuthGuard } from '../auth/jwt-auth.guard.js';
+import { RolesGuard } from '../auth/roles.guard.js';
 import { MapeoService } from './mapeo.service.js';
 import { CreatePlantillaMapeoDto } from './dto/create-plantilla-mapeo.dto.js';
 import { UpdatePlantillaMapeoDto } from './dto/update-plantilla-mapeo.dto.js';
@@ -19,6 +22,8 @@ import { FilterPlantillaMapeoDto } from './dto/filter-plantilla-mapeo.dto.js';
 import { PlantillaMapeo } from './entities/plantilla-mapeo.entity.js';
 
 @ApiTags('Mapeo de Conceptos Contables')
+@ApiBearerAuth()
+@UseGuards(JwtAuthGuard, RolesGuard)
 @Controller('mapeo-conceptos')
 export class MapeoController {
   constructor(private readonly mapeoService: MapeoService) {}

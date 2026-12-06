@@ -7,6 +7,7 @@ import {
   ManyToOne,
   JoinColumn,
 } from 'typeorm';
+import { Empresa } from '../../empresas/entities/empresa.entity.js';
 import { Articulo } from './articulo.entity.js';
 import { Bodega } from '../../parametros/entities/bodega.entity.js';
 import { TipoMovimiento } from '../../parametros/entities/tipo-movimiento.entity.js';
@@ -14,6 +15,8 @@ import { TipoMovimiento } from '../../parametros/entities/tipo-movimiento.entity
 export type NaturalezaMovimiento = 'ENTRADA' | 'SALIDA' | 'AJUSTE' | 'TRASLADO';
 
 @Entity({ name: 'inv_kardex_movimientos', schema: 'core' })
+@Index(['empresa_id', 'articulo_id', 'fecha_movimiento'])
+@Index(['empresa_id', 'bodega_id', 'fecha_movimiento'])
 export class KardexMovimiento {
   @PrimaryGeneratedColumn('uuid')
   id: string;
@@ -21,6 +24,10 @@ export class KardexMovimiento {
   @Column({ type: 'uuid' })
   @Index()
   empresa_id: string;
+
+  @ManyToOne(() => Empresa, { onDelete: 'RESTRICT' })
+  @JoinColumn({ name: 'empresa_id' })
+  empresa: Empresa;
 
   @Column({ type: 'uuid' })
   @Index()
@@ -39,6 +46,7 @@ export class KardexMovimiento {
   bodega: Bodega;
 
   @Column({ type: 'uuid', nullable: true })
+  @Index()
   tipo_movimiento_id: string | null;
 
   @ManyToOne(() => TipoMovimiento, { eager: true, nullable: true, onDelete: 'SET NULL' })

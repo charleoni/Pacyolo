@@ -21,6 +21,7 @@ export enum MetodoPago {
 
 @Entity({ name: 'cont_pagos_cxp', schema: 'contabilidad' })
 @Index(['empresa_id', 'cuenta_por_pagar_id'])
+@Index(['empresa_id', 'fecha_pago'])
 export class PagoCxp {
   @PrimaryGeneratedColumn('uuid')
   id: string;
@@ -33,6 +34,7 @@ export class PagoCxp {
   empresa: Empresa;
 
   @Column({ type: 'uuid' })
+  @Index()
   cuenta_por_pagar_id: string;
 
   @ManyToOne(() => CuentaPorPagar, { onDelete: 'CASCADE' })
@@ -40,6 +42,7 @@ export class PagoCxp {
   cuenta_por_pagar: CuentaPorPagar;
 
   @Column({ type: 'uuid' })
+  @Index()
   asiento_id: string; // Comprobante de egreso (tipo EGR)
 
   @ManyToOne(() => Asiento)
@@ -47,6 +50,7 @@ export class PagoCxp {
   asiento: Asiento;
 
   @Column({ type: 'uuid' })
+  @Index()
   cuenta_banco_id: string; // Cuenta auxiliar de Banco/Caja (1110xx, 1105xx)
 
   @ManyToOne(() => PucCuenta)

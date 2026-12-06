@@ -136,7 +136,8 @@ import {
               </tr>
             </thead>
             <tbody class="divide-y divide-slate-700/60">
-              <tr *ngFor="let item of logs()" class="hover:bg-slate-800/40 transition">
+              @for (item of logs(); track item.id) {
+              <tr class="hover:bg-slate-800/40 transition">
                 <td class="px-4 py-3 whitespace-nowrap text-xs text-slate-400 font-mono">
                   {{ item.created_at | date:'yyyy-MM-dd HH:mm:ss' }}
                 </td>
@@ -177,6 +178,7 @@ import {
                   </button>
                 </td>
               </tr>
+              }
 
               <tr *ngIf="logs().length === 0 && !cargando()">
                 <td colspan="7" class="px-4 py-8 text-center text-slate-400 text-sm">

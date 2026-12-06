@@ -71,7 +71,12 @@ export class WebhookLog {
   @Column({ type: 'uuid' })
   empresa_id: string;
 
+  @ManyToOne(() => Empresa, { onDelete: 'CASCADE' })
+  @JoinColumn({ name: 'empresa_id' })
+  empresa: Empresa;
+
   @Column({ type: 'uuid' })
+  @Index()
   webhook_id: string;
 
   @ManyToOne(() => WebhookSuscripcion, { onDelete: 'CASCADE' })

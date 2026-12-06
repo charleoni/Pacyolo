@@ -38,6 +38,7 @@ export class ExtractoBancario {
   empresa: Empresa;
 
   @Column({ type: 'uuid' })
+  @Index()
   cuenta_bancaria_id: string;
 
   @ManyToOne(() => CuentaBancaria, { onDelete: 'CASCADE' })

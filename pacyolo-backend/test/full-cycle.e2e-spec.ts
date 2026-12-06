@@ -2,6 +2,7 @@ import { describe, it, expect, beforeAll, afterAll } from 'vitest';
 import { Test, TestingModule } from '@nestjs/testing';
 import { INestApplication, ValidationPipe } from '@nestjs/common';
 import request from 'supertest';
+import { JwtService } from '@nestjs/jwt';
 import { writeFileSync } from 'fs';
 import { join } from 'path';
 import { AppModule } from '../src/app.module.js';
@@ -32,6 +33,7 @@ describe('PACYOLO — Suite E2E Integral (10 Circuitos Contables, Tributarios & 
 
   // Contexto aislado de pruebas
   let empresaId: string;
+  let tokenSuperAdmin: string;
   let tokenAdmin: string;
   let tokenAuditor: string;
   let pucAuxiliares: any[] = [];
@@ -69,6 +71,15 @@ describe('PACYOLO — Suite E2E Integral (10 Circuitos Contables, Tributarios & 
       }),
     );
     await app.init();
+    const jwtService = moduleFixture.get(JwtService);
+    tokenSuperAdmin = jwtService.sign({
+      sub: '00000000-0000-0000-0000-000000000001',
+      email: 'qa_superadmin@pacyolo.test',
+      nombres: 'QA',
+      apellidos: 'SuperAdmin',
+      es_super_admin: true,
+      empresas: [],
+    });
   }, 60000);
 
   afterAll(async () => {
@@ -108,6 +119,7 @@ describe('PACYOLO — Suite E2E Integral (10 Circuitos Contables, Tributarios & 
     const nit = `901${Math.floor(100000 + Math.random() * 900000)}`;
     const empRes = await request(app.getHttpServer())
       .post('/api/v1/empresas')
+      .set('Authorization', `Bearer ${tokenSuperAdmin}`)
       .send({
         nit,
         razon_social: 'QA Integral Pacyolo S.A.S.',
@@ -122,6 +134,7 @@ describe('PACYOLO — Suite E2E Integral (10 Circuitos Contables, Tributarios & 
 
     await request(app.getHttpServer())
       .post('/api/v1/usuarios')
+      .set('Authorization', `Bearer ${tokenSuperAdmin}`)
       .send({
         email: emailAdmin,
         password: pass,
@@ -134,6 +147,7 @@ describe('PACYOLO — Suite E2E Integral (10 Circuitos Contables, Tributarios & 
 
     await request(app.getHttpServer())
       .post('/api/v1/usuarios')
+      .set('Authorization', `Bearer ${tokenSuperAdmin}`)
       .send({
         email: emailAudit,
         password: pass,

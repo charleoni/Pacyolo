@@ -1,4 +1,5 @@
-import { Entity, PrimaryGeneratedColumn, Column, CreateDateColumn, UpdateDateColumn, Index, Unique } from 'typeorm';
+import { Entity, PrimaryGeneratedColumn, Column, CreateDateColumn, UpdateDateColumn, Index, Unique, ManyToOne, JoinColumn } from 'typeorm';
+import { Empresa } from '../../empresas/entities/empresa.entity.js';
 
 @Entity({ name: 'core_metodos_pago', schema: 'core' })
 @Unique(['empresa_id', 'codigo'])
@@ -9,6 +10,10 @@ export class MetodoPago {
   @Column({ type: 'uuid', nullable: true })
   @Index()
   empresa_id: string | null;
+
+  @ManyToOne(() => Empresa, { nullable: true, onDelete: 'CASCADE' })
+  @JoinColumn({ name: 'empresa_id' })
+  empresa?: Empresa | null;
 
   @Column({ type: 'varchar', length: 30 })
   codigo: string; // 'EFECTIVO', 'TRANSFERENCIA', 'CONSIGNACION', 'CHEQUE', 'TARJETA_DEBITO', 'TARJETA_CREDITO', 'BILLETERA'

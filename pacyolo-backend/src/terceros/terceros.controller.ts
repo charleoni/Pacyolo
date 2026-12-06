@@ -11,9 +11,12 @@ import {
   UploadedFile,
   UseInterceptors,
   BadRequestException,
+  UseGuards,
 } from '@nestjs/common';
 import { FileInterceptor } from '@nestjs/platform-express';
-import { ApiTags, ApiOperation, ApiResponse, ApiQuery, ApiHeader } from '@nestjs/swagger';
+import { ApiTags, ApiOperation, ApiResponse, ApiQuery, ApiHeader, ApiBearerAuth } from '@nestjs/swagger';
+import { JwtAuthGuard } from '../auth/jwt-auth.guard.js';
+import { RolesGuard } from '../auth/roles.guard.js';
 import { TercerosService } from './terceros.service.js';
 import { RutParserService } from './rut-parser.service.js';
 import { CreateTerceroDto } from './dto/create-tercero.dto.js';
@@ -21,6 +24,8 @@ import { UpdateTerceroDto } from './dto/update-tercero.dto.js';
 import { Tercero } from './entities/tercero.entity.js';
 
 @ApiTags('Terceros (Directorio NIIF)')
+@ApiBearerAuth()
+@UseGuards(JwtAuthGuard, RolesGuard)
 @Controller('terceros')
 export class TercerosController {
   constructor(

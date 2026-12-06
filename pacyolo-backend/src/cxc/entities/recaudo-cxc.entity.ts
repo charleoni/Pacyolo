@@ -22,6 +22,7 @@ export enum MetodoRecaudo {
 
 @Entity({ name: 'cont_recaudos_cxc', schema: 'contabilidad' })
 @Index(['empresa_id', 'cuenta_por_cobrar_id'])
+@Index(['empresa_id', 'fecha_recaudo'])
 @Index(['empresa_id', 'origen_sistema', 'origen_documento_id'])
 export class RecaudoCxc {
   @PrimaryGeneratedColumn('uuid')
@@ -35,6 +36,7 @@ export class RecaudoCxc {
   empresa: Empresa;
 
   @Column({ type: 'uuid' })
+  @Index()
   cuenta_por_cobrar_id: string;
 
   @ManyToOne(() => CuentaPorCobrar, { onDelete: 'CASCADE' })
@@ -42,6 +44,7 @@ export class RecaudoCxc {
   cuenta_por_cobrar: CuentaPorCobrar;
 
   @Column({ type: 'uuid', nullable: true })
+  @Index()
   asiento_id: string | null; // Comprobante de ingreso (tipo ING), nulo si está en borrador
 
   @ManyToOne(() => Asiento, { nullable: true })
@@ -49,6 +52,7 @@ export class RecaudoCxc {
   asiento: Asiento | null;
 
   @Column({ type: 'uuid' })
+  @Index()
   cuenta_banco_id: string; // Cuenta auxiliar de Banco/Caja donde ingresa el dinero (1110xx, 1105xx)
 
   @ManyToOne(() => PucCuenta)
