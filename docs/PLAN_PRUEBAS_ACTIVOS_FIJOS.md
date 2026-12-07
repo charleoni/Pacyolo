@@ -72,7 +72,9 @@ Este plan cubre de extremo a extremo todas las operaciones posibles en el módul
 ---
 
 ### Prueba 2 — Alta de Activo por Migración / Saldo Inicial (Sin Comprobante `CAU`)
-- **Objetivo:** Validar el ingreso de activos históricos cuyo costo ya reside en el saldo inicial de contabilidad.
+- **Objetivo:** Validar el ingreso de activos históricos cuyo costo ya reside en el saldo inicial de contabilidad (`APE`).
+- **Pre-requisito contable (para mantener Auditoría Enterprise en `$0.00`):**
+  - En **Contabilidad → Libro Diario → + Nuevo Comprobante Manual**, si la cuenta `1524` todavía está en `$0.00`, registrar un comprobante tipo **`APE`** (Apertura) por `$3,600,000` (Débito `1524` `$3,600,000` ↔ Crédito `3105` Capital Suscrito y Pagado `$3,600,000`).
 - **Dónde:** `Contabilidad → Activos Fijos → + Nuevo Activo`
 - **Datos a ingresar:**
   - Código: `ACT-QA-02` | Nombre: `Escritorio Ejecutivo Gerencia`

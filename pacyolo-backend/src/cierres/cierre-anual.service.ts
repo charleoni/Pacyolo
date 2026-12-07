@@ -106,6 +106,7 @@ export class CierreAnualService {
 
     for (const asiento of asientos) {
       if (asiento.tipo_comprobante === TipoComprobante.CIE) continue;
+      if (asiento.origen_documento_tipo === 'REVERSION_NIIF') continue;
 
       for (const linea of asiento.lineas || []) {
         const cuenta = linea.cuenta;

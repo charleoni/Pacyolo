@@ -629,7 +629,8 @@ export class TesoreriaService {
       .leftJoinAndSelect('l.tercero', 't')
       .where('a.empresa_id = :empresaId', { empresaId })
       .andWhere('l.cuenta_id = :cuentaId', { cuentaId: cuentaBancaria.cuenta_puc_id })
-      .andWhere('a.estado = :estado', { estado: EstadoAsiento.CONTABILIZADO });
+      .andWhere('a.estado = :estado', { estado: EstadoAsiento.CONTABILIZADO })
+      .andWhere("(a.origen_documento_tipo IS NULL OR a.origen_documento_tipo <> 'REVERSION_NIIF')");
 
     if (fechaInicio) qb.andWhere('a.fecha_contable >= :fechaInicio', { fechaInicio });
     if (fechaFin) qb.andWhere('a.fecha_contable <= :fechaFin', { fechaFin });

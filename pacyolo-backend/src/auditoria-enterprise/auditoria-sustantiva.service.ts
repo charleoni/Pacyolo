@@ -156,7 +156,8 @@ export class AuditoriaSustantivaService {
       .addSelect('COALESCE(SUM(l.debito), 0)', 'debitos')
       .addSelect('COALESCE(SUM(l.credito), 0)', 'creditos')
       .where('a.empresa_id = :empresaId', { empresaId })
-      .andWhere('a.estado = :estado', { estado: EstadoAsiento.CONTABILIZADO });
+      .andWhere('a.estado = :estado', { estado: EstadoAsiento.CONTABILIZADO })
+      .andWhere("(a.origen_documento_tipo IS NULL OR a.origen_documento_tipo <> 'REVERSION_NIIF')");
 
     if (fechaCorte) {
       qb.andWhere('a.fecha_contable <= :fechaCorte', { fechaCorte });
@@ -262,6 +263,7 @@ export class AuditoriaSustantivaService {
       .select(['a.id', 'a.tipo_comprobante', 'a.numero_comprobante', 'p.codigo'])
       .where('a.empresa_id = :empresaId', { empresaId })
       .andWhere('a.estado = :estado', { estado: EstadoAsiento.CONTABILIZADO })
+      .andWhere("(a.origen_documento_tipo IS NULL OR a.origen_documento_tipo <> 'REVERSION_NIIF')")
       .andWhere('p.exige_tercero = true')
       .andWhere('l.tercero_id IS NULL')
       .limit(25)

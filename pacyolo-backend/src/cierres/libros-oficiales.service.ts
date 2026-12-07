@@ -120,6 +120,7 @@ export class LibrosOficialesService {
     let granTotalCredito = 0;
 
     for (const a of asientos) {
+      if (a.origen_documento_tipo === 'REVERSION_NIIF') continue;
       const deb = Number(a.total_debito || 0);
       const cred = Number(a.total_credito || 0);
       granTotalDebito += deb;
@@ -195,6 +196,7 @@ export class LibrosOficialesService {
       .innerJoin(PucCuenta, 'puc', 'puc.id = linea.cuenta_id')
       .where('asiento.empresa_id = :empresaId', { empresaId })
       .andWhere('asiento.estado = :estado', { estado: EstadoAsiento.CONTABILIZADO })
+      .andWhere("(asiento.origen_documento_tipo IS NULL OR asiento.origen_documento_tipo <> 'REVERSION_NIIF')")
       .andWhere('asiento.fecha_contable < :fechaInicio', { fechaInicio })
       .andWhere('puc.codigo LIKE :prefijo', { prefijo: `${cuenta.codigo}%` });
 
@@ -222,6 +224,7 @@ export class LibrosOficialesService {
       .leftJoinAndSelect('linea.tercero', 'tercero')
       .where('asiento.empresa_id = :empresaId', { empresaId })
       .andWhere('asiento.estado = :estado', { estado: EstadoAsiento.CONTABILIZADO })
+      .andWhere("(asiento.origen_documento_tipo IS NULL OR asiento.origen_documento_tipo <> 'REVERSION_NIIF')")
       .andWhere('asiento.fecha_contable >= :fechaInicio', { fechaInicio })
       .andWhere('asiento.fecha_contable <= :fechaFin', { fechaFin })
       .andWhere('puc.codigo LIKE :prefijo', { prefijo: `${cuenta.codigo}%` });

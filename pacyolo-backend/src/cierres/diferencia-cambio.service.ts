@@ -69,6 +69,7 @@ export class DiferenciaCambioService {
       .innerJoin(Asiento, 'asiento', 'asiento.id = linea.asiento_id')
       .where('asiento.empresa_id = :empresaId', { empresaId })
       .andWhere('asiento.estado = :estado', { estado: EstadoAsiento.CONTABILIZADO })
+      .andWhere("(asiento.origen_documento_tipo IS NULL OR asiento.origen_documento_tipo <> 'REVERSION_NIIF')")
       .andWhere('asiento.fecha_contable <= :fechaCorte', { fechaCorte })
       .andWhere('linea.cuenta_id = :cuentaId', { cuentaId: cuenta.id });
 

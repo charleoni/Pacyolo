@@ -114,7 +114,8 @@ export class ExogenaCertificadosService {
       .innerJoin(PucCuenta, 'puc', 'puc.id = linea.cuenta_id')
       .leftJoin(Tercero, 'tercero', 'tercero.id = linea.tercero_id')
       .where('asiento.empresa_id = :empresaId', { empresaId })
-      .andWhere('asiento.estado = :estado', { estado: EstadoAsiento.CONTABILIZADO });
+      .andWhere('asiento.estado = :estado', { estado: EstadoAsiento.CONTABILIZADO })
+      .andWhere("(asiento.origen_documento_tipo IS NULL OR asiento.origen_documento_tipo <> 'REVERSION_NIIF')");
 
     if (hastaFinAnio) {
       qb.andWhere('asiento.fecha_contable <= :fechaFin', { fechaFin });
@@ -316,6 +317,7 @@ export class ExogenaCertificadosService {
       .innerJoin(PucCuenta, 'puc', 'puc.id = linea.cuenta_id')
       .where('asiento.empresa_id = :empresaId', { empresaId })
       .andWhere('asiento.estado = :estado', { estado: EstadoAsiento.CONTABILIZADO })
+      .andWhere("(asiento.origen_documento_tipo IS NULL OR asiento.origen_documento_tipo <> 'REVERSION_NIIF')")
       .andWhere('asiento.fecha_contable >= :ini', { ini: `${anio}-01-01` })
       .andWhere('asiento.fecha_contable <= :fin', { fin: `${anio}-12-31` })
       .andWhere('linea.tercero_id = :terceroId', { terceroId })

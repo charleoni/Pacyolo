@@ -198,7 +198,9 @@ export class PeriodosService {
       relations: { lineas: { cuenta: true } },
     });
 
-    const contabilizados = asientosMes.filter((a) => a.estado === EstadoAsiento.CONTABILIZADO);
+    const contabilizados = asientosMes.filter(
+      (a) => a.estado === EstadoAsiento.CONTABILIZADO && a.origen_documento_tipo !== 'REVERSION_NIIF',
+    );
     const enBorrador = asientosMes.filter(
       (a) =>
         a.estado === EstadoAsiento.BORRADOR || a.estado === EstadoAsiento.REVISION_INTEGRACION,

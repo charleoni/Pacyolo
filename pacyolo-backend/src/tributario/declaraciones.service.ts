@@ -68,6 +68,7 @@ export class DeclaracionesService {
       .innerJoin(PucCuenta, 'puc', 'puc.id = linea.cuenta_id')
       .where('asiento.empresa_id = :empresaId', { empresaId })
       .andWhere('asiento.estado = :estado', { estado: EstadoAsiento.CONTABILIZADO })
+      .andWhere("(asiento.origen_documento_tipo IS NULL OR asiento.origen_documento_tipo <> 'REVERSION_NIIF')")
       .andWhere('asiento.fecha_contable >= :fechaInicio', { fechaInicio })
       .andWhere('asiento.fecha_contable <= :fechaFin', { fechaFin })
       .andWhere('puc.codigo LIKE :prefijo', { prefijo: `${prefijo}%` })
