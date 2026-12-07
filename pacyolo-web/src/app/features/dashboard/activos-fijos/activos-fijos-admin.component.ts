@@ -557,37 +557,54 @@ type PucTarget =
     <!-- MODAL 3: DETERIORO NIC 36 -->
     @if (modalDeterioroAbierto() && activoSeleccionado()) {
       <div class="fixed inset-0 z-40 flex items-center justify-center p-4 bg-black/80 backdrop-blur-sm">
-        <div class="bg-slate-900 border border-slate-800 rounded-2xl w-full max-w-lg p-6 space-y-4 text-xs">
-          <h3 class="text-base font-bold text-white">Registrar Deterioro NIC 36 — {{ activoSeleccionado()!.codigo_placa }}</h3>
+        <div class="bg-slate-900 border border-slate-800 rounded-2xl w-full max-w-lg p-6 space-y-4 text-xs shadow-2xl">
+          <div class="flex items-center justify-between border-b border-slate-800 pb-3">
+            <h3 class="text-base font-bold text-white">Registrar Deterioro NIC 36 — {{ activoSeleccionado()!.codigo_placa }}</h3>
+            <button type="button" (click)="modalDeterioroAbierto.set(false)" class="text-slate-400 hover:text-white text-lg cursor-pointer">✕</button>
+          </div>
           <p class="text-slate-400">
             Valor en libros actual: <strong class="text-emerald-400 font-mono">$ {{ Number(activoSeleccionado()!.valor_en_libros) | number:'1.2-2' }}</strong> |
-            Salvamento: <strong class="font-mono">$ {{ Number(activoSeleccionado()!.valor_salvamento) | number:'1.2-2' }}</strong>
+            Salvamento: <strong class="font-mono">$ {{ Number(activoSeleccionado()!.valor_salvamento) | number:'1.2-2' }}</strong> |
+            Máx. deterioro: <strong class="text-amber-300 font-mono">$ {{ (Number(activoSeleccionado()!.valor_en_libros) - Number(activoSeleccionado()!.valor_salvamento)) | number:'1.2-2' }}</strong>
           </p>
+          @if (detErrorMsg()) {
+            <div class="p-3 bg-rose-950/60 border border-rose-700 rounded-xl text-rose-200 text-xs font-medium">
+              ⚠️ {{ detErrorMsg() }}
+            </div>
+          }
           <div class="grid grid-cols-2 gap-3">
             <div>
-              <label class="block text-slate-400 mb-1">Fecha</label>
+              <label class="block text-slate-400 mb-1">Fecha *</label>
               <input type="date" [(ngModel)]="detFecha" class="w-full bg-slate-800 border border-slate-700 text-white rounded-xl px-3 py-2 font-mono" />
             </div>
             <div>
-              <label class="block text-slate-400 mb-1">Valor Deterioro ($)</label>
-              <input type="number" [(ngModel)]="detValor" class="w-full bg-slate-800 border border-slate-700 text-white rounded-xl px-3 py-2 font-mono" />
+              <label class="block text-slate-400 mb-1">Valor Deterioro ($) *</label>
+              <input type="number" min="1" [(ngModel)]="detValor" class="w-full bg-slate-800 border border-slate-700 text-white rounded-xl px-3 py-2 font-mono" />
             </div>
           </div>
           <div class="grid grid-cols-2 gap-3">
-            <button type="button" (click)="abrirLookupPuc('gasto_det')" class="bg-slate-800 border border-slate-700 rounded-xl px-3 py-2 text-left text-slate-200 truncate cursor-pointer">
-              {{ cuentaGastoDet() ? cuentaGastoDet()!.codigo + ' - ' + cuentaGastoDet()!.nombre : '🔍 Gasto Deterioro (5199)' }}
-            </button>
-            <button type="button" (click)="abrirLookupPuc('acum_det')" class="bg-slate-800 border border-slate-700 rounded-xl px-3 py-2 text-left text-slate-200 truncate cursor-pointer">
-              {{ cuentaAcumDet() ? cuentaAcumDet()!.codigo + ' - ' + cuentaAcumDet()!.nombre : '🔍 Deterioro Acum. (1599)' }}
-            </button>
+            <div>
+              <label class="block text-slate-400 mb-1">Gasto Deterioro (5199) *</label>
+              <button type="button" (click)="abrirLookupPuc('gasto_det')" class="w-full bg-slate-800 border border-slate-700 hover:border-amber-500 rounded-xl px-3 py-2 text-left text-slate-200 truncate cursor-pointer">
+                {{ cuentaGastoDet() ? cuentaGastoDet()!.codigo + ' - ' + cuentaGastoDet()!.nombre : '🔍 Seleccionar 5199' }}
+              </button>
+            </div>
+            <div>
+              <label class="block text-slate-400 mb-1">Deterioro Acumulado (1599) *</label>
+              <button type="button" (click)="abrirLookupPuc('acum_det')" class="w-full bg-slate-800 border border-slate-700 hover:border-amber-500 rounded-xl px-3 py-2 text-left text-slate-200 truncate cursor-pointer">
+                {{ cuentaAcumDet() ? cuentaAcumDet()!.codigo + ' - ' + cuentaAcumDet()!.nombre : '🔍 Seleccionar 1599' }}
+              </button>
+            </div>
           </div>
           <div>
             <label class="block text-slate-400 mb-1">Observaciones / Soporte Avalúo</label>
             <input type="text" [(ngModel)]="detObs" placeholder="Ej: Deterioro por obsolescencia tecnológica NIC 36" class="w-full bg-slate-800 border border-slate-700 text-white rounded-xl px-3 py-2" />
           </div>
-          <div class="flex justify-end gap-2">
+          <div class="flex justify-end gap-2 pt-2 border-t border-slate-800">
             <button type="button" (click)="modalDeterioroAbierto.set(false)" class="px-4 py-2 bg-slate-800 text-slate-300 rounded-xl font-semibold cursor-pointer">Cancelar</button>
-            <button type="button" (click)="confirmarDeterioro()" [disabled]="!cuentaGastoDet() || !cuentaAcumDet() || detValor <= 0" class="px-5 py-2 bg-amber-600 text-white rounded-xl font-bold disabled:opacity-50 cursor-pointer">Registrar Deterioro</button>
+            <button type="button" (click)="confirmarDeterioro()" [disabled]="procesandoAccion() || !cuentaGastoDet() || !cuentaAcumDet() || !detFecha || Number(detValor) <= 0" class="px-5 py-2 bg-amber-600 hover:bg-amber-500 text-white rounded-xl font-bold disabled:opacity-50 cursor-pointer">
+              {{ procesandoAccion() ? 'Contabilizando...' : 'Registrar Deterioro' }}
+            </button>
           </div>
         </div>
       </div>
@@ -997,6 +1014,8 @@ export class ActivosFijosAdminComponent {
   detFecha = new Date().toISOString().split('T')[0];
   detValor = 0;
   detObs = '';
+  detErrorMsg = signal<string | null>(null);
+  procesandoAccion = signal(false);
 
   bajaTipo: 'BAJA_OBSOLESCENCIA' | 'ENAJENACION_VENTA' = 'BAJA_OBSOLESCENCIA';
   bajaFecha = new Date().toISOString().split('T')[0];
@@ -1031,7 +1050,14 @@ export class ActivosFijosAdminComponent {
 
   cargarActivos(): void {
     this.activosService.listarActivos().subscribe({
-      next: (data) => this.activos.set(data || []),
+      next: (data) => {
+        this.activos.set(data || []);
+        // Re-sincronizar auxiliares PUC por si listarActivos auto-sembró cuentas nuevas (1599, 5199, 424540, 531035)
+        const ctas = this.cuentasPucDisponibles();
+        if (!ctas.some((c) => c.codigo.startsWith('1599')) || !ctas.some((c) => c.codigo.startsWith('5199'))) {
+          this.cargarCatalogos();
+        }
+      },
     });
   }
 
@@ -1318,33 +1344,82 @@ export class ActivosFijosAdminComponent {
       });
   }
 
+  private extraerMensajeError(err: any): string {
+    const raw = err?.error?.message ?? err?.message ?? 'Error inesperado en la operación.';
+    return Array.isArray(raw) ? raw.join(' | ') : String(raw);
+  }
+
   abrirModalDeterioro(a: ActivoFijoItem): void {
     this.activoSeleccionado.set(a);
+    this.detFecha = new Date().toISOString().split('T')[0];
     this.detValor = 0;
     this.detObs = '';
-    this.cuentaGastoDet.set(null);
-    this.cuentaAcumDet.set(null);
+    this.detErrorMsg.set(null);
+
+    const aplicarDefaults = (cuentas: CuentaPucLookupItem[]) => {
+      const gasto5199 = cuentas.find((c) => c.codigo === '5199') || cuentas.find((c) => c.codigo.startsWith('5199'));
+      const acum1599 = cuentas.find((c) => c.codigo === '1599') || cuentas.find((c) => c.codigo.startsWith('1599'));
+      this.cuentaGastoDet.set(gasto5199 || null);
+      this.cuentaAcumDet.set(acum1599 || null);
+    };
+
+    const actuales = this.cuentasPucDisponibles();
+    if (!actuales.some((c) => c.codigo.startsWith('1599'))) {
+      const empId = this.authService.empresaActiva()?.empresa_id;
+      const query = empId ? `?empresa_id=${empId}` : '';
+      this.http.get<CuentaPucLookupItem[]>(`${environment.apiUrl}/puc/auxiliares${query}`).subscribe({
+        next: (c) => {
+          this.cuentasPucDisponibles.set(c || []);
+          aplicarDefaults(c || []);
+        },
+      });
+    } else {
+      aplicarDefaults(actuales);
+    }
+
     this.modalDeterioroAbierto.set(true);
   }
 
   confirmarDeterioro(): void {
     const a = this.activoSeleccionado();
     if (!a || !this.cuentaGastoDet() || !this.cuentaAcumDet()) return;
+
+    const valor = Number(this.detValor);
+    const maxPermitido = Number((Number(a.valor_en_libros) - Number(a.valor_salvamento)).toFixed(2));
+    if (!valor || valor <= 0) {
+      this.detErrorMsg.set('Debe ingresar un valor de deterioro mayor a $0.');
+      return;
+    }
+    if (valor > maxPermitido) {
+      this.detErrorMsg.set(
+        `El valor ingresado ($${valor.toLocaleString()}) supera el remanente depreciable disponible ($${maxPermitido.toLocaleString()}).`,
+      );
+      return;
+    }
+
+    this.detErrorMsg.set(null);
+    this.procesandoAccion.set(true);
     this.activosService
       .registrarDeterioro(a.id, {
         fecha_movimiento: this.detFecha,
-        valor_deterioro: this.detValor,
+        valor_deterioro: valor,
         cuenta_gasto_deterioro_id: this.cuentaGastoDet()!.id,
         cuenta_deterioro_acumulado_id: this.cuentaAcumDet()!.id,
-        observaciones: this.detObs.trim() || undefined,
+        ...(this.detObs?.trim() ? { observaciones: this.detObs.trim() } : {}),
       })
       .subscribe({
         next: () => {
+          this.procesandoAccion.set(false);
           this.notificaciones.success('Deterioro NIC 36 contabilizado.');
           this.modalDeterioroAbierto.set(false);
           this.cargarActivos();
         },
-        error: (err) => this.notificaciones.error('Error en deterioro', err.error?.message || err.message),
+        error: (err) => {
+          this.procesandoAccion.set(false);
+          const msg = this.extraerMensajeError(err);
+          this.detErrorMsg.set(msg);
+          this.notificaciones.error(msg, 'Error en deterioro');
+        },
       });
   }
 
@@ -1355,8 +1430,13 @@ export class ActivosFijosAdminComponent {
     this.bajaObs = '';
     this.compradorSeleccionado.set(null);
     this.cuentaBancoVenta.set(null);
-    this.cuentaUtilidadVenta.set(null);
-    this.cuentaPerdidaBaja.set(null);
+    const ctas = this.cuentasPucDisponibles();
+    this.cuentaUtilidadVenta.set(
+      ctas.find((c) => c.codigo === '424540') || ctas.find((c) => c.codigo.startsWith('4245')) || null,
+    );
+    this.cuentaPerdidaBaja.set(
+      ctas.find((c) => c.codigo === '531035') || ctas.find((c) => c.codigo.startsWith('5310')) || null,
+    );
     this.modalBajaAbierto.set(true);
   }
 
@@ -1367,7 +1447,7 @@ export class ActivosFijosAdminComponent {
       .darDeBajaOEnajenar(a.id, {
         tipo_baja: this.bajaTipo,
         fecha_baja: this.bajaFecha,
-        valor_venta: this.bajaValorVenta,
+        valor_venta: Number(this.bajaValorVenta || 0),
         cuenta_ingreso_venta_o_banco_id: this.cuentaBancoVenta()?.id || undefined,
         cuenta_utilidad_venta_id: this.cuentaUtilidadVenta()?.id || undefined,
         cuenta_perdida_baja_id: this.cuentaPerdidaBaja()?.id || undefined,
@@ -1380,7 +1460,7 @@ export class ActivosFijosAdminComponent {
           this.modalBajaAbierto.set(false);
           this.cargarActivos();
         },
-        error: (err) => this.notificaciones.error('Error en retiro', err.error?.message || err.message),
+        error: (err) => this.notificaciones.error(this.extraerMensajeError(err), 'Error en retiro'),
       });
   }
 
