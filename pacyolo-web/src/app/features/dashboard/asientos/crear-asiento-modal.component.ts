@@ -40,10 +40,10 @@ interface LineaForm {
   standalone: true,
   imports: [CommonModule, FormsModule, PucLookupModalComponent, TerceroLookupModalComponent],
   template: `
-    <div class="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/75 backdrop-blur-sm overflow-y-auto">
-      <div class="bg-slate-900 border border-slate-700 rounded-2xl max-w-5xl w-full p-6 space-y-6 shadow-2xl my-8">
+    <div class="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-5 bg-black/75 backdrop-blur-sm">
+      <div class="bg-slate-900 border border-slate-700 rounded-2xl w-full max-w-[96vw] xl:max-w-[1440px] max-h-[92vh] flex flex-col shadow-2xl overflow-hidden">
         <!-- Encabezado del Modal -->
-        <div class="flex items-center justify-between border-b border-slate-800 pb-4">
+        <div class="flex items-center justify-between border-b border-slate-800 px-6 py-4 bg-slate-900 shrink-0">
           <div class="flex items-center gap-3">
             <div class="w-10 h-10 rounded-xl bg-indigo-500/10 border border-indigo-500/20 flex items-center justify-center text-indigo-400">
               <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
@@ -58,11 +58,14 @@ interface LineaForm {
           </div>
           <button
             (click)="cerrar.emit()"
-            class="text-slate-400 hover:text-slate-200 text-2xl font-light leading-none p-1"
+            class="text-slate-400 hover:text-slate-200 text-2xl font-light leading-none p-1 cursor-pointer"
           >
             &times;
           </button>
         </div>
+
+        <!-- Contenido Principal con Desplazamiento -->
+        <div class="flex-1 overflow-y-auto px-6 py-5 space-y-5">
 
         <!-- Alerta de Error si ocurre -->
         <div *ngIf="errorMsg()" class="p-3 bg-rose-950/50 border border-rose-800/80 rounded-xl text-xs text-rose-300 flex items-center gap-2">
@@ -74,12 +77,12 @@ interface LineaForm {
         </div>
 
         <!-- Formulario Cabecera -->
-        <div class="grid grid-cols-1 md:grid-cols-3 gap-4">
-          <div>
-            <label class="block text-xs font-semibold text-slate-300 mb-1">Tipo de Comprobante *</label>
+        <div class="grid grid-cols-1 md:grid-cols-12 gap-4">
+          <div class="md:col-span-4">
+            <label class="block text-xs font-semibold text-slate-300 mb-1.5">Tipo de Comprobante *</label>
             <select
               [(ngModel)]="tipoComprobante"
-              class="w-full bg-slate-950 border border-slate-800 rounded-xl px-3 py-2 text-xs text-slate-200 focus:outline-none focus:border-indigo-500"
+              class="w-full bg-slate-950 border border-slate-800 rounded-xl px-3.5 py-2.5 text-xs text-slate-200 focus:outline-none focus:border-indigo-500"
             >
               <option value="">-- Seleccionar Tipo Comprobante --</option>
               @for (comp of tiposComprobante(); track comp.codigo) {
@@ -90,22 +93,22 @@ interface LineaForm {
             </select>
           </div>
 
-          <div>
-            <label class="block text-xs font-semibold text-slate-300 mb-1">Fecha Contable *</label>
+          <div class="md:col-span-3">
+            <label class="block text-xs font-semibold text-slate-300 mb-1.5">Fecha Contable *</label>
             <input
               type="date"
               [(ngModel)]="fechaContable"
-              class="w-full bg-slate-950 border border-slate-800 rounded-xl px-3 py-2 text-xs text-slate-200 focus:outline-none focus:border-indigo-500"
+              class="w-full bg-slate-950 border border-slate-800 rounded-xl px-3.5 py-2.5 text-xs text-slate-200 focus:outline-none focus:border-indigo-500"
             />
           </div>
 
-          <div>
-            <label class="block text-xs font-semibold text-slate-300 mb-1">Concepto General / Glosa *</label>
+          <div class="md:col-span-5">
+            <label class="block text-xs font-semibold text-slate-300 mb-1.5">Concepto General / Glosa *</label>
             <input
               type="text"
               [(ngModel)]="glosaGeneral"
               placeholder="Ej: Pago de servicios públicos de la sede principal"
-              class="w-full bg-slate-950 border border-slate-800 rounded-xl px-3 py-2 text-xs text-slate-200 placeholder-slate-600 focus:outline-none focus:border-indigo-500"
+              class="w-full bg-slate-950 border border-slate-800 rounded-xl px-3.5 py-2.5 text-xs text-slate-200 placeholder-slate-600 focus:outline-none focus:border-indigo-500"
             />
           </div>
         </div>
@@ -129,17 +132,17 @@ interface LineaForm {
           </div>
 
           <div class="border border-slate-800 rounded-xl overflow-hidden bg-slate-950/60 shadow-inner">
-            <div class="overflow-x-auto max-h-72 overflow-y-auto">
+            <div class="overflow-x-auto max-h-[45vh] min-h-[260px] overflow-y-auto">
               <table class="w-full text-left text-xs text-slate-300">
                 <thead class="bg-slate-950 text-slate-400 text-[11px] uppercase tracking-wider sticky top-0 z-10 border-b border-slate-800">
                   <tr>
-                    <th class="py-2.5 px-3 min-w-[220px]">Cuenta PUC (Auxiliar) *</th>
-                    <th class="py-2.5 px-3 min-w-[180px]">Tercero (NIT / Razón)</th>
-                    <th class="py-2.5 px-3 min-w-[160px]">Concepto / Detalle</th>
-                    <th class="py-2.5 px-3 w-28">Doc. Ref</th>
-                    <th class="py-2.5 px-3 w-32 text-right">Débito ($)</th>
-                    <th class="py-2.5 px-3 w-32 text-right">Crédito ($)</th>
-                    <th class="py-2.5 px-2 w-10 text-center"></th>
+                    <th class="py-3 px-3 min-w-[270px]">Cuenta PUC (Auxiliar) *</th>
+                    <th class="py-3 px-3 min-w-[230px]">Tercero (NIT / Razón)</th>
+                    <th class="py-3 px-3 min-w-[210px]">Concepto / Detalle</th>
+                    <th class="py-3 px-3 w-32 min-w-[120px]">Doc. Ref</th>
+                    <th class="py-3 px-3 w-40 min-w-[150px] text-right">Débito ($)</th>
+                    <th class="py-3 px-3 w-40 min-w-[150px] text-right">Crédito ($)</th>
+                    <th class="py-3 px-2 w-11 text-center"></th>
                   </tr>
                 </thead>
                 <tbody class="divide-y divide-slate-800/60">
@@ -286,7 +289,7 @@ interface LineaForm {
             </div>
 
             <!-- Balanza de Sumas Iguales en Tiempo Real -->
-            <div class="bg-slate-950 p-4 border-t border-slate-800 flex flex-col md:flex-row items-center justify-between gap-4">
+            <div class="bg-slate-950 px-5 py-3.5 border-t border-slate-800 flex flex-col md:flex-row items-center justify-between gap-4">
               <div class="flex items-center gap-3">
                 <div *ngIf="estaCuadrado()" class="flex items-center gap-2 px-3 py-1.5 rounded-xl bg-emerald-500/10 border border-emerald-500/20 text-emerald-400 text-xs font-semibold">
                   <svg class="w-4 h-4 shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24">
@@ -304,7 +307,7 @@ interface LineaForm {
                 </div>
               </div>
 
-              <div class="flex items-center gap-6 font-mono text-xs">
+              <div class="flex items-center gap-8 font-mono text-xs">
                 <div>
                   <span class="text-slate-400 block text-[10px] uppercase">Total Débitos</span>
                   <span class="font-bold text-white text-sm">{{ totalDebitos() | currency:'COP':'symbol-narrow':'1.2-2' }}</span>
@@ -317,9 +320,10 @@ interface LineaForm {
             </div>
           </div>
         </div>
+        </div>
 
         <!-- Botones de Acción -->
-        <div class="flex items-center justify-end gap-3 border-t border-slate-800 pt-4">
+        <div class="flex items-center justify-end gap-3 border-t border-slate-800 px-6 py-4 bg-slate-900 shrink-0">
           <button
             type="button"
             (click)="cerrar.emit()"
