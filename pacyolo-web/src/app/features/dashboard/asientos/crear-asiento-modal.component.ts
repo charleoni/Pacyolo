@@ -4,7 +4,9 @@ import { FormsModule } from '@angular/forms';
 import { HttpClient } from '@angular/common/http';
 import { AuthService } from '../../../core/services/auth.service';
 import { ParametrosService, ParametroItem } from '../../../core/services/parametros.service';
+import { CierresService, EstadoPeriodo } from '../../../core/services/cierres.service';
 import { computed } from '@angular/core';
+import { forkJoin } from 'rxjs';
 import { PucLookupModalComponent } from '../../../shared/components/puc-lookup-modal.component';
 import { TerceroLookupModalComponent } from '../../../shared/components/tercero-lookup-modal.component';
 
@@ -98,7 +100,9 @@ interface LineaForm {
             <input
               type="date"
               [(ngModel)]="fechaContable"
-              class="w-full bg-slate-950 border border-slate-800 rounded-xl px-3.5 py-2.5 text-xs text-slate-200 focus:outline-none focus:border-indigo-500"
+              (ngModelChange)="evaluarPeriodoSeleccionado()"
+              [class]="periodoBloqueadoMsg() ? 'border-amber-500/80' : 'border-slate-800'"
+              class="w-full bg-slate-950 border rounded-xl px-3.5 py-2.5 text-xs text-slate-200 focus:outline-none focus:border-indigo-500"
             />
           </div>
 
@@ -112,6 +116,14 @@ interface LineaForm {
             />
           </div>
         </div>
+
+        <!-- Alerta de Período Cerrado / Bloqueado -->
+        @if (periodoBloqueadoMsg()) {
+          <div class="p-3 bg-amber-950/50 border border-amber-600/60 rounded-xl text-xs text-amber-200 flex items-center gap-2">
+            <span>🔒</span>
+            <span>{{ periodoBloqueadoMsg() }}</span>
+          </div>
+        }
 
         <!-- Tabla de Apuntes / Líneas -->
         <div class="space-y-3">
@@ -371,6 +383,7 @@ export class CrearAsientoModalComponent implements OnInit {
   private http = inject(HttpClient);
   private authService = inject(AuthService);
   private parametrosService = inject(ParametrosService);
+  private cierresService = inject(CierresService);
 
   tipoComprobante = 'DIA';
   fechaContable = new Date().toISOString().slice(0, 10);
@@ -436,11 +449,75 @@ export class CrearAsientoModalComponent implements OnInit {
   tiposComprobante = signal<ParametroItem[]>([]);
   guardando = signal<boolean>(false);
   errorMsg = signal<string | null>(null);
+  periodoBloqueadoMsg = signal<string | null>(null);
+  private readonly cachePeriodosAnio = new Map<number, Map<number, EstadoPeriodo>>();
+  private readonly cacheAniosCerrados = new Set<number>();
+  private cierresAnualesCargados = false;
 
   ngOnInit(): void {
     this.cargarCuentas();
     this.cargarTerceros();
     this.cargarTiposComprobante();
+    this.evaluarPeriodoSeleccionado();
+  }
+
+  evaluarPeriodoSeleccionado(): void {
+    const fecha = String(this.fechaContable || '').split('T')[0];
+    const partes = fecha.split('-');
+    if (partes.length < 2) {
+      this.periodoBloqueadoMsg.set(null);
+      return;
+    }
+
+    const anio = Number(partes[0]);
+    const mes = Number(partes[1]);
+    if (!Number.isInteger(anio) || !Number.isInteger(mes)) {
+      this.periodoBloqueadoMsg.set(null);
+      return;
+    }
+
+    const aplicarValidacionLocal = () => {
+      if (this.cacheAniosCerrados.has(anio)) {
+        this.periodoBloqueadoMsg.set(
+          `El año fiscal ${anio} ya tiene Cierre Anual NIIF ejecutado. Selecciona una fecha de un período abierto.`,
+        );
+        return;
+      }
+      const estadoMes = this.cachePeriodosAnio.get(anio)?.get(mes);
+      if (estadoMes && estadoMes !== 'ABIERTO') {
+        this.periodoBloqueadoMsg.set(
+          `El período ${anio}-${String(mes).padStart(2, '0')} está en estado [${estadoMes}]. No se pueden registrar comprobantes en períodos cerrados.`,
+        );
+      } else {
+        this.periodoBloqueadoMsg.set(null);
+      }
+    };
+
+    if (this.cierresAnualesCargados && this.cachePeriodosAnio.has(anio)) {
+      aplicarValidacionLocal();
+      return;
+    }
+
+    forkJoin({
+      cierres: this.cierresService.listarCierresAnuales(),
+      periodos: this.cierresService.listarPeriodos(anio),
+    }).subscribe({
+      next: ({ cierres, periodos }) => {
+        this.cacheAniosCerrados.clear();
+        for (const c of cierres || []) {
+          if (c.estado === 'EJECUTADO') this.cacheAniosCerrados.add(Number(c.anio));
+        }
+        this.cierresAnualesCargados = true;
+
+        const mapa = new Map<number, EstadoPeriodo>();
+        for (const p of periodos || []) {
+          mapa.set(p.mes, p.estado);
+        }
+        this.cachePeriodosAnio.set(anio, mapa);
+        aplicarValidacionLocal();
+      },
+      error: () => this.periodoBloqueadoMsg.set(null),
+    });
   }
 
   cargarTiposComprobante(): void {
@@ -532,6 +609,7 @@ export class CrearAsientoModalComponent implements OnInit {
   }
 
   puedeGuardar(): boolean {
+    if (this.periodoBloqueadoMsg()) return false;
     if (!this.glosaGeneral.trim()) return false;
     if (!this.fechaContable) return false;
     if (this.lineas.length < 2) return false;

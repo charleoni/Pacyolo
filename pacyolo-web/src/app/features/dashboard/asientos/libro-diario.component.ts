@@ -2,8 +2,10 @@ import { Component, signal, computed, inject, effect } from '@angular/core';
 import { CommonModule } from '@angular/common';
 import { FormsModule } from '@angular/forms';
 import { HttpClient } from '@angular/common/http';
+import { forkJoin } from 'rxjs';
 import { AuthService } from '../../../core/services/auth.service';
 import { NotificationService } from '../../../core/services/notification.service';
+import { CierresService, EstadoPeriodo } from '../../../core/services/cierres.service';
 import { environment } from '../../../../environments/environment';
 import { CrearAsientoModalComponent } from './crear-asiento-modal.component';
 import { TablePaginationComponent } from '../../../shared/components/table-pagination.component';
@@ -384,25 +386,37 @@ interface Asiento {
                       </button>
 
                       @if (asiento.estado !== 'ANULADO') {
-                        @if (!asiento.origen_sistema || asiento.origen_sistema === 'MANUAL') {
-                          <button
-                            type="button"
-                            (click)="abrirModalAnular(asiento)"
-                            class="px-2.5 py-1 text-xs text-rose-400 hover:text-rose-300 bg-rose-950/40 hover:bg-rose-900/50 rounded-lg border border-rose-800/40 transition cursor-pointer"
-                            title="Anular comprobante manual con reversión NIIF"
-                          >
-                            Anular
-                          </button>
-                        } @else {
-                          <button
-                            type="button"
-                            (click)="explicarBloqueoAnulacion(asiento)"
-                            class="px-2.5 py-1 text-xs text-amber-300 hover:text-amber-200 bg-amber-950/40 hover:bg-amber-900/50 rounded-lg border border-amber-800/40 transition inline-flex items-center gap-1 cursor-pointer max-w-[115px] truncate"
-                            [title]="'Protegido por Pilar 5 (Integridad Causal): Originado por módulo ' + asiento.origen_sistema"
-                          >
-                            <span>🔒</span>
-                            <span class="truncate">{{ formatearOrigen(asiento.origen_sistema) }}</span>
-                          </button>
+                        @if (estadoBloqueoFecha(asiento.fecha_contable); as bloqueo) {
+                          @if (bloqueo.bloqueado) {
+                            <button
+                              type="button"
+                              (click)="explicarBloqueoPeriodo(asiento, bloqueo)"
+                              class="px-2.5 py-1 text-xs text-slate-400 hover:text-slate-200 bg-slate-800/80 hover:bg-slate-800 rounded-lg border border-slate-700 transition inline-flex items-center gap-1 cursor-pointer"
+                              [title]="bloqueo.detalle"
+                            >
+                              <span>🔒</span>
+                              <span>{{ bloqueo.etiqueta }}</span>
+                            </button>
+                          } @else if (!asiento.origen_sistema || asiento.origen_sistema === 'MANUAL') {
+                            <button
+                              type="button"
+                              (click)="abrirModalAnular(asiento)"
+                              class="px-2.5 py-1 text-xs text-rose-400 hover:text-rose-300 bg-rose-950/40 hover:bg-rose-900/50 rounded-lg border border-rose-800/40 transition cursor-pointer"
+                              title="Anular comprobante manual con reversión NIIF"
+                            >
+                              Anular
+                            </button>
+                          } @else {
+                            <button
+                              type="button"
+                              (click)="explicarBloqueoAnulacion(asiento)"
+                              class="px-2.5 py-1 text-xs text-amber-300 hover:text-amber-200 bg-amber-950/40 hover:bg-amber-900/50 rounded-lg border border-amber-800/40 transition inline-flex items-center gap-1 cursor-pointer max-w-[115px] truncate"
+                              [title]="'Protegido por Pilar 5 (Integridad Causal): Originado por módulo ' + asiento.origen_sistema"
+                            >
+                              <span>🔒</span>
+                              <span class="truncate">{{ formatearOrigen(asiento.origen_sistema) }}</span>
+                            </button>
+                          }
                         }
                       }
                     </div>
@@ -745,10 +759,13 @@ export class LibroDiarioComponent {
   mostrarModalImprimir = signal<boolean>(false);
   motivoAnulacion = '';
   anulando = signal<boolean>(false);
+  periodosBloqueados = signal<Map<string, EstadoPeriodo>>(new Map());
+  aniosCerrados = signal<Set<number>>(new Set());
 
   private http = inject(HttpClient);
   private authService = inject(AuthService);
   private notificationService = inject(NotificationService);
+  private cierresService = inject(CierresService);
 
   constructor() {
     effect(() => {
@@ -767,9 +784,86 @@ export class LibroDiarioComponent {
     this.http
       .get<Asiento[]>(`${environment.apiUrl}/asientos?empresa_id=${emp.empresa_id}`)
       .subscribe({
-        next: (data) => this.asientos.set(data || []),
+        next: (data) => {
+          const lista = data || [];
+          this.asientos.set(lista);
+          this.cargarEstadosPeriodos(lista);
+        },
         error: (err) => this.notificationService.error(err.error?.message || 'Error cargando libro diario'),
       });
+  }
+
+  private cargarEstadosPeriodos(asientos: Asiento[]): void {
+    const aniosSet = new Set<number>([new Date().getFullYear()]);
+    for (const a of asientos) {
+      const anio = Number(String(a.fecha_contable || '').slice(0, 4));
+      if (Number.isInteger(anio) && anio >= 2000 && anio <= 2100) {
+        aniosSet.add(anio);
+      }
+    }
+
+    const anios = Array.from(aniosSet);
+    forkJoin({
+      cierres: this.cierresService.listarCierresAnuales(),
+      periodosPorAnio: forkJoin(anios.map((anio) => this.cierresService.listarPeriodos(anio))),
+    }).subscribe({
+      next: ({ cierres, periodosPorAnio }) => {
+        const cerrados = new Set<number>();
+        for (const c of cierres || []) {
+          if (c.estado === 'EJECUTADO') cerrados.add(Number(c.anio));
+        }
+        this.aniosCerrados.set(cerrados);
+
+        const mapa = new Map<string, EstadoPeriodo>();
+        for (const listaMeses of periodosPorAnio) {
+          for (const p of listaMeses || []) {
+            if (p.estado !== 'ABIERTO') {
+              mapa.set(`${p.anio}-${String(p.mes).padStart(2, '0')}`, p.estado);
+            }
+          }
+        }
+        this.periodosBloqueados.set(mapa);
+      },
+      error: () => {
+        // Silencioso en UI; el backend mantiene el candado estricto en cada operación
+      },
+    });
+  }
+
+  estadoBloqueoFecha(fecha?: string): { bloqueado: boolean; etiqueta: string; detalle: string } {
+    if (!fecha) return { bloqueado: false, etiqueta: '', detalle: '' };
+    const fechaIso = String(fecha).split('T')[0];
+    const anio = Number(fechaIso.slice(0, 4));
+    const claveMes = fechaIso.slice(0, 7);
+
+    if (this.aniosCerrados().has(anio)) {
+      return {
+        bloqueado: true,
+        etiqueta: 'Cierre Anual',
+        detalle: `El ejercicio fiscal ${anio} cuenta con Cierre Anual (CIE) ejecutado. Solo consulta e impresión.`,
+      };
+    }
+
+    const estadoMes = this.periodosBloqueados().get(claveMes);
+    if (estadoMes) {
+      return {
+        bloqueado: true,
+        etiqueta: estadoMes === 'BLOQUEADO_AUDITORIA' ? 'Auditoría' : 'Mes Cerrado',
+        detalle: `El período ${claveMes} se encuentra en estado [${estadoMes}]. Solo se permite consulta e impresión.`,
+      };
+    }
+
+    return { bloqueado: false, etiqueta: '', detalle: '' };
+  }
+
+  explicarBloqueoPeriodo(
+    asiento: Asiento,
+    bloqueo: { bloqueado: boolean; etiqueta: string; detalle: string },
+  ): void {
+    this.notificationService.warning(
+      `${bloqueo.detalle} Comprobante ${asiento.numero_comprobante} disponible en modo solo lectura.`,
+      `Período Bloqueado (${bloqueo.etiqueta})`,
+    );
   }
 
   limpiarFiltros(): void {
