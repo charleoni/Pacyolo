@@ -613,8 +613,16 @@ type PucTarget =
     <!-- MODAL 4: BAJA O ENAJENACIÓN -->
     @if (modalBajaAbierto() && activoSeleccionado()) {
       <div class="fixed inset-0 z-40 flex items-center justify-center p-4 bg-black/80 backdrop-blur-sm">
-        <div class="bg-slate-900 border border-slate-800 rounded-2xl w-full max-w-xl p-6 space-y-4 text-xs">
-          <h3 class="text-base font-bold text-white">Baja o Enajenación — {{ activoSeleccionado()!.codigo_placa }}</h3>
+        <div class="bg-slate-900 border border-slate-800 rounded-2xl w-full max-w-xl p-6 space-y-4 text-xs shadow-2xl">
+          <div class="flex items-center justify-between border-b border-slate-800 pb-3">
+            <div>
+              <h3 class="text-base font-bold text-white">Baja o Enajenación — {{ activoSeleccionado()!.codigo_placa }}</h3>
+              <p class="text-[11px] text-slate-400 mt-0.5">
+                Valor neto en libros actual: <strong class="text-emerald-400 font-mono">$ {{ Number(activoSeleccionado()!.valor_en_libros) | number:'1.2-2' }}</strong>
+              </p>
+            </div>
+            <button type="button" (click)="modalBajaAbierto.set(false)" class="text-slate-400 hover:text-white text-lg cursor-pointer">✕</button>
+          </div>
           <div class="grid grid-cols-2 gap-3">
             <div>
               <label class="block text-slate-400 mb-1">Tipo de Retiro</label>
@@ -642,21 +650,23 @@ type PucTarget =
                 </button>
               </div>
             </div>
-
-            <div>
-              <label class="block text-slate-400 mb-1">Comprador / Tercero (Opcional)</label>
-              <div class="flex items-center gap-2">
-                <div class="flex-1 bg-slate-800 border border-slate-700 rounded-xl px-3 py-2 text-slate-200 truncate">
-                  @if (compradorSeleccionado()) {
-                    [{{ compradorSeleccionado()!.numero_identificacion }}] {{ compradorSeleccionado()!.razon_social || compradorSeleccionado()!.nombre_completo }}
-                  } @else {
-                    <span class="text-slate-500 italic">Seleccione tercero comprador...</span>
-                  }
-                </div>
-                <button type="button" (click)="abrirLookupTercero('comprador')" class="px-3 py-2 bg-indigo-600 text-white rounded-xl font-bold cursor-pointer">🔍 Buscar</button>
-              </div>
-            </div>
           }
+
+          <div>
+            <label class="block text-slate-400 mb-1">
+              {{ bajaTipo === 'ENAJENACION_VENTA' ? 'Comprador / Tercero (Obligatorio si PUC 15XX exige tercero)' : 'Tercero / Proveedor o Responsable del Retiro (Exigido por PUC 15XX)' }}
+            </label>
+            <div class="flex items-center gap-2">
+              <div class="flex-1 bg-slate-800 border border-slate-700 rounded-xl px-3 py-2 text-slate-200 truncate">
+                @if (compradorSeleccionado()) {
+                  [{{ compradorSeleccionado()!.numero_identificacion }}] {{ compradorSeleccionado()!.razon_social || compradorSeleccionado()!.nombre_completo }}
+                } @else {
+                  <span class="text-slate-500 italic">Seleccione tercero...</span>
+                }
+              </div>
+              <button type="button" (click)="abrirLookupTercero('comprador')" class="px-3 py-2 bg-indigo-600 text-white rounded-xl font-bold cursor-pointer">🔍 Buscar</button>
+            </div>
+          </div>
 
           <div class="grid grid-cols-2 gap-3">
             <div>
@@ -1428,7 +1438,7 @@ export class ActivosFijosAdminComponent {
     this.bajaTipo = 'BAJA_OBSOLESCENCIA';
     this.bajaValorVenta = 0;
     this.bajaObs = '';
-    this.compradorSeleccionado.set(null);
+    this.compradorSeleccionado.set((a.proveedor as any) || null);
     this.cuentaBancoVenta.set(null);
     const ctas = this.cuentasPucDisponibles();
     this.cuentaUtilidadVenta.set(

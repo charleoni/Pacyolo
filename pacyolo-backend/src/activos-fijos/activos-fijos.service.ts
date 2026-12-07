@@ -1193,6 +1193,7 @@ export class ActivosFijosService {
     }
 
     const utilidadOPerdida = Number((valorVenta - valorLibros).toFixed(2));
+    const terceroId = dto.tercero_id || activo.proveedor_id || undefined;
     const lineas: Array<{
       cuenta_id: string;
       tercero_id?: string;
@@ -1205,7 +1206,7 @@ export class ActivosFijosService {
     // 1. Retiro del costo histórico (Crédito 15XX), depreciación acumulada (Débito 1592) y deterioro (Débito 1599)
     lineas.push({
       cuenta_id: activo.cuenta_activo_id,
-      tercero_id: dto.tercero_id,
+      tercero_id: terceroId,
       debito: 0,
       credito: costo,
       glosa_detalle: `Retiro costo histórico activo ${activo.codigo_placa}`,
@@ -1215,7 +1216,7 @@ export class ActivosFijosService {
     if (depAcum > 0) {
       lineas.push({
         cuenta_id: activo.cuenta_depreciacion_acumulada_id,
-        tercero_id: dto.tercero_id,
+        tercero_id: terceroId,
         debito: depAcum,
         credito: 0,
         glosa_detalle: `Cancelación depreciación acumulada ${activo.codigo_placa}`,
@@ -1231,7 +1232,7 @@ export class ActivosFijosService {
 
       lineas.push({
         cuenta_id: cuentaDetAcumId,
-        tercero_id: dto.tercero_id,
+        tercero_id: terceroId,
         debito: detAcum,
         credito: 0,
         glosa_detalle: `Cancelación deterioro acumulado ${activo.codigo_placa}`,
@@ -1243,7 +1244,7 @@ export class ActivosFijosService {
     if (valorVenta > 0 && dto.cuenta_ingreso_venta_o_banco_id) {
       lineas.push({
         cuenta_id: dto.cuenta_ingreso_venta_o_banco_id,
-        tercero_id: dto.tercero_id,
+        tercero_id: terceroId,
         debito: valorVenta,
         credito: 0,
         glosa_detalle: `Ingreso por enajenación activo ${activo.codigo_placa}`,
@@ -1273,7 +1274,7 @@ export class ActivosFijosService {
 
       lineas.push({
         cuenta_id: cuentaUtilidad.id,
-        tercero_id: dto.tercero_id,
+        tercero_id: terceroId,
         debito: 0,
         credito: utilidadOPerdida,
         glosa_detalle: `Utilidad en venta de activo fijo ${activo.codigo_placa}`,
@@ -1300,7 +1301,7 @@ export class ActivosFijosService {
 
       lineas.push({
         cuenta_id: cuentaPerdida.id,
-        tercero_id: dto.tercero_id,
+        tercero_id: terceroId,
         debito: Math.abs(utilidadOPerdida),
         credito: 0,
         glosa_detalle: `Pérdida en baja/venta de activo fijo ${activo.codigo_placa}`,
