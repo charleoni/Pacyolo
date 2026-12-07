@@ -34,7 +34,13 @@ export class AsientosService {
   async create(dto: CreateAsientoDto): Promise<Asiento> {
     // 0. Candado de Período Contable (Sprint 11.1)
     if (this.periodosService) {
-      await this.periodosService.validarPeriodoAbierto(dto.empresa_id, dto.fecha_contable);
+      const esCierreAnual =
+        dto.tipo_comprobante === TipoComprobante.CIE && dto.origen_sistema === 'CIERRE_ANUAL';
+      await this.periodosService.validarPeriodoAbierto(
+        dto.empresa_id,
+        dto.fecha_contable,
+        esCierreAnual,
+      );
     }
 
     // 1. Idempotencia: Si ya fue procesado externamente (y no está ANULADO), retornar el existente

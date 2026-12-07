@@ -5,6 +5,10 @@ import { CierreEjercicio } from './entities/cierre-ejercicio.entity.js';
 import { Asiento, AsientoLinea } from '../asientos/entities/asiento.entity.js';
 import { BorradorIntegracion } from '../integracion/entities/borrador-integracion.entity.js';
 import { PucCuenta } from '../puc/entities/puc.entity.js';
+import { ActivoFijo } from '../activos-fijos/entities/activo-fijo.entity.js';
+import { DepreciacionActivo } from '../activos-fijos/entities/depreciacion-movimiento.entity.js';
+import { CuentaBancaria } from '../tesoreria/entities/cuenta-bancaria.entity.js';
+import { ConciliacionBancaria } from '../tesoreria/entities/conciliacion-bancaria.entity.js';
 import { PeriodosService } from './periodos.service.js';
 import { PeriodosController } from './periodos.controller.js';
 import { CierreAnualService } from './cierre-anual.service.js';
@@ -29,6 +33,10 @@ import { AsientosModule } from '../asientos/asientos.module.js';
       AsientoLinea,
       BorradorIntegracion,
       PucCuenta,
+      ActivoFijo,
+      DepreciacionActivo,
+      CuentaBancaria,
+      ConciliacionBancaria,
     ]),
     AuditoriaModule,
     forwardRef(() => AsientosModule),

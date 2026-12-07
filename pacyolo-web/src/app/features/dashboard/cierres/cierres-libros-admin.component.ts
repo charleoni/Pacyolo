@@ -2,6 +2,7 @@ import { Component, OnInit, signal, computed, inject } from '@angular/core';
 import { CommonModule } from '@angular/common';
 import { FormsModule } from '@angular/forms';
 import { HttpClient } from '@angular/common/http';
+import { RouterLink } from '@angular/router';
 import {
   CierresService,
   PeriodoResumenItem,
@@ -12,12 +13,19 @@ import {
 import { AuthService } from '../../../core/services/auth.service';
 import { NotificationService } from '../../../core/services/notification.service';
 import { PucLookupModalComponent, CuentaPucLookupItem } from '../../../shared/components/puc-lookup-modal.component';
+import { DiferenciaCambioPanelComponent } from './diferencia-cambio-panel.component';
 import { imprimirElementoAislado } from '../../../core/utils/print.util';
 
 @Component({
   selector: 'app-cierres-libros-admin',
   standalone: true,
-  imports: [CommonModule, FormsModule, PucLookupModalComponent],
+  imports: [
+    CommonModule,
+    FormsModule,
+    RouterLink,
+    PucLookupModalComponent,
+    DiferenciaCambioPanelComponent,
+  ],
   template: `
     <div class="space-y-6">
       <!-- ENCABEZADO -->
@@ -45,6 +53,13 @@ import { imprimirElementoAislado } from '../../../core/utils/print.util';
             class="px-3.5 py-2 rounded-xl text-xs font-bold transition-all cursor-pointer"
           >
             🏁 Cierre Anual (CIE)
+          </button>
+          <button
+            (click)="cambiarPestana('diferencia_cambio')"
+            [class]="pestanaActiva() === 'diferencia_cambio' ? 'bg-indigo-600 text-white shadow-lg shadow-indigo-600/30' : 'bg-slate-800 text-slate-300 hover:bg-slate-700'"
+            class="px-3.5 py-2 rounded-xl text-xs font-bold transition-all cursor-pointer"
+          >
+            💱 Diferencia Cambio (NIC 21)
           </button>
           <button
             (click)="cambiarPestana('libros')"
@@ -84,6 +99,18 @@ import { imprimirElementoAislado } from '../../../core/utils/print.util';
             </div>
           </div>
 
+          @if (anioTieneCierreAnual()) {
+            <div class="p-4 bg-indigo-950/50 border border-indigo-500/40 rounded-xl text-xs text-indigo-200 flex items-center justify-between gap-3">
+              <div>
+                <strong class="text-white">🔒 Ejercicio Fiscal {{ anioSeleccionado() }} Cerrado (CIE Ejecutado)</strong>
+                <p class="text-indigo-300/80 mt-0.5">
+                  Este año cuenta con Cierre Anual NIIF ejecutado. Todos sus períodos quedan protegidos contra reaperturas o modificaciones contables.
+                </p>
+              </div>
+              <span class="px-3 py-1 rounded-full bg-indigo-500/20 text-indigo-200 font-mono font-bold shrink-0">INMUTABLE</span>
+            </div>
+          }
+
           <div class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-4">
             @for (p of periodos(); track p.mes) {
               <div class="bg-slate-800/40 border border-slate-700/60 rounded-2xl p-4 flex flex-col justify-between gap-3">
@@ -117,16 +144,33 @@ import { imprimirElementoAislado } from '../../../core/utils/print.util';
                   @if (p.estado === 'ABIERTO') {
                     <button
                       (click)="cerrarMes(p.mes)"
-                      class="flex-1 px-2.5 py-1.5 bg-amber-600/20 hover:bg-amber-600/30 text-amber-300 border border-amber-500/30 rounded-lg text-xs font-semibold transition cursor-pointer"
+                      [disabled]="anioTieneCierreAnual()"
+                      class="flex-1 px-2.5 py-1.5 bg-amber-600/20 hover:bg-amber-600/30 disabled:opacity-40 text-amber-300 border border-amber-500/30 rounded-lg text-xs font-semibold transition cursor-pointer"
                     >
                       🔒 Cerrar Mes
                     </button>
-                  } @else {
+                  } @else if (p.estado === 'CERRADO_MENSUAL') {
                     <button
-                      (click)="cambiarEstadoDirecto(p.mes, 'ABIERTO')"
-                      class="flex-1 px-2.5 py-1.5 bg-emerald-600/20 hover:bg-emerald-600/30 text-emerald-300 border border-emerald-500/30 rounded-lg text-xs font-semibold transition cursor-pointer"
+                      (click)="sellarAuditoria(p.mes)"
+                      class="px-2.5 py-1.5 bg-rose-600/20 hover:bg-rose-600/30 text-rose-300 border border-rose-500/30 rounded-lg text-xs font-semibold transition cursor-pointer"
+                      title="Bloqueo definitivo de Revisoría Fiscal / Auditoría"
+                    >
+                      🛡️ Sellar
+                    </button>
+                    <button
+                      (click)="reabrirPeriodo(p.mes, p.estado)"
+                      [disabled]="anioTieneCierreAnual()"
+                      class="px-2.5 py-1.5 bg-emerald-600/20 hover:bg-emerald-600/30 disabled:opacity-40 text-emerald-300 border border-emerald-500/30 rounded-lg text-xs font-semibold transition cursor-pointer"
                     >
                       🔓 Reabrir
+                    </button>
+                  } @else {
+                    <button
+                      (click)="reabrirPeriodo(p.mes, p.estado)"
+                      [disabled]="anioTieneCierreAnual()"
+                      class="flex-1 px-2.5 py-1.5 bg-emerald-600/20 hover:bg-emerald-600/30 disabled:opacity-40 text-emerald-300 border border-emerald-500/30 rounded-lg text-xs font-semibold transition cursor-pointer"
+                    >
+                      🔓 Reabrir Auditoría
                     </button>
                   }
                 </div>
@@ -136,18 +180,32 @@ import { imprimirElementoAislado } from '../../../core/utils/print.util';
 
           @if (preCierreActual()) {
             <div class="bg-slate-950/70 border border-indigo-500/30 rounded-2xl p-5 space-y-4">
-              <div class="flex items-center justify-between">
-                <h3 class="text-base font-bold text-white">
-                  Checklist de Pre-Cierre: {{ nombreMes(preCierreActual()!.mes) }} {{ preCierreActual()!.anio }}
-                </h3>
-                <span
-                  class="px-3 py-1 rounded-full text-xs font-bold"
-                  [class]="preCierreActual()!.puede_cerrar ? 'bg-emerald-500/20 text-emerald-300' : 'bg-rose-500/20 text-rose-300'"
-                >
-                  {{ preCierreActual()!.puede_cerrar ? 'APTO PARA CIERRE MENSUAL' : 'CON ALERTAS PENDIENTES' }}
-                </span>
+              <div class="flex flex-wrap items-center justify-between gap-3">
+                <div>
+                  <h3 class="text-base font-bold text-white">
+                    Checklist de Pre-Cierre NIIF: {{ nombreMes(preCierreActual()!.mes) }} {{ preCierreActual()!.anio }}
+                  </h3>
+                  <p class="text-xs text-slate-400">Validación integral de integridad contable, depreciación NIC 16, conciliación NIC 7 y orden cronológico</p>
+                </div>
+                <div class="flex items-center gap-2">
+                  <span
+                    class="px-3 py-1 rounded-full text-xs font-bold"
+                    [class]="preCierreActual()!.puede_cerrar ? 'bg-emerald-500/20 text-emerald-300' : 'bg-rose-500/20 text-rose-300'"
+                  >
+                    {{ preCierreActual()!.puede_cerrar ? 'APTO PARA CIERRE MENSUAL' : 'CON BLOQUEOS PENDIENTES' }}
+                  </span>
+                  @if (preCierreActual()!.puede_cerrar && preCierreActual()!.estado_actual === 'ABIERTO' && !anioTieneCierreAnual()) {
+                    <button
+                      (click)="cerrarMes(preCierreActual()!.mes)"
+                      class="px-3.5 py-1.5 bg-amber-600 hover:bg-amber-500 text-white rounded-xl text-xs font-bold transition cursor-pointer"
+                    >
+                      🔒 Confirmar Cierre Mes
+                    </button>
+                  }
+                </div>
               </div>
 
+              <!-- KPIs Financieros y Controles Normativos -->
               <div class="grid grid-cols-2 md:grid-cols-4 gap-3 text-xs">
                 <div class="bg-slate-900 p-3 rounded-xl border border-slate-800">
                   <span class="text-slate-400">Comprobantes Contabilizados</span>
@@ -155,7 +213,8 @@ import { imprimirElementoAislado } from '../../../core/utils/print.util';
                 </div>
                 <div class="bg-slate-900 p-3 rounded-xl border border-slate-800">
                   <span class="text-slate-400">Descuadre Partida Doble</span>
-                  <div class="text-lg font-mono font-bold text-emerald-400">
+                  <div class="text-lg font-mono font-bold"
+                    [class]="preCierreActual()!.checklist.descuadre_total <= 0.01 ? 'text-emerald-400' : 'text-rose-400'">
                     $ {{ preCierreActual()!.checklist.descuadre_total | number:'1.2-2' }}
                   </div>
                 </div>
@@ -174,10 +233,92 @@ import { imprimirElementoAislado } from '../../../core/utils/print.util';
                 </div>
               </div>
 
+              <!-- Semáforo de Controles NIIF -->
+              <div class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-3 text-xs">
+                <div class="bg-slate-900/90 p-3 rounded-xl border border-slate-800 flex items-center justify-between gap-2">
+                  <div>
+                    <div class="font-semibold text-white">Borradores Pendientes</div>
+                    <div class="text-[11px] text-slate-400">
+                      Asientos: {{ preCierreActual()!.checklist.asientos_en_borrador }} · Integración: {{ preCierreActual()!.checklist.borradores_integracion_pendientes }}
+                    </div>
+                  </div>
+                  @if (preCierreActual()!.checklist.asientos_en_borrador === 0 && preCierreActual()!.checklist.borradores_integracion_pendientes === 0) {
+                    <span class="px-2 py-0.5 rounded bg-emerald-500/15 text-emerald-400 font-bold">✅ OK</span>
+                  } @else {
+                    <a routerLink="/dashboard/borradores" class="px-2 py-1 rounded bg-rose-500/20 hover:bg-rose-500/30 text-rose-300 font-bold">Revisar →</a>
+                  }
+                </div>
+
+                <div class="bg-slate-900/90 p-3 rounded-xl border border-slate-800 flex items-center justify-between gap-2">
+                  <div>
+                    <div class="font-semibold text-white">Depreciación PPE (NIC 16)</div>
+                    <div class="text-[11px] text-slate-400">
+                      {{ preCierreActual()!.checklist.activos_elegibles_depreciacion }} activo(s) elegible(s) · {{ preCierreActual()!.checklist.activos_pendientes_depreciacion }} pendiente(s)
+                    </div>
+                  </div>
+                  @if (preCierreActual()!.checklist.depreciacion_nic16_al_dia) {
+                    <span class="px-2 py-0.5 rounded bg-emerald-500/15 text-emerald-400 font-bold">✅ Al día</span>
+                  } @else {
+                    <a routerLink="/dashboard/activos-fijos" class="px-2 py-1 rounded bg-rose-500/20 hover:bg-rose-500/30 text-rose-300 font-bold">Depreciar →</a>
+                  }
+                </div>
+
+                <div class="bg-slate-900/90 p-3 rounded-xl border border-slate-800 flex items-center justify-between gap-2">
+                  <div>
+                    <div class="font-semibold text-white">Orden Cronológico</div>
+                    <div class="text-[11px] text-slate-400">
+                      {{ preCierreActual()!.checklist.orden_secuencial_ok ? 'Meses previos con movimiento cerrados' : 'Hay meses anteriores abiertos' }}
+                    </div>
+                  </div>
+                  <span class="px-2 py-0.5 rounded font-bold"
+                    [class]="preCierreActual()!.checklist.orden_secuencial_ok ? 'bg-emerald-500/15 text-emerald-400' : 'bg-rose-500/20 text-rose-300'">
+                    {{ preCierreActual()!.checklist.orden_secuencial_ok ? '✅ OK' : '❌ Bloqueo' }}
+                  </span>
+                </div>
+
+                <div class="bg-slate-900/90 p-3 rounded-xl border border-slate-800 flex items-center justify-between gap-2">
+                  <div>
+                    <div class="font-semibold text-white">Conciliación Bancaria (NIC 7)</div>
+                    <div class="text-[11px] text-slate-400">
+                      {{ preCierreActual()!.checklist.bancos_activos }} cuenta(s) · {{ preCierreActual()!.checklist.bancos_sin_conciliar }} sin aprobar
+                    </div>
+                  </div>
+                  @if (preCierreActual()!.checklist.conciliacion_bancaria_al_dia) {
+                    <span class="px-2 py-0.5 rounded bg-emerald-500/15 text-emerald-400 font-bold">✅ Al día</span>
+                  } @else {
+                    <a routerLink="/dashboard/tesoreria" class="px-2 py-1 rounded bg-amber-500/20 hover:bg-amber-500/30 text-amber-300 font-bold">Conciliar →</a>
+                  }
+                </div>
+
+                <div class="bg-slate-900/90 p-3 rounded-xl border border-slate-800 flex items-center justify-between gap-2">
+                  <div>
+                    <div class="font-semibold text-white">Diferencia en Cambio (NIC 21)</div>
+                    <div class="text-[11px] text-slate-400">
+                      {{ preCierreActual()!.checklist.ajuste_nic21_realizado ? 'Ajuste NIC 21 contabilizado en el mes' : (preCierreActual()!.checklist.bancos_moneda_extranjera + ' banco(s) en divisa') }}
+                    </div>
+                  </div>
+                  @if (preCierreActual()!.checklist.ajuste_nic21_realizado || preCierreActual()!.checklist.bancos_moneda_extranjera === 0) {
+                    <span class="px-2 py-0.5 rounded bg-emerald-500/15 text-emerald-400 font-bold">✅ OK</span>
+                  } @else {
+                    <button (click)="cambiarPestana('diferencia_cambio')" class="px-2 py-1 rounded bg-amber-500/20 hover:bg-amber-500/30 text-amber-300 font-bold cursor-pointer">Ajustar →</button>
+                  }
+                </div>
+              </div>
+
               @if (preCierreActual()!.alertas.length > 0) {
                 <div class="p-3 bg-rose-950/40 border border-rose-800/50 rounded-xl text-xs text-rose-300 space-y-1">
+                  <div class="font-bold text-rose-200 uppercase text-[10px]">Bloqueos Críticos (impiden cerrar el mes)</div>
                   @for (a of preCierreActual()!.alertas; track a) {
-                    <div>⚠️ {{ a }}</div>
+                    <div>❌ {{ a }}</div>
+                  }
+                </div>
+              }
+
+              @if (preCierreActual()!.advertencias?.length > 0) {
+                <div class="p-3 bg-amber-950/40 border border-amber-800/50 rounded-xl text-xs text-amber-200 space-y-1">
+                  <div class="font-bold text-amber-300 uppercase text-[10px]">Advertencias de Control Interno / NIIF</div>
+                  @for (w of preCierreActual()!.advertencias; track w) {
+                    <div>⚠️ {{ w }}</div>
                   }
                 </div>
               }
@@ -317,6 +458,17 @@ import { imprimirElementoAislado } from '../../../core/utils/print.util';
             </div>
           </div>
         </div>
+      }
+
+      <!-- ========================================================= -->
+      <!-- PESTAÑA DIFERENCIA EN CAMBIO (NIC 21)                     -->
+      <!-- ========================================================= -->
+      @if (pestanaActiva() === 'diferencia_cambio') {
+        <app-diferencia-cambio-panel
+          [anioInicial]="anioSeleccionado()"
+          [cuentasPuc]="cuentasPucDisponibles()"
+          (ajusteContabilizado)="cargarPeriodos()">
+        </app-diferencia-cambio-panel>
       }
 
       <!-- ========================================================= -->
@@ -922,12 +1074,17 @@ export class CierresLibrosAdminComponent implements OnInit {
   readonly fechaHoy = new Date().toLocaleDateString('es-CO');
   readonly empresa = computed(() => this.authService.empresaActiva());
 
-  pestanaActiva = signal<'periodos' | 'cierre_anual' | 'libros' | 'estados_financieros'>('periodos');
+  pestanaActiva = signal<'periodos' | 'cierre_anual' | 'diferencia_cambio' | 'libros' | 'estados_financieros'>('periodos');
   anioSeleccionado = signal<number>(new Date().getFullYear());
   periodos = signal<PeriodoResumenItem[]>([]);
   preCierreActual = signal<PreCierreMensualResult | null>(null);
 
   historialCierres = signal<CierreEjercicioItem[]>([]);
+  readonly anioTieneCierreAnual = computed(() =>
+    this.historialCierres().some(
+      (c) => Number(c.anio) === Number(this.anioSeleccionado()) && c.estado === 'EJECUTADO',
+    ),
+  );
   previewCierreAnual = signal<any | null>(null);
 
   tipoLibro = signal<'puc_jerarquico' | 'mayor_balances' | 'diario_columnario' | 'auxiliar_integral' | 'inventarios_balances'>('puc_jerarquico');
@@ -955,6 +1112,7 @@ export class CierresLibrosAdminComponent implements OnInit {
 
   ngOnInit(): void {
     this.cargarPeriodos();
+    this.cargarHistorialCierres();
     this.cargarCatalogoPuc();
   }
 
@@ -962,7 +1120,7 @@ export class CierresLibrosAdminComponent implements OnInit {
     return this.mesesNombres[mes] || `Mes ${mes}`;
   }
 
-  cambiarPestana(p: 'periodos' | 'cierre_anual' | 'libros' | 'estados_financieros'): void {
+  cambiarPestana(p: 'periodos' | 'cierre_anual' | 'diferencia_cambio' | 'libros' | 'estados_financieros'): void {
     this.pestanaActiva.set(p);
     if (p === 'cierre_anual') {
       this.cargarHistorialCierres();
@@ -998,9 +1156,10 @@ export class CierresLibrosAdminComponent implements OnInit {
   async cerrarMes(mes: number): Promise<void> {
     const ok = await this.notificaciones.confirm({
       title: `Cerrar Período ${this.nombreMes(mes)} ${this.anioSeleccionado()}`,
-      message: 'Se validará el checklist de partida doble y borradores pendientes antes de activar el candado CERRADO_MENSUAL.',
+      message: 'Se validará el checklist NIIF (partida doble, borradores, depreciación NIC 16 y orden cronológico) antes de activar el candado CERRADO_MENSUAL.',
       confirmText: 'Validar y Cerrar Mes',
       cancelText: 'Cancelar',
+      intent: 'warning',
     });
     if (!ok) return;
 
@@ -1014,21 +1173,61 @@ export class CierresLibrosAdminComponent implements OnInit {
     });
   }
 
-  async cambiarEstadoDirecto(mes: number, estado: EstadoPeriodo): Promise<void> {
+  async sellarAuditoria(mes: number): Promise<void> {
     const ok = await this.notificaciones.confirm({
-      title: `Reabrir Período ${this.nombreMes(mes)} ${this.anioSeleccionado()}`,
-      message: '¿Confirma reabrir este período contable? La acción quedará registrada en pistas de auditoría.',
-      confirmText: 'Reabrir Período',
+      title: `Sellar por Auditoría ${this.nombreMes(mes)} ${this.anioSeleccionado()}`,
+      message: 'El período pasará a BLOQUEADO_AUDITORIA (máxima inmutabilidad de Revisoría Fiscal). ¿Confirmar?',
+      confirmText: 'Sellar Auditoría',
       cancelText: 'Cancelar',
+      intent: 'danger',
     });
     if (!ok) return;
 
-    this.cierresService.cambiarEstadoPeriodo(this.anioSeleccionado(), mes, estado, 'Reapertura autorizada').subscribe({
+    this.cierresService
+      .cambiarEstadoPeriodo(
+        this.anioSeleccionado(),
+        mes,
+        'BLOQUEADO_AUDITORIA',
+        'Sellado definitivo de Auditoría / Revisoría Fiscal',
+      )
+      .subscribe({
+        next: () => {
+          this.notificaciones.success(`Período ${this.nombreMes(mes)} sellado como BLOQUEADO_AUDITORIA.`);
+          this.cargarPeriodos();
+          if (this.preCierreActual()?.mes === mes) {
+            this.ejecutarPreCierre(mes);
+          }
+        },
+        error: (err) => this.notificaciones.error('Error al sellar por auditoría', err.error?.message || err.message),
+      });
+  }
+
+  async reabrirPeriodo(mes: number, estadoActual: EstadoPeriodo): Promise<void> {
+    const minLen = estadoActual === 'BLOQUEADO_AUDITORIA' ? 15 : 8;
+    const motivo = await this.notificaciones.prompt({
+      title: `Reabrir Período ${this.nombreMes(mes)} ${this.anioSeleccionado()}`,
+      message: `Esta acción quedará auditada en aud_pistas. Ingresa el motivo detallado de reapertura (mínimo ${minLen} caracteres):`,
+      placeholder: 'Ej: Corrección de provisión contable autorizada por Gerencia...',
+      confirmText: 'Confirmar Reapertura',
+      cancelText: 'Cancelar',
+      intent: 'danger',
+    });
+    if (motivo === null) return;
+
+    if (motivo.trim().length < minLen) {
+      this.notificaciones.warning(`El motivo de reapertura debe tener al menos ${minLen} caracteres.`);
+      return;
+    }
+
+    this.cierresService.cambiarEstadoPeriodo(this.anioSeleccionado(), mes, 'ABIERTO', motivo.trim()).subscribe({
       next: () => {
-        this.notificaciones.success(`Período ${this.nombreMes(mes)} actualizado a ${estado}.`);
+        this.notificaciones.success(`Período ${this.nombreMes(mes)} reabierto con trazabilidad de auditoría.`);
         this.cargarPeriodos();
+        if (this.preCierreActual()?.mes === mes) {
+          this.ejecutarPreCierre(mes);
+        }
       },
-      error: (err) => this.notificaciones.error('Error al cambiar estado', err.error?.message || err.message),
+      error: (err) => this.notificaciones.error('No se pudo reabrir el período', err.error?.message || err.message),
     });
   }
 

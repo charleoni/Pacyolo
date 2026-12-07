@@ -23,6 +23,7 @@ export interface PreCierreMensualResult {
   estado_actual: EstadoPeriodo;
   puede_cerrar: boolean;
   alertas: string[];
+  advertencias: string[];
   checklist: {
     comprobantes_contabilizados: number;
     total_debitos: number;
@@ -30,12 +31,39 @@ export interface PreCierreMensualResult {
     descuadre_total: number;
     asientos_en_borrador: number;
     borradores_integracion_pendientes: number;
+    activos_elegibles_depreciacion: number;
+    activos_pendientes_depreciacion: number;
+    depreciacion_nic16_al_dia: boolean;
+    bancos_activos: number;
+    bancos_sin_conciliar: number;
+    conciliacion_bancaria_al_dia: boolean;
+    ajuste_nic21_realizado: boolean;
+    bancos_moneda_extranjera: number;
+    meses_anteriores_abiertos: number[];
+    orden_secuencial_ok: boolean;
+    cierre_anual_ejecutado: boolean;
   };
   resumen_resultados_mes: {
     ingresos: number;
     gastos_costos: number;
     resultado_neto: number;
   };
+}
+
+export interface PartidaMonedaExtranjeraPayload {
+  cuenta_id: string;
+  tercero_id?: string;
+  saldo_moneda_extranjera: number;
+  descripcion?: string;
+}
+
+export interface DiferenciaCambioPayload {
+  anio: number;
+  mes: number;
+  fecha_ajuste: string;
+  moneda: string;
+  trm_cierre: number;
+  partidas: PartidaMonedaExtranjeraPayload[];
 }
 
 export interface CierreEjercicioItem {
@@ -254,6 +282,44 @@ export class CierresService {
       .set('fecha_fin', fechaFin);
     return this.http.get<any>(`${this.apiUrl}/cierres/estados-financieros/notas-revelaciones`, {
       params,
+    });
+  }
+
+  // ==========================================
+  // DIFERENCIA EN CAMBIO NIIF (NIC 21)
+  // ==========================================
+
+  previsualizarDiferenciaCambio(payload: DiferenciaCambioPayload): Observable<any> {
+    return this.http.post<any>(`${this.apiUrl}/cierres/diferencia-cambio/previsualizar`, {
+      empresa_id: this.getEmpresaId(),
+      anio: Number(payload.anio),
+      mes: Number(payload.mes),
+      fecha_ajuste: payload.fecha_ajuste,
+      moneda: payload.moneda.trim().toUpperCase(),
+      trm_cierre: Number(payload.trm_cierre),
+      partidas: payload.partidas.map((p) => ({
+        cuenta_id: p.cuenta_id,
+        tercero_id: p.tercero_id || undefined,
+        saldo_moneda_extranjera: Number(p.saldo_moneda_extranjera),
+        descripcion: p.descripcion?.trim() || undefined,
+      })),
+    });
+  }
+
+  ejecutarDiferenciaCambio(payload: DiferenciaCambioPayload): Observable<any> {
+    return this.http.post<any>(`${this.apiUrl}/cierres/diferencia-cambio/ejecutar`, {
+      empresa_id: this.getEmpresaId(),
+      anio: Number(payload.anio),
+      mes: Number(payload.mes),
+      fecha_ajuste: payload.fecha_ajuste,
+      moneda: payload.moneda.trim().toUpperCase(),
+      trm_cierre: Number(payload.trm_cierre),
+      partidas: payload.partidas.map((p) => ({
+        cuenta_id: p.cuenta_id,
+        tercero_id: p.tercero_id || undefined,
+        saldo_moneda_extranjera: Number(p.saldo_moneda_extranjera),
+        descripcion: p.descripcion?.trim() || undefined,
+      })),
     });
   }
 }
