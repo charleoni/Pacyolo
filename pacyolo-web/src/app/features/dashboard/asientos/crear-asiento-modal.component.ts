@@ -13,7 +13,9 @@ interface CuentaAuxiliar {
   codigo: string;
   nombre: string;
   naturaleza: string;
-  es_auxiliar: boolean;
+  permite_movimiento: boolean;
+  exige_tercero?: boolean;
+  es_auxiliar?: boolean;
 }
 
 interface TerceroItem {
@@ -203,10 +205,15 @@ interface LineaForm {
                         <button
                           type="button"
                           (click)="abrirLookupTercero(i)"
-                          class="w-full flex items-center justify-between px-2.5 py-1.5 bg-slate-900 border border-dashed border-slate-700 hover:border-indigo-500 text-slate-400 hover:text-indigo-300 rounded-lg text-xs transition cursor-pointer"
+                          [class]="obtenerCuenta(linea.cuenta_id)?.exige_tercero
+                            ? 'border-amber-500/70 text-amber-300 hover:border-amber-400 hover:text-amber-200'
+                            : 'border-slate-700 text-slate-400 hover:border-indigo-500 hover:text-indigo-300'"
+                          class="w-full flex items-center justify-between px-2.5 py-1.5 bg-slate-900 border border-dashed rounded-lg text-xs transition cursor-pointer"
                         >
-                          <span class="truncate">🔍 Tercero (Opcional)...</span>
-                          <span class="text-[10px] text-slate-500 font-mono">NIT</span>
+                          <span class="truncate">
+                            {{ obtenerCuenta(linea.cuenta_id)?.exige_tercero ? '🔍 Tercero (Obligatorio)...' : '🔍 Tercero (Opcional)...' }}
+                          </span>
+                          <span class="text-[10px] font-mono" [class]="obtenerCuenta(linea.cuenta_id)?.exige_tercero ? 'text-amber-400 font-bold' : 'text-slate-500'">NIT</span>
                         </button>
                       }
                     </td>
@@ -453,8 +460,8 @@ export class CrearAsientoModalComponent implements OnInit {
       .get<CuentaAuxiliar[]>(`http://localhost:3000/api/v1/puc?empresa_id=${emp.empresa_id}`)
       .subscribe({
         next: (cuentas) => {
-          // Filtrar únicamente cuentas auxiliares (imputables)
-          const auxiliares = cuentas.filter((c) => c.es_auxiliar);
+          // Filtrar únicamente cuentas auxiliares que permiten movimiento
+          const auxiliares = cuentas.filter((c) => c.permite_movimiento || c.es_auxiliar);
           this.cuentasAuxiliares.set(auxiliares);
         },
         error: (err) => console.error('Error cargando cuentas:', err),
