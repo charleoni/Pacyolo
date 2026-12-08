@@ -13,6 +13,7 @@ import { NotaAjusteLinea } from './entities/nota-ajuste-linea.entity.js';
 import { LoteArticulo } from './entities/lote-articulo.entity.js';
 import { PresentacionArticulo } from './entities/presentacion-articulo.entity.js';
 import { ComboComponente } from './entities/combo-componente.entity.js';
+import { ListaPrecio, ListaPrecioItem } from './entities/lista-precio.entity.js';
 import { Bodega } from '../parametros/entities/bodega.entity.js';
 import { TipoMovimiento } from '../parametros/entities/tipo-movimiento.entity.js';
 import { CxpService } from '../cxp/cxp.service.js';
@@ -60,6 +61,7 @@ describe('InventariosService', () => {
   let bodegaRepoMock: any;
   let presentacionRepoMock: any;
   let comboRepoMock: any;
+  let listaPrecioRepoMock: any;
 
   beforeEach(async () => {
     loteRepoMock = mockRepo();
@@ -68,6 +70,7 @@ describe('InventariosService', () => {
     bodegaRepoMock = mockRepo();
     presentacionRepoMock = mockRepo();
     comboRepoMock = mockRepo();
+    listaPrecioRepoMock = mockRepo();
 
     const module: TestingModule = await Test.createTestingModule({
       providers: [
@@ -82,6 +85,8 @@ describe('InventariosService', () => {
         { provide: getRepositoryToken(LoteArticulo), useValue: loteRepoMock },
         { provide: getRepositoryToken(PresentacionArticulo), useValue: presentacionRepoMock },
         { provide: getRepositoryToken(ComboComponente), useValue: comboRepoMock },
+        { provide: getRepositoryToken(ListaPrecio), useValue: listaPrecioRepoMock },
+        { provide: getRepositoryToken(ListaPrecioItem), useFactory: mockRepo },
         { provide: getRepositoryToken(Bodega), useValue: bodegaRepoMock },
         { provide: getRepositoryToken(TipoMovimiento), useFactory: mockRepo },
         { provide: getRepositoryToken(PucCuenta), useFactory: mockRepo },
@@ -135,5 +140,26 @@ describe('InventariosService', () => {
     mockDataSource.query.mockResolvedValueOnce([{ total: 2 }]);
 
     await expect(service.eliminarPresentacion('emp-1', 'pres-1')).rejects.toThrow(/utilizada en 2 venta/i);
+  });
+
+  it('debe cotizar precio por escala de volumen o ajuste global de Lista de Precios', async () => {
+    articuloRepoMock.findOne.mockResolvedValue({ id: 'art-1', precio_venta_sugerido: 10000 });
+    listaPrecioRepoMock.findOne.mockResolvedValue({
+      id: 'lp-mayor',
+      nombre: 'Mayorista',
+      activa: true,
+      porcentaje_ajuste_global: -10,
+      items: [
+        { articulo_id: 'art-1', cantidad_minima: 1, precio_unitario: 9500 },
+        { articulo_id: 'art-1', cantidad_minima: 12, precio_unitario: 8000 },
+      ],
+    });
+
+    const q1 = await service.cotizarPrecioLista('emp-1', 'lp-mayor', 'art-1', 5);
+    expect(q1.precio_unitario).toBe(9500);
+    expect(q1.origen).toBe('ESCALA_LISTA');
+
+    const q12 = await service.cotizarPrecioLista('emp-1', 'lp-mayor', 'art-1', 15);
+    expect(q12.precio_unitario).toBe(8000);
   });
 });

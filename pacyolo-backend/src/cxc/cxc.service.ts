@@ -17,7 +17,7 @@ import { PucCuenta, ClaseCuenta } from '../puc/entities/puc.entity.js';
 import { AsientosService } from '../asientos/asientos.service.js';
 import { AuditoriaService } from '../auditoria/auditoria.service.js';
 import { TipoComprobante } from '../asientos/entities/asiento.entity.js';
-import { RegistrarRecaudoDto, CreateAnticipoClienteDto, CruzarAnticipoCxcDto } from './dto/cxc.dto.js';
+import { RegistrarRecaudoDto, RegistrarRecaudoMultipleDto, CreateAnticipoClienteDto, CruzarAnticipoCxcDto } from './dto/cxc.dto.js';
 
 @Injectable()
 export class CxcService {
@@ -717,5 +717,189 @@ export class CxcService {
     throw new BadRequestException(
       `No se encontró una cuenta contable auxiliar en el PUC para [${limpios.join(', ')}]. Verifique el catálogo de cuentas.`,
     );
+  }
+
+  // =========================================================================
+  // SPRINT 22: RECAUDO MULTI-FACTURA EN 1 SOLO RECIBO DE CAJA (RC-XXXX)
+  // =========================================================================
+
+  async registrarRecaudoMultiple(
+    empresaId: string,
+    dto: RegistrarRecaudoMultipleDto,
+    usuario?: any,
+  ) {
+    if (!dto.aplicaciones || dto.aplicaciones.length === 0) {
+      throw new BadRequestException('Debe incluir al menos una factura a recaudar.');
+    }
+
+    const cliente = await this.terceroRepo.findOne({
+      where: { id: dto.tercero_id, empresa_id: empresaId },
+    });
+    if (!cliente) {
+      throw new NotFoundException(`Cliente '${dto.tercero_id}' no encontrado en la empresa.`);
+    }
+
+    const cuentaBanco = await this.pucRepo.findOne({
+      where: { id: dto.cuenta_banco_id, empresa_id: empresaId },
+    });
+    if (!cuentaBanco) {
+      throw new NotFoundException(`La cuenta auxiliar de Caja/Banco '${dto.cuenta_banco_id}' no existe.`);
+    }
+
+    const itemsValidados: Array<{
+      cxc: CuentaPorCobrar;
+      monto: number;
+      descuento: number;
+      totalAbono: number;
+      saldoPrevio: number;
+    }> = [];
+
+    let totalEfectivoRecibido = 0;
+    let totalDescuentoProntoPago = 0;
+
+    for (const ap of dto.aplicaciones) {
+      const cxc = await this.cxcRepo.findOne({
+        where: { id: ap.cuenta_por_cobrar_id, empresa_id: empresaId },
+        relations: { tercero: true },
+      });
+      if (!cxc) {
+        throw new NotFoundException(`Cuenta por cobrar '${ap.cuenta_por_cobrar_id}' no encontrada.`);
+      }
+      if (cxc.tercero_id !== cliente.id) {
+        throw new BadRequestException(`La factura ${cxc.numero_factura} no pertenece al cliente seleccionado.`);
+      }
+      if (cxc.estado === EstadoCuentaPorCobrar.COBRADA_TOTAL || cxc.estado === EstadoCuentaPorCobrar.ANULADA) {
+        throw new BadRequestException(`La factura ${cxc.numero_factura} ya está pagada o anulada.`);
+      }
+      const monto = Number(ap.monto_recaudo || 0);
+      const descuento = Number(ap.descuento_pronto_pago || 0);
+      const totalAbono = Number((monto + descuento).toFixed(2));
+      const saldoPrevio = Number(cxc.saldo_pendiente || 0);
+      if (totalAbono <= 0 || totalAbono > saldoPrevio + 0.01) {
+        throw new BadRequestException(
+          `El abono ($${totalAbono}) para factura ${cxc.numero_factura} supera su saldo pendiente ($${saldoPrevio}).`,
+        );
+      }
+
+      totalEfectivoRecibido = Number((totalEfectivoRecibido + monto).toFixed(2));
+      totalDescuentoProntoPago = Number((totalDescuentoProntoPago + descuento).toFixed(2));
+      itemsValidados.push({ cxc, monto, descuento, totalAbono, saldoPrevio });
+    }
+
+    const seqRc = (await this.recaudoRepo.count({ where: { empresa_id: empresaId } })) + 1;
+    const numeroRecibo = `RC-${String(seqRc).padStart(4, '0')}`;
+    const facturasLista = itemsValidados.map((i) => i.cxc.numero_factura).join(', ');
+
+    const lineasAsiento: any[] = [
+      {
+        cuenta_id: cuentaBanco.id,
+        tercero_id: cliente.id,
+        debito: totalEfectivoRecibido,
+        credito: 0,
+        documento_referencia: numeroRecibo,
+        glosa_detalle: `Recibo Consolidado ${numeroRecibo} (${facturasLista})`,
+      },
+    ];
+
+    if (totalDescuentoProntoPago > 0) {
+      const cuentaDesc = await this.buscarCuentaPuc(empresaId, ['530535', '5305', '53'], ClaseCuenta.GASTO);
+      lineasAsiento.push({
+        cuenta_id: cuentaDesc.id,
+        tercero_id: cliente.id,
+        debito: totalDescuentoProntoPago,
+        credito: 0,
+        documento_referencia: numeroRecibo,
+        glosa_detalle: `Descuento pronto pago ${numeroRecibo}`,
+      });
+    }
+
+    for (const item of itemsValidados) {
+      lineasAsiento.push({
+        cuenta_id: item.cxc.cuenta_activo_id,
+        tercero_id: cliente.id,
+        debito: 0,
+        credito: item.totalAbono,
+        documento_referencia: item.cxc.numero_factura,
+        glosa_detalle: `Abono ${numeroRecibo} a factura ${item.cxc.numero_factura}`,
+      });
+    }
+
+    const asiento = await this.asientosService.create({
+      empresa_id: empresaId,
+      tipo_comprobante: TipoComprobante.ING,
+      fecha_contable: dto.fecha_recaudo,
+      origen_sistema: 'CXC',
+      origen_documento_tipo: 'RECAUDO_MULTI_FACTURA',
+      origen_documento_id: cliente.id,
+      glosa_general:
+        dto.glosa ||
+        `Recibo Consolidado ${numeroRecibo} - ${cliente.razon_social || cliente.nombre_completo} (${facturasLista})`,
+      lineas: lineasAsiento,
+    });
+
+    const recaudosCreados: RecaudoCxc[] = [];
+    for (const item of itemsValidados) {
+      const rec = await this.recaudoRepo.save(
+        this.recaudoRepo.create({
+          empresa_id: empresaId,
+          cuenta_por_cobrar_id: item.cxc.id,
+          asiento_id: asiento.id,
+          cuenta_banco_id: cuentaBanco.id,
+          numero_recibo: numeroRecibo,
+          es_multi_factura: true,
+          monto_recaudo: item.monto,
+          descuento_pronto_pago: item.descuento,
+          fecha_recaudo: dto.fecha_recaudo,
+          metodo_recaudo: dto.metodo_recaudo || 'EFECTIVO' as any,
+          referencia_transaccion: dto.referencia_transaccion || numeroRecibo,
+          origen_sistema: 'CXC_MULTI_RC',
+          origen_documento_id: asiento.id,
+          estado: 'APLICADO',
+          glosa: `Recibo Consolidado ${numeroRecibo} aplicado a ${item.cxc.numero_factura}`,
+        }),
+      );
+      recaudosCreados.push(rec);
+
+      const nuevoSaldo = Math.max(0, Number((item.saldoPrevio - item.totalAbono).toFixed(2)));
+      item.cxc.saldo_pendiente = nuevoSaldo;
+      item.cxc.estado = nuevoSaldo <= 0.01 ? EstadoCuentaPorCobrar.COBRADA_TOTAL : EstadoCuentaPorCobrar.COBRADA_PARCIAL;
+      await this.cxcRepo.save(item.cxc);
+    }
+
+    await this.auditoriaService
+      .registrarLog({
+        empresa_id: empresaId,
+        usuario_id: usuario?.id,
+        usuario_email: usuario?.email || 'sistema',
+        accion: 'REGISTRAR_RECAUDO_MULTI_FACTURA',
+        modulo: 'CXC',
+        entidad_id: asiento.id,
+        datos_nuevos: {
+          numero_recibo: numeroRecibo,
+          cliente: cliente.nombre_completo,
+          facturas: facturasLista,
+          total_recibido: totalEfectivoRecibido,
+          total_descuento: totalDescuentoProntoPago,
+          asiento_id: asiento.id,
+        },
+      })
+      .catch(() => null);
+
+    return {
+      numero_recibo: numeroRecibo,
+      asiento_id: asiento.id,
+      numero_comprobante: asiento.numero_comprobante,
+      fecha_recaudo: dto.fecha_recaudo,
+      cliente: {
+        id: cliente.id,
+        numero_identificacion: cliente.numero_identificacion,
+        nombre_completo: cliente.razon_social || cliente.nombre_completo,
+      },
+      cuenta_banco: `${cuentaBanco.codigo} - ${cuentaBanco.nombre}`,
+      metodo_recaudo: dto.metodo_recaudo || 'EFECTIVO',
+      total_recibido: totalEfectivoRecibido,
+      total_descuento: totalDescuentoProntoPago,
+      recaudos: recaudosCreados,
+    };
   }
 }

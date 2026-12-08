@@ -8,6 +8,9 @@ import { FacturaVentaLinea } from './entities/factura-venta-linea.entity.js';
 import { NotaCreditoVenta, MotivoNotaCredito, TipoReembolsoNotaCredito } from './entities/nota-credito-venta.entity.js';
 import { NotaCreditoVentaLinea } from './entities/nota-credito-venta.entity.js';
 import { PosCuentaEspera } from './entities/pos-cuenta-espera.entity.js';
+import { ResolucionDian } from './entities/resolucion-dian.entity.js';
+import { DocumentoComercialB2B, DocumentoComercialB2BLinea } from './entities/documento-b2b.entity.js';
+import { Empresa } from '../empresas/entities/empresa.entity.js';
 import { Articulo } from '../inventarios/entities/articulo.entity.js';
 import { SaldoBodega } from '../inventarios/entities/saldo-bodega.entity.js';
 import { KardexMovimiento } from '../inventarios/entities/kardex-movimiento.entity.js';
@@ -30,6 +33,7 @@ describe('VentasService', () => {
     findOne: vi.fn().mockResolvedValue({ id: 'mock-id', activo: true }),
     create: vi.fn().mockImplementation((dto) => dto),
     save: vi.fn().mockImplementation((dto) => Promise.resolve({ id: 'test-id', ...dto })),
+    update: vi.fn().mockResolvedValue({ affected: 1 }),
     count: vi.fn().mockResolvedValue(0),
     createQueryBuilder: vi.fn().mockReturnValue({
       leftJoinAndSelect: vi.fn().mockReturnThis(),
@@ -58,6 +62,9 @@ describe('VentasService', () => {
   let cxcRepoMock: any;
   let presentacionRepoMock: any;
   let esperaRepoMock: any;
+  let resolucionRepoMock: any;
+  let facturaRepoMock: any;
+  let b2bRepoMock: any;
 
   beforeEach(async () => {
     terceroRepoMock = mockRepo();
@@ -66,15 +73,23 @@ describe('VentasService', () => {
     cxcRepoMock = mockRepo();
     presentacionRepoMock = mockRepo();
     esperaRepoMock = mockRepo();
+    resolucionRepoMock = mockRepo();
+    resolucionRepoMock.findOne.mockResolvedValue(null);
+    facturaRepoMock = mockRepo();
+    b2bRepoMock = mockRepo();
 
     const module: TestingModule = await Test.createTestingModule({
       providers: [
         VentasService,
-        { provide: getRepositoryToken(FacturaVenta), useFactory: mockRepo },
+        { provide: getRepositoryToken(FacturaVenta), useValue: facturaRepoMock },
         { provide: getRepositoryToken(FacturaVentaLinea), useFactory: mockRepo },
         { provide: getRepositoryToken(NotaCreditoVenta), useFactory: mockRepo },
         { provide: getRepositoryToken(NotaCreditoVentaLinea), useFactory: mockRepo },
         { provide: getRepositoryToken(PosCuentaEspera), useValue: esperaRepoMock },
+        { provide: getRepositoryToken(ResolucionDian), useValue: resolucionRepoMock },
+        { provide: getRepositoryToken(DocumentoComercialB2B), useValue: b2bRepoMock },
+        { provide: getRepositoryToken(DocumentoComercialB2BLinea), useFactory: mockRepo },
+        { provide: getRepositoryToken(Empresa), useFactory: mockRepo },
         { provide: getRepositoryToken(Articulo), useValue: articuloRepoMock },
         { provide: getRepositoryToken(SaldoBodega), useValue: saldoBodegaRepoMock },
         { provide: getRepositoryToken(KardexMovimiento), useFactory: mockRepo },
@@ -199,5 +214,62 @@ describe('VentasService', () => {
     });
     expect(guardada.etiqueta).toBe('Mesa 4');
     expect(esperaRepoMock.save).toHaveBeenCalled();
+  });
+
+  it('debe generar XML UBL 2.1 y CUFE SHA-384 válido en modo SIN_AUTORIZACION (sin credenciales previas DIAN)', async () => {
+    facturaRepoMock.createQueryBuilder.mockReturnValue({
+      leftJoinAndSelect: vi.fn().mockReturnThis(),
+      where: vi.fn().mockReturnThis(),
+      getOne: vi.fn().mockResolvedValue({
+        id: 'fac-ubl-1',
+        empresa_id: 'emp-1',
+        consecutivo: 'FAC-0010',
+        fecha_emision: '2026-12-08',
+        fecha_vencimiento: '2026-12-08',
+        condicion_pago: 'CONTADO',
+        medio_pago: 'EFECTIVO',
+        subtotal: 100000,
+        total_descuentos: 0,
+        total_iva: 19000,
+        total_inc: 0,
+        total_factura: 119000,
+        estado_dian: 'SIN_AUTORIZACION',
+        cliente: { numero_identificacion: '900111222', razon_social: 'Cliente Demo', tipo_identificacion: 'NIT', tipo_persona: 'JURIDICA' },
+        lineas: [
+          { cantidad: 1, precio_unitario: 100000, subtotal: 100000, tarifa_iva: 19, monto_iva: 19000, monto_inc: 0, articulo: { codigo: 'A1', nombre: 'Producto A' } },
+        ],
+      }),
+    });
+
+    const ubl = await service.obtenerXmlUblFactura('emp-1', 'fac-ubl-1');
+    expect(ubl.ambiente).toBe('SIN_AUTORIZACION');
+    expect(ubl.autorizado_dian).toBe(false);
+    expect(ubl.cufe).toHaveLength(96);
+    expect(ubl.xml_ubl).toContain('<Invoice xmlns="urn:oasis:names:specification:ubl:schema:xsd:Invoice-2"');
+    expect(ubl.xml_ubl).toContain('schemeName="CUFE-SHA384"');
+  });
+
+  it('debe rechazar emisión cuando resolución DIAN superó fecha de vigencia', async () => {
+    terceroRepoMock.findOne.mockResolvedValue({ id: 'cli-1', numero_identificacion: '123', aplica_cupo_credito: false });
+    resolucionRepoMock.findOne.mockResolvedValue({
+      id: 'res-1',
+      prefijo: 'FAC',
+      activa: true,
+      fecha_vigencia_desde: '2025-01-01',
+      fecha_vigencia_hasta: '2025-12-31',
+      rango_desde: 1,
+      rango_hasta: 1000,
+      consecutivo_actual: 10,
+    });
+
+    await expect(
+      service.emitirFactura('emp-1', {
+        cliente_id: 'cli-1',
+        resolucion_dian_id: 'res-1',
+        fecha_emision: '2026-12-08',
+        fecha_vencimiento: '2026-12-08',
+        lineas: [{ articulo_id: 'art-1', cantidad: 1, precio_unitario: 1000 }],
+      }),
+    ).rejects.toThrow(/fuera de la vigencia/i);
   });
 });

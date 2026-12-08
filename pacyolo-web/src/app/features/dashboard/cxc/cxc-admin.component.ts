@@ -11,6 +11,7 @@ import { TerceroLookupModalComponent, TerceroItem } from '../../../shared/compon
 import { PucLookupModalComponent, CuentaPucLookupItem } from '../../../shared/components/puc-lookup-modal.component';
 import { TablePaginationComponent } from '../../../shared/components/table-pagination.component';
 import { ComprobanteImpresionModalComponent } from '../../../shared/components/comprobante-impresion-modal.component';
+import { RecaudoMultiModalComponent } from './recaudo-multi-modal.component';
 import { exportarCsv } from '../../../core/utils/export.util';
 
 @Component({
@@ -23,6 +24,7 @@ import { exportarCsv } from '../../../core/utils/export.util';
     PucLookupModalComponent,
     TablePaginationComponent,
     ComprobanteImpresionModalComponent,
+    RecaudoMultiModalComponent,
   ],
   template: `
     <div class="space-y-6">
@@ -151,6 +153,13 @@ import { exportarCsv } from '../../../core/utils/export.util';
                 <option value="COBRADA_PARCIAL">Cobrada Parcial</option>
                 <option value="COBRADA_TOTAL">Cobrada Total</option>
               </select>
+              <button
+                type="button"
+                (click)="modalMultiRecaudoVisible.set(true)"
+                class="px-3 py-1.5 bg-indigo-600 hover:bg-indigo-500 text-white rounded-xl text-xs font-bold cursor-pointer"
+              >
+                🧾 Recaudo Multi-Factura (1 RC)
+              </button>
               <button
                 type="button"
                 (click)="exportarCarteraCsv()"
@@ -937,6 +946,14 @@ import { exportarCsv } from '../../../core/utils/export.util';
       [asiento]="asientoReciboParaImprimir()"
     />
 
+    <app-recaudo-multi-modal
+      [(visible)]="modalMultiRecaudoVisible"
+      [cartera]="cartera()"
+      [clientes]="clientesDisponibles()"
+      [cuentasPuc]="cuentasDisponibles()"
+      (registrado)="cargarCartera(); cargarTodosRecaudos()"
+    />
+
     <!-- LOOKUPS -->
     <app-tercero-lookup-modal
       [(visible)]="modalClienteLookupVisible"
@@ -999,6 +1016,7 @@ export class CxcAdminComponent implements OnInit {
   // Modales
   modalClienteLookupVisible = signal<boolean>(false);
   modalPucLookupVisible = signal<boolean>(false);
+  modalMultiRecaudoVisible = signal<boolean>(false);
 
   // Catálogos
   clientesDisponibles = signal<TerceroItem[]>([]);

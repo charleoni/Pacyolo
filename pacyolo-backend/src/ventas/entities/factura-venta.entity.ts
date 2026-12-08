@@ -148,6 +148,27 @@ export class FacturaVenta {
   observaciones: string;
 
   @Column({ type: 'uuid', nullable: true })
+  resolucion_dian_id: string | null;
+
+  @Column({ type: 'varchar', length: 128, nullable: true })
+  cufe: string | null;
+
+  @Column({ type: 'text', nullable: true })
+  qr_url: string | null;
+
+  @Column({ type: 'varchar', length: 30, default: 'SIN_AUTORIZACION' })
+  estado_dian: string; // SIN_AUTORIZACION | LISTA_UBL | ENVIADA_HABILITACION | ACEPTADA_DIAN
+
+  @Column({ type: 'varchar', length: 64, nullable: true })
+  xml_ubl_hash: string | null;
+
+  @Column({ type: 'uuid', nullable: true })
+  documento_b2b_origen_id: string | null;
+
+  @Column({ type: 'uuid', nullable: true })
+  lista_precio_id: string | null;
+
+  @Column({ type: 'uuid', nullable: true })
   usuario_id: string;
 
   @Column({ type: 'varchar', length: 150, nullable: true })

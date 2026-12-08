@@ -29,6 +29,9 @@ import {
   UpdatePresentacionDto,
   SetComboComponentesDto,
   RegistrarConteoFisicoDto,
+  CreateListaPrecioDto,
+  UpdateListaPrecioDto,
+  SetListaPrecioItemsDto,
 } from './dto/inventarios.dto.js';
 
 @ApiTags('Inventarios')
@@ -346,5 +349,79 @@ export class InventariosController {
   ) {
     const emp = dto.empresa_id || empresaId || req?.user?.empresa_activa_id;
     return await this.inventariosService.guardarComponentesCombo(emp, articuloId, dto);
+  }
+
+  // ==========================================
+  // SPRINT 22: LISTAS DE PRECIOS POR CANAL / VOLUMEN
+  // ==========================================
+
+  @Get('listas-precios')
+  @ApiOperation({ summary: 'Listar listas de precios por canal/volumen con conteo en_uso' })
+  async listarListasPrecios(@Headers('x-empresa-id') empresaId?: string, @Req() req?: any) {
+    const emp = empresaId || req?.user?.empresa_activa_id;
+    return await this.inventariosService.listarListasPrecios(emp);
+  }
+
+  @Post('listas-precios')
+  @Roles(RolUsuario.SUPER_ADMIN, RolUsuario.ADMIN_EMPRESA, RolUsuario.CONTADOR_LIDER)
+  @ApiOperation({ summary: 'Crear lista de precios' })
+  async crearListaPrecio(
+    @Body() dto: CreateListaPrecioDto,
+    @Headers('x-empresa-id') empresaId?: string,
+    @Req() req?: any,
+  ) {
+    const emp = dto.empresa_id || empresaId || req?.user?.empresa_activa_id;
+    return await this.inventariosService.crearListaPrecio(emp, dto);
+  }
+
+  @Patch('listas-precios/:id')
+  @Roles(RolUsuario.SUPER_ADMIN, RolUsuario.ADMIN_EMPRESA, RolUsuario.CONTADOR_LIDER)
+  @ApiOperation({ summary: 'Actualizar lista de precios' })
+  async actualizarListaPrecio(
+    @Param('id') id: string,
+    @Body() dto: UpdateListaPrecioDto,
+    @Headers('x-empresa-id') empresaId?: string,
+    @Req() req?: any,
+  ) {
+    const emp = empresaId || req?.user?.empresa_activa_id;
+    return await this.inventariosService.actualizarListaPrecio(emp, id, dto);
+  }
+
+  @Delete('listas-precios/:id')
+  @Roles(RolUsuario.SUPER_ADMIN, RolUsuario.ADMIN_EMPRESA, RolUsuario.CONTADOR_LIDER)
+  @ApiOperation({ summary: 'Eliminar lista de precios (protegida por en_uso)' })
+  async eliminarListaPrecio(
+    @Param('id') id: string,
+    @Headers('x-empresa-id') empresaId?: string,
+    @Req() req?: any,
+  ) {
+    const emp = empresaId || req?.user?.empresa_activa_id;
+    return await this.inventariosService.eliminarListaPrecio(emp, id);
+  }
+
+  @Put('listas-precios/:id/items')
+  @Roles(RolUsuario.SUPER_ADMIN, RolUsuario.ADMIN_EMPRESA, RolUsuario.CONTADOR_LIDER, RolUsuario.AUXILIAR_CONTABLE)
+  @ApiOperation({ summary: 'Definir precios por artículo y volumen en la lista' })
+  async guardarItemsListaPrecio(
+    @Param('id') id: string,
+    @Body() dto: SetListaPrecioItemsDto,
+    @Headers('x-empresa-id') empresaId?: string,
+    @Req() req?: any,
+  ) {
+    const emp = empresaId || req?.user?.empresa_activa_id;
+    return await this.inventariosService.guardarItemsListaPrecio(emp, id, dto);
+  }
+
+  @Get('listas-precios/:id/cotizar')
+  @ApiOperation({ summary: 'Cotizar precio de artículo según lista y cantidad/volumen' })
+  async cotizarPrecioLista(
+    @Param('id') id: string,
+    @Query('articulo_id') articuloId: string,
+    @Query('cantidad') cantidad?: string,
+    @Headers('x-empresa-id') empresaId?: string,
+    @Req() req?: any,
+  ) {
+    const emp = empresaId || req?.user?.empresa_activa_id;
+    return await this.inventariosService.cotizarPrecioLista(emp, id, articuloId, cantidad ? Number(cantidad) : 1);
   }
 }

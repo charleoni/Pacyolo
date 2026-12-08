@@ -20,6 +20,7 @@ import { OrdenCompraLookupModalComponent } from '../../../shared/components/orde
 import { TablePaginationComponent } from '../../../shared/components/table-pagination.component';
 import { EtiquetasBarrasModalComponent } from './etiquetas-barras-modal.component';
 import { PresentacionesComboModalComponent } from './presentaciones-combo-modal.component';
+import { ListasPreciosModalComponent } from './listas-precios-modal.component';
 import { imprimirElementoAislado } from '../../../core/utils/print.util';
 import { exportarCsv } from '../../../core/utils/export.util';
 
@@ -35,6 +36,7 @@ import { exportarCsv } from '../../../core/utils/export.util';
     OrdenCompraLookupModalComponent,
     EtiquetasBarrasModalComponent,
     PresentacionesComboModalComponent,
+    ListasPreciosModalComponent,
   ],
   template: `
     <div class="space-y-6">
@@ -55,6 +57,13 @@ import { exportarCsv } from '../../../core/utils/export.util';
 
         <div class="flex flex-wrap items-center gap-2">
           @if (pestanaActiva() === 'articulos') {
+            <button
+              type="button"
+              (click)="mostrarModalListasPrecios.set(true)"
+              class="px-3.5 py-2 bg-slate-800 hover:bg-slate-700 text-emerald-300 border border-emerald-500/30 rounded-xl text-xs font-semibold transition flex items-center gap-1.5 cursor-pointer"
+            >
+              <span>💲 Listas de Precios</span>
+            </button>
             <button
               type="button"
               (click)="mostrarModalEtiquetas.set(true)"
@@ -2757,6 +2766,11 @@ import { exportarCsv } from '../../../core/utils/export.util';
         (actualizado)="cargarArticulos()"
       />
 
+      <app-listas-precios-modal
+        [(visible)]="mostrarModalListasPrecios"
+        [articulos]="articulos()"
+      />
+
       <!-- MODAL: REGISTRAR LOTE FEFO -->
       @if (mostrarModalLote()) {
         <div class="fixed inset-0 bg-slate-950/80 backdrop-blur-sm z-50 flex items-center justify-center p-4" (click)="mostrarModalLote.set(false)">
@@ -2962,6 +2976,7 @@ export class ArticulosAdminComponent implements OnInit {
   readonly mostrarModalAjuste = signal(false);
   readonly mostrarModalEtiquetas = signal(false);
   readonly mostrarModalPresCombo = signal(false);
+  readonly mostrarModalListasPrecios = signal(false);
   readonly articuloPresCombo = signal<ArticuloItem | null>(null);
   readonly mostrarModalLote = signal(false);
   readonly mostrarModalConteo = signal(false);

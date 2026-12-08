@@ -3,6 +3,8 @@ import {
   IsString,
   IsOptional,
   IsNumber,
+  IsBoolean,
+  IsInt,
   IsEnum,
   IsArray,
   ValidateNested,
@@ -138,6 +140,22 @@ export class CreateFacturaVentaDto {
   @IsOptional()
   cuenta_espera_id?: string;
 
+  @IsUUID()
+  @IsOptional()
+  resolucion_dian_id?: string;
+
+  @IsUUID()
+  @IsOptional()
+  lista_precio_id?: string;
+
+  @IsUUID()
+  @IsOptional()
+  documento_b2b_origen_id?: string;
+
+  @IsBoolean()
+  @IsOptional()
+  reutilizar_salida_remision?: boolean;
+
   @IsArray()
   @ValidateNested({ each: true })
   @Type(() => CreateFacturaVentaLineaDto)
@@ -230,6 +248,22 @@ export class CreateNotaCreditoDto {
   @IsOptional()
   cuenta_espera_id?: string;
 
+  @IsUUID()
+  @IsOptional()
+  resolucion_dian_id?: string;
+
+  @IsUUID()
+  @IsOptional()
+  lista_precio_id?: string;
+
+  @IsUUID()
+  @IsOptional()
+  documento_b2b_origen_id?: string;
+
+  @IsBoolean()
+  @IsOptional()
+  reutilizar_salida_remision?: boolean;
+
   @IsArray()
   @ValidateNested({ each: true })
   @Type(() => CreateNotaCreditoLineaDto)
@@ -279,4 +313,145 @@ export class UpsertPosCuentaEsperaDto {
   @IsOptional()
   @Min(0)
   total_estimado?: number;
+}
+
+export class CreateResolucionDianDto {
+  @IsEnum(['FACTURA_VENTA', 'TIQUETE_POS', 'NOTA_CREDITO', 'DOCUMENTO_SOPORTE'])
+  @IsOptional()
+  tipo_documento?: 'FACTURA_VENTA' | 'TIQUETE_POS' | 'NOTA_CREDITO' | 'DOCUMENTO_SOPORTE';
+
+  @IsString()
+  @IsNotEmpty()
+  prefijo: string;
+
+  @IsString()
+  @IsOptional()
+  numero_resolucion?: string;
+
+  @IsString()
+  @IsNotEmpty()
+  fecha_resolucion: string;
+
+  @IsString()
+  @IsNotEmpty()
+  fecha_vigencia_desde: string;
+
+  @IsString()
+  @IsNotEmpty()
+  fecha_vigencia_hasta: string;
+
+  @Type(() => Number)
+  @IsInt()
+  @Min(1)
+  rango_desde: number;
+
+  @Type(() => Number)
+  @IsInt()
+  @Min(1)
+  rango_hasta: number;
+
+  @Type(() => Number)
+  @IsInt()
+  @IsOptional()
+  @Min(0)
+  consecutivo_actual?: number;
+
+  @IsString()
+  @IsOptional()
+  clave_tecnica?: string;
+
+  @IsString()
+  @IsOptional()
+  software_id?: string;
+
+  @IsString()
+  @IsOptional()
+  software_pin?: string;
+
+  @IsEnum(['SIN_AUTORIZACION', 'PRUEBAS_HABILITACION', 'PRODUCCION'])
+  @IsOptional()
+  ambiente?: 'SIN_AUTORIZACION' | 'PRUEBAS_HABILITACION' | 'PRODUCCION';
+
+  @IsBoolean()
+  @IsOptional()
+  activa?: boolean;
+
+  @IsBoolean()
+  @IsOptional()
+  predeterminada?: boolean;
+
+  @IsString()
+  @IsOptional()
+  observaciones?: string;
+}
+
+export class CreateDocumentoB2BDto {
+  @IsEnum(['COTIZACION', 'PEDIDO', 'REMISION'])
+  tipo_documento: 'COTIZACION' | 'PEDIDO' | 'REMISION';
+
+  @IsUUID()
+  @IsNotEmpty()
+  cliente_id: string;
+
+  @IsUUID()
+  @IsOptional()
+  bodega_id?: string;
+
+  @IsUUID()
+  @IsOptional()
+  documento_origen_id?: string;
+
+  @IsUUID()
+  @IsOptional()
+  lista_precio_id?: string;
+
+  @IsString()
+  @IsNotEmpty()
+  fecha_emision: string;
+
+  @IsString()
+  @IsNotEmpty()
+  fecha_vencimiento: string;
+
+  @IsString()
+  @IsOptional()
+  condicion_pago?: string;
+
+  @IsString()
+  @IsOptional()
+  observaciones?: string;
+
+  @IsArray()
+  @ValidateNested({ each: true })
+  @Type(() => CreateFacturaVentaLineaDto)
+  lineas: CreateFacturaVentaLineaDto[];
+}
+
+export class ConvertirDocumentoB2BDto {
+  @IsEnum(['PEDIDO', 'REMISION', 'FACTURA_VENTA'])
+  destino: 'PEDIDO' | 'REMISION' | 'FACTURA_VENTA';
+
+  @IsString()
+  @IsOptional()
+  fecha_emision?: string;
+
+  @IsString()
+  @IsOptional()
+  fecha_vencimiento?: string;
+
+  @IsEnum(CondicionPagoVenta)
+  @IsOptional()
+  condicion_pago?: CondicionPagoVenta;
+
+  @IsString()
+  @IsOptional()
+  medio_pago?: string;
+
+  @IsUUID()
+  @IsOptional()
+  resolucion_dian_id?: string;
+
+  @IsUUID()
+  @IsOptional()
+  cuenta_recaudo_id?: string;
 }

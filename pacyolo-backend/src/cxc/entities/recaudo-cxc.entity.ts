@@ -81,6 +81,9 @@ export class RecaudoCxc {
   @Column({ type: 'varchar', length: 40, nullable: true })
   numero_recibo: string | null; // Consecutivo oficial RC-0001
 
+  @Column({ type: 'boolean', default: false })
+  es_multi_factura: boolean;
+
   @Column({ type: 'varchar', length: 20, default: 'APLICADO' })
   estado: string;
 

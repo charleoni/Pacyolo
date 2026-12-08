@@ -524,3 +524,65 @@ export class RegistrarConteoFisicoDto {
   @Type(() => ConteoFisicoLineaDto)
   conteos: ConteoFisicoLineaDto[];
 }
+
+export class CreateListaPrecioDto {
+  @IsOptional()
+  @IsUUID()
+  empresa_id?: string;
+
+  @IsString()
+  @IsNotEmpty()
+  @MaxLength(30)
+  codigo: string;
+
+  @IsString()
+  @IsNotEmpty()
+  @MaxLength(120)
+  nombre: string;
+
+  @IsOptional()
+  @IsEnum(['POS', 'B2B', 'MAYORISTA', 'VIP', 'E_COMMERCE'])
+  canal?: 'POS' | 'B2B' | 'MAYORISTA' | 'VIP' | 'E_COMMERCE';
+
+  @IsOptional()
+  @IsString()
+  descripcion?: string;
+
+  @IsOptional()
+  @Type(() => Number)
+  @IsNumber()
+  porcentaje_ajuste_global?: number;
+
+  @IsOptional()
+  @IsBoolean()
+  activa?: boolean;
+
+  @IsOptional()
+  @IsBoolean()
+  predeterminada?: boolean;
+}
+
+export class UpdateListaPrecioDto extends PartialType(OmitType(CreateListaPrecioDto, ['empresa_id'] as const)) {}
+
+export class ListaPrecioItemDto {
+  @IsUUID()
+  @IsNotEmpty()
+  articulo_id: string;
+
+  @Type(() => Number)
+  @IsNumber()
+  @Min(0.0001)
+  cantidad_minima: number;
+
+  @Type(() => Number)
+  @IsNumber()
+  @Min(0)
+  precio_unitario: number;
+}
+
+export class SetListaPrecioItemsDto {
+  @IsArray()
+  @ValidateNested({ each: true })
+  @Type(() => ListaPrecioItemDto)
+  items: ListaPrecioItemDto[];
+}

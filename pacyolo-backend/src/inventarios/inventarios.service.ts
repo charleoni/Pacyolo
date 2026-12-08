@@ -17,6 +17,7 @@ import { NotaAjusteLinea } from './entities/nota-ajuste-linea.entity.js';
 import { LoteArticulo } from './entities/lote-articulo.entity.js';
 import { PresentacionArticulo } from './entities/presentacion-articulo.entity.js';
 import { ComboComponente } from './entities/combo-componente.entity.js';
+import { ListaPrecio, ListaPrecioItem } from './entities/lista-precio.entity.js';
 import { Bodega } from '../parametros/entities/bodega.entity.js';
 import { TipoMovimiento } from '../parametros/entities/tipo-movimiento.entity.js';
 import { OrdenCompra, OrdenCompraLinea } from '../compras/entities/orden-compra.entity.js';
@@ -40,6 +41,9 @@ import {
   UpdatePresentacionDto,
   SetComboComponentesDto,
   RegistrarConteoFisicoDto,
+  CreateListaPrecioDto,
+  UpdateListaPrecioDto,
+  SetListaPrecioItemsDto,
 } from './dto/inventarios.dto.js';
 
 @Injectable()
@@ -78,6 +82,12 @@ export class InventariosService {
     @Optional()
     @InjectRepository(ComboComponente)
     private readonly comboRepo?: Repository<ComboComponente>,
+    @Optional()
+    @InjectRepository(ListaPrecio)
+    private readonly listaPrecioRepo?: Repository<ListaPrecio>,
+    @Optional()
+    @InjectRepository(ListaPrecioItem)
+    private readonly listaPrecioItemRepo?: Repository<ListaPrecioItem>,
   ) {}
 
   // =========================================================================
@@ -2074,5 +2084,215 @@ export class InventariosService {
         presentaciones: presPorArt.get(a.id) || [],
         componentes_combo: comboPorArt.get(a.id) || [],
       }));
+  }
+
+  // =========================================================================
+  // SPRINT 22: LISTAS DE PRECIOS POR CANAL / VOLUMEN + EN_USO
+  // =========================================================================
+
+  async listarListasPrecios(empresaId: string) {
+    if (!this.listaPrecioRepo) return [];
+    const listas = await this.listaPrecioRepo.find({
+      where: { empresa_id: empresaId },
+      relations: { items: { articulo: true } },
+      order: { created_at: 'ASC' },
+    });
+
+    const ids = listas.map((l) => l.id);
+    const usoMap = new Map<string, number>();
+    if (ids.length > 0) {
+      const queries = [
+        this.dataSource
+          .query(`SELECT lista_precio_id AS id, COUNT(1)::int AS total FROM core.core_terceros WHERE lista_precio_id = ANY($1) GROUP BY lista_precio_id`, [ids])
+          .catch(() => []),
+        this.dataSource
+          .query(`SELECT lista_precio_id AS id, COUNT(1)::int AS total FROM contabilidad.ventas_facturas WHERE lista_precio_id = ANY($1) GROUP BY lista_precio_id`, [ids])
+          .catch(() => []),
+        this.dataSource
+          .query(`SELECT lista_precio_id AS id, COUNT(1)::int AS total FROM contabilidad.ventas_documentos_b2b WHERE lista_precio_id = ANY($1) GROUP BY lista_precio_id`, [ids])
+          .catch(() => []),
+      ];
+      const results = await Promise.all(queries);
+      for (const rows of results) {
+        for (const r of rows || []) {
+          usoMap.set(r.id, (usoMap.get(r.id) || 0) + Number(r.total || 0));
+        }
+      }
+    }
+
+    return listas.map((l) => ({
+      ...l,
+      en_uso: (usoMap.get(l.id) || 0) > 0,
+      usos_count: usoMap.get(l.id) || 0,
+    }));
+  }
+
+  async crearListaPrecio(empresaId: string, dto: CreateListaPrecioDto) {
+    if (!this.listaPrecioRepo) throw new BadRequestException('Repositorio de listas de precios no disponible.');
+    const codigo = dto.codigo.trim().toUpperCase();
+    const existente = await this.listaPrecioRepo.findOne({ where: { empresa_id: empresaId, codigo } });
+    if (existente) {
+      throw new ConflictException(`Ya existe una lista de precios con código '${codigo}'.`);
+    }
+    if (dto.predeterminada) {
+      await this.listaPrecioRepo.update({ empresa_id: empresaId }, { predeterminada: false });
+    }
+    const creada = await this.listaPrecioRepo.save(
+      this.listaPrecioRepo.create({
+        empresa_id: empresaId,
+        codigo,
+        nombre: dto.nombre.trim(),
+        canal: dto.canal || 'B2B',
+        descripcion: dto.descripcion?.trim() || null,
+        porcentaje_ajuste_global: Number(dto.porcentaje_ajuste_global || 0),
+        activa: dto.activa ?? true,
+        predeterminada: dto.predeterminada ?? false,
+      }),
+    );
+
+    await this.auditoriaService
+      ?.registrarLog({
+        empresa_id: empresaId,
+        accion: 'CREAR_LISTA_PRECIOS',
+        modulo: 'INVENTARIOS',
+        entidad_id: creada.id,
+        datos_nuevos: { codigo: creada.codigo, nombre: creada.nombre, canal: creada.canal },
+      })
+      .catch(() => null);
+    return creada;
+  }
+
+  async actualizarListaPrecio(empresaId: string, id: string, dto: UpdateListaPrecioDto) {
+    if (!this.listaPrecioRepo) throw new BadRequestException('Repositorio de listas de precios no disponible.');
+    const lista = await this.listaPrecioRepo.findOne({ where: { id, empresa_id: empresaId } });
+    if (!lista) throw new NotFoundException(`Lista de precios '${id}' no encontrada.`);
+    const anterior = {
+      nombre: lista.nombre,
+      canal: lista.canal,
+      porcentaje_ajuste_global: lista.porcentaje_ajuste_global,
+      activa: lista.activa,
+    };
+
+    if (dto.predeterminada) {
+      await this.listaPrecioRepo.update({ empresa_id: empresaId }, { predeterminada: false });
+    }
+    Object.assign(lista, {
+      ...(dto.codigo !== undefined ? { codigo: dto.codigo.trim().toUpperCase() } : {}),
+      ...(dto.nombre !== undefined ? { nombre: dto.nombre.trim() } : {}),
+      ...(dto.canal !== undefined ? { canal: dto.canal } : {}),
+      ...(dto.descripcion !== undefined ? { descripcion: dto.descripcion?.trim() || null } : {}),
+      ...(dto.porcentaje_ajuste_global !== undefined ? { porcentaje_ajuste_global: Number(dto.porcentaje_ajuste_global) } : {}),
+      ...(dto.activa !== undefined ? { activa: dto.activa } : {}),
+      ...(dto.predeterminada !== undefined ? { predeterminada: dto.predeterminada } : {}),
+    });
+    const guardada = await this.listaPrecioRepo.save(lista);
+    await this.auditoriaService
+      ?.registrarLog({
+        empresa_id: empresaId,
+        accion: 'ACTUALIZAR_LISTA_PRECIOS',
+        modulo: 'INVENTARIOS',
+        entidad_id: guardada.id,
+        datos_anteriores: anterior,
+        datos_nuevos: { nombre: guardada.nombre, canal: guardada.canal, activa: guardada.activa },
+      })
+      .catch(() => null);
+    return guardada;
+  }
+
+  async eliminarListaPrecio(empresaId: string, id: string) {
+    if (!this.listaPrecioRepo) throw new BadRequestException('Repositorio de listas de precios no disponible.');
+    const listas = await this.listarListasPrecios(empresaId);
+    const lista = listas.find((l) => l.id === id);
+    if (!lista) throw new NotFoundException(`Lista de precios '${id}' no encontrada.`);
+    if (lista.en_uso) {
+      throw new BadRequestException(
+        `La lista '${lista.nombre}' está referenciada en ${lista.usos_count} cliente(s) o documento(s). Inactívela en lugar de eliminarla.`,
+      );
+    }
+    await this.listaPrecioRepo.delete(id);
+    await this.auditoriaService
+      ?.registrarLog({
+        empresa_id: empresaId,
+        accion: 'ELIMINAR_LISTA_PRECIOS',
+        modulo: 'INVENTARIOS',
+        entidad_id: id,
+        datos_anteriores: { codigo: lista.codigo, nombre: lista.nombre },
+      })
+      .catch(() => null);
+    return { eliminada: true, id };
+  }
+
+  async guardarItemsListaPrecio(empresaId: string, id: string, dto: SetListaPrecioItemsDto) {
+    if (!this.listaPrecioRepo || !this.listaPrecioItemRepo) {
+      throw new BadRequestException('Repositorio de listas de precios no disponible.');
+    }
+    const lista = await this.listaPrecioRepo.findOne({ where: { id, empresa_id: empresaId } });
+    if (!lista) throw new NotFoundException(`Lista de precios '${id}' no encontrada.`);
+
+    await this.listaPrecioItemRepo.delete({ lista_precio_id: id });
+    for (const it of dto.items || []) {
+      await this.listaPrecioItemRepo.save(
+        this.listaPrecioItemRepo.create({
+          lista_precio_id: id,
+          articulo_id: it.articulo_id,
+          cantidad_minima: Number(it.cantidad_minima || 1),
+          precio_unitario: Number(it.precio_unitario || 0),
+        }),
+      );
+    }
+    await this.auditoriaService
+      ?.registrarLog({
+        empresa_id: empresaId,
+        accion: 'CONFIGURAR_ITEMS_LISTA_PRECIOS',
+        modulo: 'INVENTARIOS',
+        entidad_id: id,
+        datos_nuevos: { lista: lista.nombre, items_count: dto.items?.length || 0 },
+      })
+      .catch(() => null);
+    return await this.listaPrecioRepo.findOne({ where: { id }, relations: { items: { articulo: true } } });
+  }
+
+  async cotizarPrecioLista(empresaId: string, listaId: string, articuloId: string, cantidad = 1) {
+    const art = await this.articuloRepo.findOne({ where: { id: articuloId, empresa_id: empresaId } });
+    if (!art) throw new NotFoundException(`Artículo '${articuloId}' no encontrado.`);
+    const precioBase = Number(art.precio_venta_sugerido || 0);
+    if (!this.listaPrecioRepo || !listaId) {
+      return { articulo_id: art.id, cantidad, precio_unitario: precioBase, origen: 'PRECIO_BASE' };
+    }
+    const lista = await this.listaPrecioRepo.findOne({
+      where: { id: listaId, empresa_id: empresaId },
+      relations: { items: true },
+    });
+    if (!lista || !lista.activa) {
+      return { articulo_id: art.id, cantidad, precio_unitario: precioBase, origen: 'PRECIO_BASE' };
+    }
+
+    const tramos = (lista.items || [])
+      .filter((it) => it.articulo_id === articuloId && Number(it.cantidad_minima) <= Number(cantidad))
+      .sort((a, b) => Number(b.cantidad_minima) - Number(a.cantidad_minima));
+
+    if (tramos.length > 0) {
+      return {
+        articulo_id: art.id,
+        lista_precio_id: lista.id,
+        lista_nombre: lista.nombre,
+        cantidad,
+        cantidad_minima_aplicada: Number(tramos[0].cantidad_minima),
+        precio_unitario: Number(tramos[0].precio_unitario),
+        origen: 'ESCALA_LISTA',
+      };
+    }
+
+    const ajuste = Number(lista.porcentaje_ajuste_global || 0);
+    const precioAjustado = Number((precioBase * (1 + ajuste / 100)).toFixed(2));
+    return {
+      articulo_id: art.id,
+      lista_precio_id: lista.id,
+      lista_nombre: lista.nombre,
+      cantidad,
+      porcentaje_ajuste_global: ajuste,
+      precio_unitario: Math.max(0, precioAjustado),
+      origen: ajuste !== 0 ? 'AJUSTE_GLOBAL_LISTA' : 'PRECIO_BASE',
+    };
   }
 }

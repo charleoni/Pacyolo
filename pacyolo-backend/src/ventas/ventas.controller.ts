@@ -2,6 +2,7 @@ import {
   Controller,
   Get,
   Post,
+  Patch,
   Delete,
   Body,
   Param,
@@ -10,7 +11,14 @@ import {
   Request,
 } from '@nestjs/common';
 import { VentasService } from './ventas.service.js';
-import { CreateFacturaVentaDto, CreateNotaCreditoDto, UpsertPosCuentaEsperaDto } from './dto/ventas.dto.js';
+import {
+  CreateFacturaVentaDto,
+  CreateNotaCreditoDto,
+  UpsertPosCuentaEsperaDto,
+  CreateResolucionDianDto,
+  CreateDocumentoB2BDto,
+  ConvertirDocumentoB2BDto,
+} from './dto/ventas.dto.js';
 import { JwtAuthGuard } from '../auth/jwt-auth.guard.js';
 import { RolesGuard } from '../auth/roles.guard.js';
 import { Roles } from '../auth/decorators/roles.decorator.js';
@@ -74,6 +82,79 @@ export class VentasController {
   async obtenerResumenFiado(@Request() req: any, @Param('clienteId') clienteId: string) {
     const empresaId = req.headers['x-empresa-id'] || req.user?.empresa_activa_id;
     return await this.ventasService.obtenerResumenFiadoCliente(empresaId, clienteId);
+  }
+
+  @Get('resoluciones-dian')
+  async listarResolucionesDian(@Request() req: any) {
+    const empresaId = req.headers['x-empresa-id'] || req.user?.empresa_activa_id;
+    return await this.ventasService.listarResolucionesDian(empresaId);
+  }
+
+  @Post('resoluciones-dian')
+  @Roles(RolUsuario.SUPER_ADMIN, RolUsuario.ADMIN_EMPRESA, RolUsuario.CONTADOR_LIDER)
+  async crearResolucionDian(@Request() req: any, @Body() dto: CreateResolucionDianDto) {
+    const empresaId = req.headers['x-empresa-id'] || req.user?.empresa_activa_id;
+    return await this.ventasService.crearResolucionDian(empresaId, dto, req.user);
+  }
+
+  @Patch('resoluciones-dian/:id')
+  @Roles(RolUsuario.SUPER_ADMIN, RolUsuario.ADMIN_EMPRESA, RolUsuario.CONTADOR_LIDER)
+  async actualizarResolucionDian(
+    @Request() req: any,
+    @Param('id') id: string,
+    @Body() dto: Partial<CreateResolucionDianDto>,
+  ) {
+    const empresaId = req.headers['x-empresa-id'] || req.user?.empresa_activa_id;
+    return await this.ventasService.actualizarResolucionDian(empresaId, id, dto, req.user);
+  }
+
+  @Delete('resoluciones-dian/:id')
+  @Roles(RolUsuario.SUPER_ADMIN, RolUsuario.ADMIN_EMPRESA, RolUsuario.CONTADOR_LIDER)
+  async eliminarResolucionDian(@Request() req: any, @Param('id') id: string) {
+    const empresaId = req.headers['x-empresa-id'] || req.user?.empresa_activa_id;
+    return await this.ventasService.eliminarResolucionDian(empresaId, id, req.user);
+  }
+
+  @Get('b2b')
+  async listarDocumentosB2B(
+    @Request() req: any,
+    @Query('tipo') tipo?: string,
+    @Query('estado') estado?: string,
+    @Query('search') search?: string,
+  ) {
+    const empresaId = req.headers['x-empresa-id'] || req.user?.empresa_activa_id;
+    return await this.ventasService.listarDocumentosB2B(empresaId, { tipo, estado, search });
+  }
+
+  @Post('b2b')
+  @Roles(RolUsuario.SUPER_ADMIN, RolUsuario.ADMIN_EMPRESA, RolUsuario.CONTADOR_LIDER, RolUsuario.AUXILIAR_CONTABLE, RolUsuario.VENDEDOR)
+  async crearDocumentoB2B(@Request() req: any, @Body() dto: CreateDocumentoB2BDto) {
+    const empresaId = req.headers['x-empresa-id'] || req.user?.empresa_activa_id;
+    return await this.ventasService.crearDocumentoB2B(empresaId, dto, req.user);
+  }
+
+  @Post('b2b/:id/convertir')
+  @Roles(RolUsuario.SUPER_ADMIN, RolUsuario.ADMIN_EMPRESA, RolUsuario.CONTADOR_LIDER, RolUsuario.AUXILIAR_CONTABLE, RolUsuario.VENDEDOR)
+  async convertirDocumentoB2B(
+    @Request() req: any,
+    @Param('id') id: string,
+    @Body() dto: ConvertirDocumentoB2BDto,
+  ) {
+    const empresaId = req.headers['x-empresa-id'] || req.user?.empresa_activa_id;
+    return await this.ventasService.convertirDocumentoB2B(empresaId, id, dto, req.user);
+  }
+
+  @Post('b2b/:id/anular')
+  @Roles(RolUsuario.SUPER_ADMIN, RolUsuario.ADMIN_EMPRESA, RolUsuario.CONTADOR_LIDER)
+  async anularDocumentoB2B(@Request() req: any, @Param('id') id: string, @Body('motivo') motivo?: string) {
+    const empresaId = req.headers['x-empresa-id'] || req.user?.empresa_activa_id;
+    return await this.ventasService.anularDocumentoB2B(empresaId, id, motivo || 'Anulación B2B', req.user);
+  }
+
+  @Get(':id/xml-ubl')
+  async obtenerXmlUblFactura(@Request() req: any, @Param('id') id: string) {
+    const empresaId = req.headers['x-empresa-id'] || req.user?.empresa_activa_id;
+    return await this.ventasService.obtenerXmlUblFactura(empresaId, id);
   }
 
   @Get()

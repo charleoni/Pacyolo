@@ -385,4 +385,30 @@ export class InventariosService {
   guardarComponentesCombo(articuloId: string, componentes: { componente_articulo_id: string; cantidad: number }[]): Observable<ComboComponenteItem[]> {
     return this.http.put<ComboComponenteItem[]>(`${this.apiUrl}/combos/${articuloId}`, { componentes });
   }
+
+  // Sprint 22: Listas de Precios por Canal / Volumen
+  listarListasPrecios(): Observable<any[]> {
+    return this.http.get<any[]>(`${this.apiUrl}/listas-precios`);
+  }
+
+  crearListaPrecio(dto: any): Observable<any> {
+    return this.http.post<any>(`${this.apiUrl}/listas-precios`, dto);
+  }
+
+  actualizarListaPrecio(id: string, dto: any): Observable<any> {
+    return this.http.patch<any>(`${this.apiUrl}/listas-precios/${id}`, dto);
+  }
+
+  eliminarListaPrecio(id: string): Observable<any> {
+    return this.http.delete<any>(`${this.apiUrl}/listas-precios/${id}`);
+  }
+
+  guardarItemsListaPrecio(id: string, items: { articulo_id: string; cantidad_minima: number; precio_unitario: number }[]): Observable<any> {
+    return this.http.put<any>(`${this.apiUrl}/listas-precios/${id}/items`, { items });
+  }
+
+  cotizarPrecioLista(id: string, articulo_id: string, cantidad = 1): Observable<any> {
+    const params = new HttpParams().set('articulo_id', articulo_id).set('cantidad', String(cantidad));
+    return this.http.get<any>(`${this.apiUrl}/listas-precios/${id}/cotizar`, { params });
+  }
 }

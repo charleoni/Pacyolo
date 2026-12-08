@@ -5,9 +5,12 @@ import {
   IsNumber,
   IsEnum,
   IsDateString,
+  IsArray,
+  ValidateNested,
   Min,
   IsNotEmpty,
 } from 'class-validator';
+import { Type } from 'class-transformer';
 import { MetodoRecaudo } from '../entities/recaudo-cxc.entity.js';
 
 export class RegistrarRecaudoDto {
@@ -87,4 +90,52 @@ export class CruzarAnticipoCxcDto {
   @IsDateString()
   @IsNotEmpty()
   fecha_cruce: string;
+}
+
+export class RecaudoMultipleAplicacionDto {
+  @IsUUID()
+  @IsNotEmpty()
+  cuenta_por_cobrar_id: string;
+
+  @Type(() => Number)
+  @IsNumber()
+  @Min(0.01)
+  monto_recaudo: number;
+
+  @Type(() => Number)
+  @IsNumber()
+  @IsOptional()
+  @Min(0)
+  descuento_pronto_pago?: number;
+}
+
+export class RegistrarRecaudoMultipleDto {
+  @IsUUID()
+  @IsNotEmpty()
+  tercero_id: string;
+
+  @IsUUID()
+  @IsNotEmpty()
+  cuenta_banco_id: string;
+
+  @IsString()
+  @IsNotEmpty()
+  fecha_recaudo: string;
+
+  @IsEnum(MetodoRecaudo)
+  @IsOptional()
+  metodo_recaudo?: MetodoRecaudo;
+
+  @IsString()
+  @IsOptional()
+  referencia_transaccion?: string;
+
+  @IsString()
+  @IsOptional()
+  glosa?: string;
+
+  @IsArray()
+  @ValidateNested({ each: true })
+  @Type(() => RecaudoMultipleAplicacionDto)
+  aplicaciones: RecaudoMultipleAplicacionDto[];
 }

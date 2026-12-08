@@ -74,6 +74,13 @@ export interface FacturaVentaItem {
     nota_linea?: string | null;
   }[];
   creado_por?: string;
+  resolucion_dian_id?: string | null;
+  cufe?: string | null;
+  qr_url?: string | null;
+  estado_dian?: string | null;
+  xml_ubl_hash?: string | null;
+  documento_b2b_origen_id?: string | null;
+  lista_precio_id?: string | null;
   created_at: string;
 }
 
@@ -138,6 +145,13 @@ export interface NotaCreditoVentaItem {
     nota_linea?: string | null;
   }[];
   creado_por?: string;
+  resolucion_dian_id?: string | null;
+  cufe?: string | null;
+  qr_url?: string | null;
+  estado_dian?: string | null;
+  xml_ubl_hash?: string | null;
+  documento_b2b_origen_id?: string | null;
+  lista_precio_id?: string | null;
   created_at: string;
 }
 
@@ -222,5 +236,46 @@ export class VentasService {
 
   obtenerResumenFiadoCliente(clienteId: string): Observable<any> {
     return this.http.get<any>(`${this.apiUrl}/clientes/${clienteId}/resumen-fiado`);
+  }
+
+  // Sprint 22: Resoluciones DIAN, XML UBL 2.1 / CUFE & Ciclo B2B
+  listarResolucionesDian(): Observable<any[]> {
+    return this.http.get<any[]>(`${this.apiUrl}/resoluciones-dian`);
+  }
+
+  crearResolucionDian(dto: any): Observable<any> {
+    return this.http.post<any>(`${this.apiUrl}/resoluciones-dian`, dto);
+  }
+
+  actualizarResolucionDian(id: string, dto: any): Observable<any> {
+    return this.http.patch<any>(`${this.apiUrl}/resoluciones-dian/${id}`, dto);
+  }
+
+  eliminarResolucionDian(id: string): Observable<any> {
+    return this.http.delete<any>(`${this.apiUrl}/resoluciones-dian/${id}`);
+  }
+
+  obtenerXmlUbl(facturaId: string): Observable<any> {
+    return this.http.get<any>(`${this.apiUrl}/${facturaId}/xml-ubl`);
+  }
+
+  listarDocumentosB2B(filtro?: { tipo?: string; estado?: string; search?: string }): Observable<any[]> {
+    let params = new HttpParams();
+    if (filtro?.tipo) params = params.set('tipo', filtro.tipo);
+    if (filtro?.estado) params = params.set('estado', filtro.estado);
+    if (filtro?.search?.trim()) params = params.set('search', filtro.search.trim());
+    return this.http.get<any[]>(`${this.apiUrl}/b2b`, { params });
+  }
+
+  crearDocumentoB2B(dto: any): Observable<any> {
+    return this.http.post<any>(`${this.apiUrl}/b2b`, dto);
+  }
+
+  convertirDocumentoB2B(id: string, dto: any): Observable<any> {
+    return this.http.post<any>(`${this.apiUrl}/b2b/${id}/convertir`, dto);
+  }
+
+  anularDocumentoB2B(id: string, motivo: string): Observable<any> {
+    return this.http.post<any>(`${this.apiUrl}/b2b/${id}/anular`, { motivo });
   }
 }

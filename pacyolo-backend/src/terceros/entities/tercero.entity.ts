@@ -147,6 +147,9 @@ export class Tercero {
   @Column({ type: 'int', default: 30 })
   dias_credito: number;
 
+  @Column({ type: 'uuid', nullable: true })
+  lista_precio_id: string | null;
+
   @Column({ type: 'boolean', default: true })
   activo: boolean;
 

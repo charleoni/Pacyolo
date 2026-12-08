@@ -15,6 +15,7 @@ import { FormsModule } from '@angular/forms';
 import { HttpClient } from '@angular/common/http';
 import { environment } from '../../../../environments/environment';
 import { VentasService, FacturaVentaItem } from '../../../core/services/ventas.service';
+import { InventariosService } from '../../../core/services/inventarios.service';
 import { AuthService } from '../../../core/services/auth.service';
 import { NotificationService } from '../../../core/services/notification.service';
 import { imprimirElementoAislado } from '../../../core/utils/print.util';
@@ -250,12 +251,24 @@ interface LineaPos {
                 </select>
               </div>
               <div class="sm:col-span-3">
-                <label class="block text-[11px] text-slate-400 mb-1">Bodega Despacho</label>
-                <select [(ngModel)]="bodegaId" class="w-full bg-slate-900 border border-slate-700 rounded-xl px-2.5 py-2 text-white">
-                  @for (b of bodegas(); track b.id) {
-                    <option [value]="b.id">{{ b.codigo }} - {{ b.nombre }}</option>
+                <label class="block text-[11px] text-slate-400 mb-1">Bodega / Lista Precios</label>
+                <div class="space-y-1">
+                  <select [(ngModel)]="bodegaId" class="w-full bg-slate-900 border border-slate-700 rounded-xl px-2 py-1.5 text-white">
+                    @for (b of bodegas(); track b.id) {
+                      <option [value]="b.id">{{ b.codigo }} - {{ b.nombre }}</option>
+                    }
+                  </select>
+                  @if (listasPrecios().length > 0) {
+                    <select [(ngModel)]="listaPrecioId" (ngModelChange)="recotizarCarrito()" class="w-full bg-slate-900 border border-emerald-500/40 rounded-xl px-2 py-1 text-[10px] text-emerald-200">
+                      <option value="">Tarifa Base</option>
+                      @for (lp of listasPrecios(); track lp.id) {
+                        @if (lp.activa) {
+                          <option [value]="lp.id">💲 {{ lp.nombre }}</option>
+                        }
+                      }
+                    </select>
                   }
-                </select>
+                </div>
               </div>
 
               <!-- Resumen Fiado / Cupo Cliente & Botón Abonar Fiado -->
@@ -749,10 +762,12 @@ export class PosCajaRapidaComponent implements OnInit {
   readonly cajasMayores = input<any[]>([]);
   readonly turnosAbiertos = input<any[]>([]);
   readonly cuentasPuc = input<CuentaPucLookupItem[]>([]);
+  readonly listasPrecios = input<any[]>([]);
   readonly ventaEmitida = output<FacturaVentaItem>();
   readonly catalogoActualizado = output<void>();
 
   private readonly ventasService = inject(VentasService);
+  private readonly invService = inject(InventariosService);
   public readonly authService = inject(AuthService);
   private readonly notif = inject(NotificationService);
   private readonly http = inject(HttpClient);
@@ -765,6 +780,7 @@ export class PosCajaRapidaComponent implements OnInit {
   cajaMayorId = '';
   turnoCajaId = '';
   bodegaId = '';
+  listaPrecioId = '';
   medioPagoSimple = 'EFECTIVO';
   efectivoRecibido = 0;
   propina = 0;
@@ -952,9 +968,33 @@ export class PosCajaRapidaComponent implements OnInit {
     this.turnoCajaId = abierto?.id || '';
   }
 
-  alSeleccionarCliente(t: TerceroItem): void {
+  alSeleccionarCliente(t: any): void {
     this.clienteId.set(t.id);
+    if (t.lista_precio_id) {
+      this.listaPrecioId = t.lista_precio_id;
+      this.recotizarCarrito();
+    }
     this.cargarResumenFiadoCliente(t.id);
+  }
+
+  recotizarCarrito(): void {
+    if (!this.listaPrecioId) return;
+    const actual = [...this.carrito()];
+    actual.forEach((l, idx) => {
+      if (l.presentacion_id) return;
+      this.invService.cotizarPrecioLista(this.listaPrecioId, l.articulo_id, Number(l.cantidad || 1)).subscribe({
+        next: (r) => {
+          if (r?.precio_unitario !== undefined) {
+            const copia = [...this.carrito()];
+            if (copia[idx]) {
+              copia[idx] = { ...copia[idx], precio_unitario: Number(r.precio_unitario) };
+              this.carrito.set(copia);
+            }
+          }
+        },
+        error: () => null,
+      });
+    });
   }
 
   escanearAgregar(): void {
@@ -1015,6 +1055,9 @@ export class PosCajaRapidaComponent implements OnInit {
         stock_disponible: Number(art.stock_actual || 0),
         nota_linea: '',
       });
+      this.carrito.set(list);
+      if (this.listaPrecioId && !presentacion) this.recotizarCarrito();
+      return;
     }
     this.carrito.set(list);
   }
@@ -1272,6 +1315,7 @@ export class PosCajaRapidaComponent implements OnInit {
       fecha_vencimiento: hoy,
       condicion_pago: this.medioPagoSimple === 'CREDITO' && !this.modoPagoMixto() ? 'CREDITO' : 'CONTADO',
       medio_pago: this.modoPagoMixto() ? 'MIXTO' : this.medioPagoSimple,
+      ...(this.listaPrecioId ? { lista_precio_id: this.listaPrecioId } : {}),
       propina: Number(this.propina || 0),
       retefuente: Number(this.retefuente || 0),
       reteica: Number(this.reteica || 0),

@@ -10,7 +10,7 @@ import {
   Request,
 } from '@nestjs/common';
 import { CxcService } from './cxc.service.js';
-import { RegistrarRecaudoDto, CreateAnticipoClienteDto, CruzarAnticipoCxcDto } from './dto/cxc.dto.js';
+import { RegistrarRecaudoDto, RegistrarRecaudoMultipleDto, CreateAnticipoClienteDto, CruzarAnticipoCxcDto } from './dto/cxc.dto.js';
 import { JwtAuthGuard } from '../auth/jwt-auth.guard.js';
 import { RolesGuard } from '../auth/roles.guard.js';
 import { Roles } from '../auth/decorators/roles.decorator.js';
@@ -46,6 +46,13 @@ export class CxcController {
   async registrarRecaudo(@Request() req: any, @Body() dto: RegistrarRecaudoDto) {
     const empresaId = req.headers['x-empresa-id'] || req.user?.empresa_activa_id;
     return await this.cxcService.registrarRecaudo(empresaId, dto, req.user);
+  }
+
+  @Post('recaudos-multiples')
+  @Roles(RolUsuario.SUPER_ADMIN, RolUsuario.ADMIN_EMPRESA, RolUsuario.CONTADOR_LIDER, RolUsuario.AUXILIAR_CONTABLE, RolUsuario.CAJERO_POS, RolUsuario.VENDEDOR)
+  async registrarRecaudoMultiple(@Request() req: any, @Body() dto: RegistrarRecaudoMultipleDto) {
+    const empresaId = req.headers['x-empresa-id'] || req.user?.empresa_activa_id;
+    return await this.cxcService.registrarRecaudoMultiple(empresaId, dto, req.user);
   }
 
   @Get('recaudos/:cxcId')

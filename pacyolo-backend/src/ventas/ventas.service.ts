@@ -20,6 +20,9 @@ import {
   TipoReembolsoNotaCredito,
 } from './entities/nota-credito-venta.entity.js';
 import { PosCuentaEspera } from './entities/pos-cuenta-espera.entity.js';
+import { ResolucionDian } from './entities/resolucion-dian.entity.js';
+import { DocumentoComercialB2B, DocumentoComercialB2BLinea } from './entities/documento-b2b.entity.js';
+import { Empresa } from '../empresas/entities/empresa.entity.js';
 import { Articulo, TipoArticulo } from '../inventarios/entities/articulo.entity.js';
 import { SaldoBodega } from '../inventarios/entities/saldo-bodega.entity.js';
 import { KardexMovimiento } from '../inventarios/entities/kardex-movimiento.entity.js';
@@ -34,7 +37,19 @@ import { RecaudoCxc, MetodoRecaudo } from '../cxc/entities/recaudo-cxc.entity.js
 import { AsientosService } from '../asientos/asientos.service.js';
 import { AuditoriaService } from '../auditoria/auditoria.service.js';
 import { TipoComprobante } from '../asientos/entities/asiento.entity.js';
-import { CreateFacturaVentaDto, CreateNotaCreditoDto, UpsertPosCuentaEsperaDto } from './dto/ventas.dto.js';
+import {
+  CreateFacturaVentaDto,
+  CreateNotaCreditoDto,
+  UpsertPosCuentaEsperaDto,
+  CreateResolucionDianDto,
+  CreateDocumentoB2BDto,
+  ConvertirDocumentoB2BDto,
+} from './dto/ventas.dto.js';
+import {
+  calcularCufeDianUbl,
+  construirXmlUbl21Factura,
+  generarQrDianUrl,
+} from './ventas-ubl.helper.js';
 
 @Injectable()
 export class VentasService {
@@ -78,6 +93,18 @@ export class VentasService {
     @Optional()
     @InjectRepository(ComboComponente)
     private readonly comboRepo?: Repository<ComboComponente>,
+    @Optional()
+    @InjectRepository(ResolucionDian)
+    private readonly resolucionRepo?: Repository<ResolucionDian>,
+    @Optional()
+    @InjectRepository(DocumentoComercialB2B)
+    private readonly b2bRepo?: Repository<DocumentoComercialB2B>,
+    @Optional()
+    @InjectRepository(DocumentoComercialB2BLinea)
+    private readonly b2bLineaRepo?: Repository<DocumentoComercialB2BLinea>,
+    @Optional()
+    @InjectRepository(Empresa)
+    private readonly empresaRepo?: Repository<Empresa>,
   ) {}
 
   async listarFacturas(empresaId: string, search?: string): Promise<FacturaVenta[]> {
@@ -134,13 +161,54 @@ export class VentasService {
       throw new NotFoundException(`El cliente seleccionado no existe en esta empresa.`);
     }
 
-    // 2. Generar consecutivo
+    // 2. Resolver Resolución DIAN (si aplica o existe predeterminada activa) & consecutivo
     const tipoDoc = dto.tipo_documento || TipoFacturaVenta.FACTURA_VENTA;
-    const prefijo = tipoDoc === TipoFacturaVenta.TIQUETE_POS ? 'POS' : 'FAC';
-    const totalDocs = await this.facturaRepo.count({
-      where: { empresa_id: empresaId, tipo_documento: tipoDoc },
-    });
-    const consecutivo = `${prefijo}-${String(totalDocs + 1).padStart(4, '0')}`;
+    let resolucionUsada: ResolucionDian | null = null;
+    if (this.resolucionRepo) {
+      if (dto.resolucion_dian_id) {
+        resolucionUsada = await this.resolucionRepo.findOne({
+          where: { id: dto.resolucion_dian_id, empresa_id: empresaId },
+        });
+        if (!resolucionUsada) {
+          throw new NotFoundException(`La resolución DIAN '${dto.resolucion_dian_id}' no existe en esta empresa.`);
+        }
+      } else {
+        resolucionUsada = await this.resolucionRepo.findOne({
+          where: { empresa_id: empresaId, tipo_documento: tipoDoc as any, activa: true, predeterminada: true },
+        });
+      }
+    }
+
+    let consecutivo = '';
+    if (resolucionUsada) {
+      if (!resolucionUsada.activa) {
+        throw new BadRequestException(`La resolución DIAN ${resolucionUsada.prefijo} está inactiva.`);
+      }
+      if (
+        dto.fecha_emision < resolucionUsada.fecha_vigencia_desde ||
+        dto.fecha_emision > resolucionUsada.fecha_vigencia_hasta
+      ) {
+        throw new BadRequestException(
+          `La fecha de emisión (${dto.fecha_emision}) está fuera de la vigencia de la resolución ${resolucionUsada.prefijo} (${resolucionUsada.fecha_vigencia_desde} a ${resolucionUsada.fecha_vigencia_hasta}).`,
+        );
+      }
+      const baseNum = Math.max(Number(resolucionUsada.rango_desde || 1) - 1, Number(resolucionUsada.consecutivo_actual || 0));
+      const siguiente = baseNum + 1;
+      if (siguiente > Number(resolucionUsada.rango_hasta || 999999)) {
+        throw new BadRequestException(
+          `La resolución ${resolucionUsada.prefijo} agotó su rango autorizado hasta ${resolucionUsada.rango_hasta}.`,
+        );
+      }
+      resolucionUsada.consecutivo_actual = siguiente;
+      await this.resolucionRepo!.save(resolucionUsada);
+      consecutivo = `${resolucionUsada.prefijo.toUpperCase()}-${String(siguiente).padStart(4, '0')}`;
+    } else {
+      const prefijo = tipoDoc === TipoFacturaVenta.TIQUETE_POS ? 'POS' : 'FAC';
+      const totalDocs = await this.facturaRepo.count({
+        where: { empresa_id: empresaId, tipo_documento: tipoDoc },
+      });
+      consecutivo = `${prefijo}-${String(totalDocs + 1).padStart(4, '0')}`;
+    }
 
     // 3. Procesar y tasar líneas
     let subtotalGeneral = 0;
@@ -264,7 +332,7 @@ export class VentasService {
         }
         costoUnitario = cantidad > 0 ? Number((costoLineaTotal / cantidad).toFixed(2)) : 0;
         costoTotalGeneral = Number((costoTotalGeneral + costoLineaTotal).toFixed(2));
-      } else if (art.tipo_articulo === 'INVENTARIABLE') {
+      } else if (art.tipo_articulo === 'INVENTARIABLE' && !dto.reutilizar_salida_remision) {
         targetBodegaId = item.bodega_id || (bodegaDefault ? bodegaDefault.id : null);
         if (!targetBodegaId) {
           throw new BadRequestException(
@@ -358,6 +426,32 @@ export class VentasService {
       }
     }
 
+    // 3c. Calcular CUFE SHA-384 + QR (soporte nativo incluso sin autorización DIAN previa)
+    const empresaObj = this.empresaRepo
+      ? await this.empresaRepo.findOne({ where: { id: empresaId } }).catch(() => null)
+      : null;
+    const ambienteResolucion = resolucionUsada?.ambiente || 'SIN_AUTORIZACION';
+    const cufe = calcularCufeDianUbl({
+      numeroFactura: consecutivo,
+      fechaEmision: dto.fecha_emision,
+      horaEmision: '12:00:00-05:00',
+      subtotalSinImpuestos: Number((subtotalGeneral - totalDescuentosGeneral).toFixed(2)),
+      valorIva: totalIvaGeneral,
+      valorInc: totalIncGeneral,
+      totalFactura,
+      nitEmisor: empresaObj?.nit || '900000000',
+      docAdquiriente: cliente.numero_identificacion,
+      claveTecnica: resolucionUsada?.clave_tecnica,
+      ambiente: ambienteResolucion,
+    });
+    const qrUrl = generarQrDianUrl(cufe, ambienteResolucion);
+    const estadoDian =
+      ambienteResolucion === 'PRODUCCION'
+        ? 'LISTA_UBL'
+        : ambienteResolucion === 'PRUEBAS_HABILITACION'
+          ? 'ENVIADA_HABILITACION'
+          : 'SIN_AUTORIZACION';
+
     // 4. Iniciar transacción atómica para guardar factura, kardex y asientos contables
     const queryRunner = this.dataSource.createQueryRunner();
     await queryRunner.connect();
@@ -389,6 +483,12 @@ export class VentasService {
         monto_recibido: dto.monto_recibido ?? null,
         estado: EstadoFacturaVenta.EMITIDA,
         observaciones: dto.observaciones,
+        resolucion_dian_id: resolucionUsada?.id || null,
+        cufe,
+        qr_url: qrUrl,
+        estado_dian: estadoDian,
+        documento_b2b_origen_id: dto.documento_b2b_origen_id || null,
+        lista_precio_id: dto.lista_precio_id || null,
         usuario_id: usuario?.id,
         creado_por: usuario?.email || usuario?.nombre || 'Usuario Sistema',
       });
@@ -507,9 +607,9 @@ export class VentasService {
           .catch(() => null);
       }
 
-      // 5. Generar Asiento Contable de Costeo de Ventas (Débito 61 <-> Crédito 14)
+      // 5. Generar Asiento Contable de Costeo de Ventas (Débito 61 <-> Crédito 14) si no viene pre-costeado por Remisión B2B
       let asientoCostoId: string | null = null;
-      if (costoTotalGeneral > 0) {
+      if (costoTotalGeneral > 0 && !dto.reutilizar_salida_remision) {
         try {
           const cuentaCosto = await this.buscarCuentaPuc(empresaId, ['613505', '6135', '61'], ClaseCuenta.COSTO);
           const cuentaInv = await this.buscarCuentaPuc(empresaId, ['143505', '1435', '14'], ClaseCuenta.ACTIVO);
@@ -1765,5 +1865,658 @@ export class VentasService {
       cupo_disponible: cupoDisponible,
       facturas_pendientes: activas,
     };
+  }
+
+  // =========================================================================
+  // SPRINT 22: RESOLUCIONES DIAN, XML UBL 2.1 / CUFE / QR & CICLO B2B
+  // =========================================================================
+
+  async listarResolucionesDian(empresaId: string) {
+    if (!this.resolucionRepo) return [];
+    const lista = await this.resolucionRepo.find({
+      where: { empresa_id: empresaId },
+      order: { created_at: 'DESC' },
+    });
+    const ids = lista.map((r) => r.id);
+    const usoMap = new Map<string, number>();
+    if (ids.length > 0) {
+      const rows: any[] = await this.dataSource
+        .query(
+          `SELECT resolucion_dian_id, COUNT(1)::int AS total FROM contabilidad.ventas_facturas WHERE resolucion_dian_id = ANY($1) GROUP BY resolucion_dian_id`,
+          [ids],
+        )
+        .catch(() => []);
+      for (const row of rows || []) {
+        usoMap.set(row.resolucion_dian_id, Number(row.total || 0));
+      }
+    }
+    return lista.map((r) => ({
+      ...r,
+      en_uso: (usoMap.get(r.id) || 0) > 0,
+      usos_count: usoMap.get(r.id) || 0,
+    }));
+  }
+
+  async crearResolucionDian(empresaId: string, dto: CreateResolucionDianDto, usuario?: any) {
+    if (!this.resolucionRepo) {
+      throw new BadRequestException('Repositorio de resoluciones DIAN no inicializado.');
+    }
+    if (Number(dto.rango_hasta) < Number(dto.rango_desde)) {
+      throw new BadRequestException('El rango_hasta debe ser mayor o igual al rango_desde.');
+    }
+    const tipo = dto.tipo_documento || 'FACTURA_VENTA';
+    if (dto.predeterminada) {
+      await this.resolucionRepo.update(
+        { empresa_id: empresaId, tipo_documento: tipo },
+        { predeterminada: false },
+      );
+    }
+
+    const creada = await this.resolucionRepo.save(
+      this.resolucionRepo.create({
+        empresa_id: empresaId,
+        tipo_documento: tipo,
+        prefijo: dto.prefijo.trim().toUpperCase(),
+        numero_resolucion: dto.numero_resolucion?.trim() || 'SIN-AUTORIZACION-LOCAL',
+        fecha_resolucion: dto.fecha_resolucion,
+        fecha_vigencia_desde: dto.fecha_vigencia_desde,
+        fecha_vigencia_hasta: dto.fecha_vigencia_hasta,
+        rango_desde: Number(dto.rango_desde),
+        rango_hasta: Number(dto.rango_hasta),
+        consecutivo_actual: Number(dto.consecutivo_actual ?? Number(dto.rango_desde) - 1),
+        clave_tecnica: dto.clave_tecnica?.trim() || null,
+        software_id: dto.software_id?.trim() || null,
+        software_pin: dto.software_pin?.trim() || null,
+        ambiente: dto.ambiente || 'SIN_AUTORIZACION',
+        activa: dto.activa ?? true,
+        predeterminada: dto.predeterminada ?? false,
+        observaciones: dto.observaciones?.trim() || null,
+      }),
+    );
+
+    await this.auditoriaService
+      .registrarLog({
+        empresa_id: empresaId,
+        usuario_id: usuario?.id,
+        usuario_email: usuario?.email || 'sistema',
+        accion: 'CREAR_RESOLUCION_DIAN',
+        modulo: 'VENTAS',
+        entidad_id: creada.id,
+        datos_nuevos: {
+          prefijo: creada.prefijo,
+          numero_resolucion: creada.numero_resolucion,
+          ambiente: creada.ambiente,
+          rango: `${creada.rango_desde}-${creada.rango_hasta}`,
+        },
+      })
+      .catch(() => null);
+
+    return creada;
+  }
+
+  async actualizarResolucionDian(
+    empresaId: string,
+    id: string,
+    dto: Partial<CreateResolucionDianDto>,
+    usuario?: any,
+  ) {
+    if (!this.resolucionRepo) {
+      throw new BadRequestException('Repositorio de resoluciones DIAN no inicializado.');
+    }
+    const res = await this.resolucionRepo.findOne({ where: { id, empresa_id: empresaId } });
+    if (!res) {
+      throw new NotFoundException(`Resolución DIAN '${id}' no encontrada.`);
+    }
+    const anterior = {
+      prefijo: res.prefijo,
+      ambiente: res.ambiente,
+      activa: res.activa,
+      predeterminada: res.predeterminada,
+      fecha_vigencia_hasta: res.fecha_vigencia_hasta,
+    };
+
+    if (dto.predeterminada) {
+      await this.resolucionRepo.update(
+        { empresa_id: empresaId, tipo_documento: dto.tipo_documento || res.tipo_documento },
+        { predeterminada: false },
+      );
+    }
+
+    Object.assign(res, {
+      ...(dto.prefijo !== undefined ? { prefijo: dto.prefijo.trim().toUpperCase() } : {}),
+      ...(dto.numero_resolucion !== undefined ? { numero_resolucion: dto.numero_resolucion?.trim() || 'SIN-AUTORIZACION-LOCAL' } : {}),
+      ...(dto.fecha_resolucion !== undefined ? { fecha_resolucion: dto.fecha_resolucion } : {}),
+      ...(dto.fecha_vigencia_desde !== undefined ? { fecha_vigencia_desde: dto.fecha_vigencia_desde } : {}),
+      ...(dto.fecha_vigencia_hasta !== undefined ? { fecha_vigencia_hasta: dto.fecha_vigencia_hasta } : {}),
+      ...(dto.rango_desde !== undefined ? { rango_desde: Number(dto.rango_desde) } : {}),
+      ...(dto.rango_hasta !== undefined ? { rango_hasta: Number(dto.rango_hasta) } : {}),
+      ...(dto.consecutivo_actual !== undefined ? { consecutivo_actual: Number(dto.consecutivo_actual) } : {}),
+      ...(dto.clave_tecnica !== undefined ? { clave_tecnica: dto.clave_tecnica?.trim() || null } : {}),
+      ...(dto.software_id !== undefined ? { software_id: dto.software_id?.trim() || null } : {}),
+      ...(dto.software_pin !== undefined ? { software_pin: dto.software_pin?.trim() || null } : {}),
+      ...(dto.ambiente !== undefined ? { ambiente: dto.ambiente } : {}),
+      ...(dto.activa !== undefined ? { activa: dto.activa } : {}),
+      ...(dto.predeterminada !== undefined ? { predeterminada: dto.predeterminada } : {}),
+      ...(dto.observaciones !== undefined ? { observaciones: dto.observaciones?.trim() || null } : {}),
+    });
+
+    const guardada = await this.resolucionRepo.save(res);
+    await this.auditoriaService
+      .registrarLog({
+        empresa_id: empresaId,
+        usuario_id: usuario?.id,
+        usuario_email: usuario?.email || 'sistema',
+        accion: 'ACTUALIZAR_RESOLUCION_DIAN',
+        modulo: 'VENTAS',
+        entidad_id: guardada.id,
+        datos_anteriores: anterior,
+        datos_nuevos: {
+          prefijo: guardada.prefijo,
+          ambiente: guardada.ambiente,
+          activa: guardada.activa,
+          predeterminada: guardada.predeterminada,
+        },
+      })
+      .catch(() => null);
+    return guardada;
+  }
+
+  async eliminarResolucionDian(empresaId: string, id: string, usuario?: any) {
+    if (!this.resolucionRepo) {
+      throw new BadRequestException('Repositorio de resoluciones DIAN no inicializado.');
+    }
+    const res = await this.resolucionRepo.findOne({ where: { id, empresa_id: empresaId } });
+    if (!res) {
+      throw new NotFoundException(`Resolución DIAN '${id}' no encontrada.`);
+    }
+    const rows: any[] = await this.dataSource
+      .query(`SELECT COUNT(1)::int AS total FROM contabilidad.ventas_facturas WHERE resolucion_dian_id = $1`, [id])
+      .catch(() => [{ total: 0 }]);
+    if (Number(rows?.[0]?.total || 0) > 0) {
+      throw new BadRequestException(
+        `La resolución '${res.prefijo}' tiene ${rows[0].total} factura(s) emitida(s). Inactívela en lugar de eliminarla.`,
+      );
+    }
+    await this.resolucionRepo.delete(id);
+    await this.auditoriaService
+      .registrarLog({
+        empresa_id: empresaId,
+        usuario_id: usuario?.id,
+        usuario_email: usuario?.email || 'sistema',
+        accion: 'ELIMINAR_RESOLUCION_DIAN',
+        modulo: 'VENTAS',
+        entidad_id: id,
+        datos_anteriores: { prefijo: res.prefijo, numero_resolucion: res.numero_resolucion },
+      })
+      .catch(() => null);
+    return { eliminada: true, id };
+  }
+
+  async obtenerXmlUblFactura(empresaId: string, facturaId: string) {
+    const factura = await this.obtenerFacturaPorId(empresaId, facturaId);
+    const empresaObj = this.empresaRepo
+      ? await this.empresaRepo.findOne({ where: { id: empresaId } }).catch(() => null)
+      : null;
+    const resolucion =
+      factura.resolucion_dian_id && this.resolucionRepo
+        ? await this.resolucionRepo.findOne({ where: { id: factura.resolucion_dian_id } }).catch(() => null)
+        : null;
+
+    const ambiente = resolucion?.ambiente || 'SIN_AUTORIZACION';
+    const cufe =
+      factura.cufe ||
+      calcularCufeDianUbl({
+        numeroFactura: factura.consecutivo,
+        fechaEmision: String(factura.fecha_emision).slice(0, 10),
+        horaEmision: '12:00:00-05:00',
+        subtotalSinImpuestos: Number((Number(factura.subtotal || 0) - Number(factura.total_descuentos || 0)).toFixed(2)),
+        valorIva: Number(factura.total_iva || 0),
+        valorInc: Number(factura.total_inc || 0),
+        totalFactura: Number(factura.total_factura || 0),
+        nitEmisor: empresaObj?.nit || '900000000',
+        docAdquiriente: factura.cliente?.numero_identificacion || '222222222222',
+        claveTecnica: resolucion?.clave_tecnica,
+        ambiente,
+      });
+    const qrUrl = factura.qr_url || generarQrDianUrl(cufe, ambiente);
+    const { xml, xmlHash } = construirXmlUbl21Factura({
+      factura,
+      empresa: empresaObj,
+      resolucion,
+      cufe,
+      qrUrl,
+    });
+
+    if (!factura.cufe || !factura.xml_ubl_hash) {
+      await this.facturaRepo
+        .update(factura.id, {
+          cufe,
+          qr_url: qrUrl,
+          xml_ubl_hash: xmlHash,
+        })
+        .catch(() => null);
+    }
+
+    return {
+      factura_id: factura.id,
+      consecutivo: factura.consecutivo,
+      ambiente,
+      estado_dian: factura.estado_dian || 'SIN_AUTORIZACION',
+      autorizado_dian: ambiente === 'PRODUCCION' && Boolean(resolucion?.clave_tecnica),
+      mensaje_modo:
+        ambiente === 'SIN_AUTORIZACION' || !resolucion?.clave_tecnica
+          ? 'Documento XML UBL 2.1 y CUFE generados localmente sin transmisión a DIAN (empresa aún sin autorización/clave técnica DIAN).'
+          : `Documento UBL 2.1 listo para transmisión en ambiente ${ambiente}.`,
+      cufe,
+      qr_url: qrUrl,
+      xml_hash: xmlHash,
+      xml_ubl: xml,
+    };
+  }
+
+  async listarDocumentosB2B(
+    empresaId: string,
+    filtro?: { tipo?: string; estado?: string; search?: string },
+  ) {
+    if (!this.b2bRepo) return [];
+    const qb = this.b2bRepo
+      .createQueryBuilder('d')
+      .leftJoinAndSelect('d.cliente', 'c')
+      .leftJoinAndSelect('d.bodega', 'b')
+      .leftJoinAndSelect('d.lineas', 'l')
+      .leftJoinAndSelect('l.articulo', 'art')
+      .where('d.empresa_id = :empresaId', { empresaId });
+
+    if (filtro?.tipo) qb.andWhere('d.tipo_documento = :tipo', { tipo: filtro.tipo });
+    if (filtro?.estado) qb.andWhere('d.estado = :estado', { estado: filtro.estado });
+    if (filtro?.search?.trim()) {
+      qb.andWhere(
+        '(d.consecutivo ILIKE :s OR c.nombre_completo ILIKE :s OR c.numero_identificacion ILIKE :s)',
+        { s: `%${filtro.search.trim()}%` },
+      );
+    }
+    return await qb.orderBy('d.created_at', 'DESC').getMany();
+  }
+
+  async crearDocumentoB2B(empresaId: string, dto: CreateDocumentoB2BDto, usuario?: any) {
+    if (!this.b2bRepo || !this.b2bLineaRepo) {
+      throw new BadRequestException('Repositorio B2B no inicializado.');
+    }
+    const cliente = await this.terceroRepo.findOne({ where: { id: dto.cliente_id, empresa_id: empresaId } });
+    if (!cliente) {
+      throw new NotFoundException(`Cliente '${dto.cliente_id}' no encontrado en la empresa.`);
+    }
+    if (!dto.lineas || dto.lineas.length === 0) {
+      throw new BadRequestException('El documento B2B debe tener al menos una línea.');
+    }
+
+    const pref = dto.tipo_documento === 'COTIZACION' ? 'COT' : dto.tipo_documento === 'PEDIDO' ? 'PED' : 'REM';
+    const seq =
+      (await this.b2bRepo.count({ where: { empresa_id: empresaId, tipo_documento: dto.tipo_documento } })) + 1;
+    const consecutivo = `${pref}-${String(seq).padStart(4, '0')}`;
+
+    const bodegaDefault = await this.bodegaRepo.findOne({
+      where: { empresa_id: empresaId, activo: true },
+      order: { created_at: 'ASC' },
+    });
+    const bodegaIdDoc = dto.bodega_id || bodegaDefault?.id || null;
+
+    let subtotalGen = 0;
+    let descGen = 0;
+    let ivaGen = 0;
+    let incGen = 0;
+    let costoTotalDespachado = 0;
+    const lineasSave: Partial<DocumentoComercialB2BLinea>[] = [];
+    const salidasRemision: Array<{ articulo: Articulo; bodegaId: string; cantidad: number; costoUnit: number; costoTotal: number }> = [];
+
+    for (const item of dto.lineas) {
+      const art = await this.articuloRepo.findOne({ where: { id: item.articulo_id, empresa_id: empresaId } });
+      if (!art) {
+        throw new NotFoundException(`Artículo '${item.articulo_id}' no encontrado.`);
+      }
+      const cant = Number(item.cantidad);
+      const precio = Number(item.precio_unitario);
+      const descPct = Number(item.porcentaje_descuento || 0);
+      const sub = Number((cant * precio).toFixed(2));
+      const descMonto = Number(((sub * descPct) / 100).toFixed(2));
+      const base = sub - descMonto;
+      const tIva = Number(item.tarifa_iva ?? art.tarifa_iva ?? 0);
+      const tInc = Number(item.tarifa_inc ?? art.tarifa_inc ?? 0);
+      const mIva = Number(((base * tIva) / 100).toFixed(2));
+      const mInc = Number(((base * tInc) / 100).toFixed(2));
+      const totLin = Number((base + mIva + mInc).toFixed(2));
+
+      let presNombre: string | null = null;
+      let factor = 1;
+      if (item.presentacion_id && this.presentacionRepo) {
+        const pres = await this.presentacionRepo.findOne({ where: { id: item.presentacion_id, empresa_id: empresaId } });
+        if (pres) {
+          presNombre = pres.nombre;
+          factor = Number(pres.factor_conversion || 1);
+        }
+      }
+
+      const cuBase = Number(art.costo_promedio || 0);
+      const qtyBase = Number((cant * factor).toFixed(4));
+      const cTot = Number((cuBase * qtyBase).toFixed(2));
+      const bodLin = item.bodega_id || bodegaIdDoc;
+
+      if (dto.tipo_documento === 'REMISION' && art.tipo_articulo === 'INVENTARIABLE') {
+        if (!bodLin) {
+          throw new BadRequestException(`La remisión del artículo '${art.nombre}' requiere una bodega.`);
+        }
+        const saldo = await this.saldoBodegaRepo.findOne({ where: { articulo_id: art.id, bodega_id: bodLin } });
+        const disp = Number(saldo?.stock_actual ?? art.stock_actual ?? 0);
+        if (disp < qtyBase) {
+          throw new BadRequestException(`Stock insuficiente para remitir [${art.codigo}]. Disponible: ${disp}, Requerido: ${qtyBase}.`);
+        }
+        costoTotalDespachado = Number((costoTotalDespachado + cTot).toFixed(2));
+        salidasRemision.push({ articulo: art, bodegaId: bodLin, cantidad: qtyBase, costoUnit: cuBase, costoTotal: cTot });
+      }
+
+      subtotalGen += sub;
+      descGen += descMonto;
+      ivaGen += mIva;
+      incGen += mInc;
+      lineasSave.push({
+        articulo_id: art.id,
+        bodega_id: bodLin,
+        presentacion_id: item.presentacion_id || null,
+        presentacion_nombre: presNombre,
+        cantidad: cant,
+        precio_unitario: precio,
+        porcentaje_descuento: descPct,
+        tarifa_iva: tIva,
+        tarifa_inc: tInc,
+        subtotal: sub,
+        total: totLin,
+        costo_unitario: cuBase,
+        costo_total: cTot,
+        nota_linea: item.nota_linea?.trim() || null,
+      });
+    }
+
+    const totalDoc = Number((subtotalGen - descGen + ivaGen + incGen).toFixed(2));
+    const doc = await this.b2bRepo.save(
+      this.b2bRepo.create({
+        empresa_id: empresaId,
+        tipo_documento: dto.tipo_documento,
+        consecutivo,
+        cliente_id: cliente.id,
+        bodega_id: bodegaIdDoc,
+        documento_origen_id: dto.documento_origen_id || null,
+        lista_precio_id: dto.lista_precio_id || null,
+        fecha_emision: dto.fecha_emision,
+        fecha_vencimiento: dto.fecha_vencimiento,
+        condicion_pago: dto.condicion_pago || 'CREDITO',
+        subtotal: Number(subtotalGen.toFixed(2)),
+        total_descuentos: Number(descGen.toFixed(2)),
+        total_iva: Number(ivaGen.toFixed(2)),
+        total_inc: Number(incGen.toFixed(2)),
+        total: totalDoc,
+        costo_total_despachado: costoTotalDespachado,
+        estado: dto.tipo_documento === 'REMISION' ? 'ENTREGADA' : 'APROBADO',
+        observaciones: dto.observaciones?.trim() || null,
+        usuario_id: usuario?.id || null,
+        creado_por: usuario?.email || usuario?.nombre || 'Sistema',
+      }),
+    );
+
+    for (const l of lineasSave) {
+      await this.b2bLineaRepo.save(this.b2bLineaRepo.create({ ...l, documento_id: doc.id }));
+    }
+
+    // Si es REMISION, descontar inventario en Kardex y contabilizar salida NIIF (6135 vs 1435)
+    if (dto.tipo_documento === 'REMISION' && salidasRemision.length > 0) {
+      for (const s of salidasRemision) {
+        const saldo = await this.saldoBodegaRepo.findOne({ where: { articulo_id: s.articulo.id, bodega_id: s.bodegaId } });
+        if (saldo) {
+          saldo.stock_actual = Number((Number(saldo.stock_actual) - s.cantidad).toFixed(4));
+          await this.saldoBodegaRepo.save(saldo);
+        }
+        s.articulo.stock_actual = Number((Number(s.articulo.stock_actual) - s.cantidad).toFixed(4));
+        await this.articuloRepo.save(s.articulo);
+        await this.kardexRepo.save(
+          this.kardexRepo.create({
+            empresa_id: empresaId,
+            articulo_id: s.articulo.id,
+            bodega_id: s.bodegaId,
+            naturaleza: 'SALIDA',
+            fecha_movimiento: dto.fecha_emision,
+            documento_referencia: consecutivo,
+            cantidad_entrada: 0,
+            costo_unitario_entrada: 0,
+            costo_total_entrada: 0,
+            cantidad_salida: s.cantidad,
+            costo_unitario_salida: s.costoUnit,
+            costo_total_salida: s.costoTotal,
+            saldo_cantidad_resultante: s.articulo.stock_actual,
+            costo_unitario_promedio_resultante: s.costoUnit,
+            saldo_costo_total_resultante: Number((s.articulo.stock_actual * s.costoUnit).toFixed(2)),
+            observaciones: `Despacho Remisión B2B ${consecutivo} - ${cliente.razon_social || cliente.nombre_completo}`,
+          }),
+        );
+      }
+
+      if (costoTotalDespachado > 0) {
+        try {
+          const ctaCosto = await this.buscarCuentaPuc(empresaId, ['613505', '6135', '61'], ClaseCuenta.COSTO);
+          const ctaInv = await this.buscarCuentaPuc(empresaId, ['143505', '1435', '14'], ClaseCuenta.ACTIVO);
+          const asientoCosto = await this.asientosService.create({
+            empresa_id: empresaId,
+            tipo_comprobante: TipoComprobante.DIA,
+            fecha_contable: dto.fecha_emision,
+            glosa_general: `Despacho Remisión B2B ${consecutivo} - ${cliente.razon_social || cliente.nombre_completo}`,
+            origen_sistema: 'REMISION_B2B',
+            origen_documento_id: doc.id,
+            lineas: [
+              { cuenta_id: ctaCosto.id, tercero_id: cliente.id, debito: costoTotalDespachado, credito: 0, glosa_detalle: `Costo mercancía remitida ${consecutivo}` },
+              { cuenta_id: ctaInv.id, tercero_id: cliente.id, debito: 0, credito: costoTotalDespachado, glosa_detalle: `Salida inventario remisión ${consecutivo}` },
+            ],
+          });
+          doc.asiento_costo_id = asientoCosto.id;
+          await this.b2bRepo.save(doc);
+        } catch {
+          // ignore warning if PUC unavailable
+        }
+      }
+    }
+
+    await this.auditoriaService
+      .registrarLog({
+        empresa_id: empresaId,
+        usuario_id: usuario?.id,
+        usuario_email: usuario?.email || 'sistema',
+        accion: `CREAR_${dto.tipo_documento}_B2B`,
+        modulo: 'VENTAS',
+        entidad_id: doc.id,
+        datos_nuevos: { consecutivo, tipo: dto.tipo_documento, cliente: cliente.nombre_completo, total: totalDoc },
+      })
+      .catch(() => null);
+
+    return (await this.b2bRepo.findOne({ where: { id: doc.id }, relations: { cliente: true, bodega: true, lineas: { articulo: true } } })) || doc;
+  }
+
+  async convertirDocumentoB2B(
+    empresaId: string,
+    id: string,
+    dto: ConvertirDocumentoB2BDto,
+    usuario?: any,
+  ) {
+    if (!this.b2bRepo) throw new BadRequestException('Repositorio B2B no inicializado.');
+    const doc = await this.b2bRepo.findOne({
+      where: { id, empresa_id: empresaId },
+      relations: { cliente: true, lineas: { articulo: true } },
+    });
+    if (!doc) throw new NotFoundException(`Documento B2B '${id}' no encontrado.`);
+    if (doc.estado === 'ANULADO' || doc.estado === 'FACTURADO' || doc.estado === 'CONVERTIDO') {
+      throw new BadRequestException(`El documento ${doc.consecutivo} se encuentra en estado ${doc.estado} y no puede convertirse nuevamente.`);
+    }
+
+    const hoy = new Date().toISOString().slice(0, 10);
+    const fechaEmision = dto.fecha_emision || hoy;
+    const fechaVenc = dto.fecha_vencimiento || doc.fecha_vencimiento || fechaEmision;
+
+    if (dto.destino === 'PEDIDO' || dto.destino === 'REMISION') {
+      if (doc.tipo_documento === 'REMISION') {
+        throw new BadRequestException('Una Remisión solo puede convertirse en Factura de Venta.');
+      }
+      if (doc.tipo_documento === 'PEDIDO' && dto.destino === 'PEDIDO') {
+        throw new BadRequestException('El documento ya es un Pedido.');
+      }
+      const nuevoDoc = await this.crearDocumentoB2B(
+        empresaId,
+        {
+          tipo_documento: dto.destino,
+          cliente_id: doc.cliente_id,
+          bodega_id: doc.bodega_id || undefined,
+          documento_origen_id: doc.id,
+          lista_precio_id: doc.lista_precio_id || undefined,
+          fecha_emision: fechaEmision,
+          fecha_vencimiento: fechaVenc,
+          condicion_pago: doc.condicion_pago,
+          observaciones: `Generado desde ${doc.consecutivo}. ${doc.observaciones || ''}`.trim(),
+          lineas: (doc.lineas || []).map((l) => ({
+            articulo_id: l.articulo_id,
+            bodega_id: l.bodega_id || doc.bodega_id || undefined,
+            presentacion_id: l.presentacion_id || undefined,
+            cantidad: Number(l.cantidad),
+            precio_unitario: Number(l.precio_unitario),
+            porcentaje_descuento: Number(l.porcentaje_descuento || 0),
+            tarifa_iva: Number(l.tarifa_iva || 0),
+            tarifa_inc: Number(l.tarifa_inc || 0),
+            nota_linea: l.nota_linea || undefined,
+          })),
+        },
+        usuario,
+      );
+      doc.estado = 'CONVERTIDO';
+      await this.b2bRepo.save(doc);
+      return { documento_origen: doc, documento_generado: nuevoDoc };
+    }
+
+    // Conversión a FACTURA_VENTA (reutiliza stock/costo si viene de REMISION)
+    const esDesdeRemision = doc.tipo_documento === 'REMISION';
+    const factura = await this.emitirFactura(
+      empresaId,
+      {
+        cliente_id: doc.cliente_id,
+        tipo_documento: TipoFacturaVenta.FACTURA_VENTA,
+        fecha_emision: fechaEmision,
+        fecha_vencimiento: fechaVenc,
+        condicion_pago: dto.condicion_pago || (doc.condicion_pago as CondicionPagoVenta) || CondicionPagoVenta.CREDITO,
+        medio_pago: dto.medio_pago || (doc.condicion_pago === 'CONTADO' ? 'EFECTIVO' : 'CREDITO'),
+        resolucion_dian_id: dto.resolucion_dian_id,
+        cuenta_recaudo_id: dto.cuenta_recaudo_id,
+        lista_precio_id: doc.lista_precio_id || undefined,
+        documento_b2b_origen_id: doc.id,
+        reutilizar_salida_remision: esDesdeRemision,
+        observaciones: `Facturación B2B desde ${doc.consecutivo}. ${doc.observaciones || ''}`.trim(),
+        lineas: (doc.lineas || []).map((l) => ({
+          articulo_id: l.articulo_id,
+          bodega_id: l.bodega_id || doc.bodega_id || undefined,
+          presentacion_id: l.presentacion_id || undefined,
+          cantidad: Number(l.cantidad),
+          precio_unitario: Number(l.precio_unitario),
+          porcentaje_descuento: Number(l.porcentaje_descuento || 0),
+          tarifa_iva: Number(l.tarifa_iva || 0),
+          tarifa_inc: Number(l.tarifa_inc || 0),
+          nota_linea: l.nota_linea || undefined,
+        })),
+      },
+      usuario,
+    );
+
+    if (esDesdeRemision) {
+      await this.facturaRepo
+        .update(factura.id, {
+          costo_total_ventas: Number(doc.costo_total_despachado || 0),
+          asiento_costo_id: doc.asiento_costo_id || null,
+        })
+        .catch(() => null);
+    }
+
+    doc.estado = 'FACTURADO';
+    doc.factura_venta_id = factura.id;
+    await this.b2bRepo.save(doc);
+
+    return { documento_origen: doc, factura_generada: factura };
+  }
+
+  async anularDocumentoB2B(empresaId: string, id: string, motivo: string, usuario?: any) {
+    if (!this.b2bRepo) throw new BadRequestException('Repositorio B2B no inicializado.');
+    const doc = await this.b2bRepo.findOne({
+      where: { id, empresa_id: empresaId },
+      relations: { lineas: { articulo: true } },
+    });
+    if (!doc) throw new NotFoundException(`Documento B2B '${id}' no encontrado.`);
+    if (doc.estado === 'ANULADO') {
+      throw new BadRequestException(`El documento ${doc.consecutivo} ya está anulado.`);
+    }
+    if (doc.estado === 'FACTURADO' || doc.estado === 'CONVERTIDO') {
+      throw new BadRequestException(
+        `No se puede anular ${doc.consecutivo} porque ya fue ${doc.estado.toLowerCase()}. Anule primero el documento sucesor.`,
+      );
+    }
+
+    if (doc.tipo_documento === 'REMISION') {
+      for (const lin of doc.lineas || []) {
+        if (lin.articulo?.tipo_articulo === 'INVENTARIABLE' && lin.bodega_id) {
+          const saldo = await this.saldoBodegaRepo.findOne({
+            where: { articulo_id: lin.articulo_id, bodega_id: lin.bodega_id },
+          });
+          if (saldo) {
+            saldo.stock_actual = Number((Number(saldo.stock_actual) + Number(lin.cantidad)).toFixed(4));
+            await this.saldoBodegaRepo.save(saldo);
+          }
+          const art = await this.articuloRepo.findOne({ where: { id: lin.articulo_id } });
+          if (art) {
+            art.stock_actual = Number((Number(art.stock_actual) + Number(lin.cantidad)).toFixed(4));
+            await this.articuloRepo.save(art);
+          }
+          await this.kardexRepo.save(
+            this.kardexRepo.create({
+              empresa_id: empresaId,
+              articulo_id: lin.articulo_id,
+              bodega_id: lin.bodega_id,
+              naturaleza: 'ENTRADA',
+              fecha_movimiento: new Date().toISOString().slice(0, 10),
+              documento_referencia: `ANUL-${doc.consecutivo}`,
+              cantidad_entrada: Number(lin.cantidad),
+              costo_unitario_entrada: Number(lin.costo_unitario || 0),
+              costo_total_entrada: Number(lin.costo_total || 0),
+              cantidad_salida: 0,
+              costo_unitario_salida: 0,
+              costo_total_salida: 0,
+              saldo_cantidad_resultante: art ? art.stock_actual : 0,
+              costo_unitario_promedio_resultante: Number(lin.costo_unitario || 0),
+              saldo_costo_total_resultante: art ? Number((art.stock_actual * Number(lin.costo_unitario || 0)).toFixed(2)) : 0,
+              observaciones: `Reingreso por anulación de remisión ${doc.consecutivo}: ${motivo}`,
+            }),
+          );
+        }
+      }
+      if (doc.asiento_costo_id) {
+        await this.asientosService.anular(doc.asiento_costo_id, motivo, usuario?.id).catch(() => null);
+      }
+    }
+
+    doc.estado = 'ANULADO';
+    doc.observaciones = `${doc.observaciones || ''} [ANULADO: ${motivo}]`.trim();
+    const guardado = await this.b2bRepo.save(doc);
+
+    await this.auditoriaService
+      .registrarLog({
+        empresa_id: empresaId,
+        usuario_id: usuario?.id,
+        usuario_email: usuario?.email || 'sistema',
+        accion: 'ANULAR_DOCUMENTO_B2B',
+        modulo: 'VENTAS',
+        entidad_id: doc.id,
+        datos_nuevos: { consecutivo: doc.consecutivo, motivo },
+      })
+      .catch(() => null);
+
+    return guardado;
   }
 }

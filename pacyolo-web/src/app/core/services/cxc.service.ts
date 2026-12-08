@@ -80,6 +80,10 @@ export class CxcService {
     return this.http.post<RecaudoCxcItem>(`${this.apiUrl}/recaudos`, payload);
   }
 
+  registrarRecaudoMultiple(payload: any): Observable<any> {
+    return this.http.post<any>(`${this.apiUrl}/recaudos-multiples`, payload);
+  }
+
   listarTodosRecaudos(fechaInicio?: string, fechaFin?: string): Observable<RecaudoCxcItem[]> {
     let params = new HttpParams();
     if (fechaInicio) params = params.set('fecha_inicio', fechaInicio);

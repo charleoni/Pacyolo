@@ -188,4 +188,9 @@ export class CreateTerceroDto {
   @IsNumber()
   @Min(0)
   dias_credito?: number;
+
+  @ApiPropertyOptional({ description: 'Lista de precios asignada por defecto al cliente' })
+  @IsOptional()
+  @IsUUID()
+  lista_precio_id?: string;
 }

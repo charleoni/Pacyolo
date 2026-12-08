@@ -11,6 +11,7 @@ import {
   DepartamentoItem,
   MunicipioItem,
 } from '../../../core/services/parametros.service';
+import { InventariosService } from '../../../core/services/inventarios.service';
 
 export interface Tercero {
   id: string;
@@ -47,6 +48,7 @@ export interface Tercero {
   aplica_cupo_credito?: boolean;
   cupo_credito?: number;
   dias_credito?: number;
+  lista_precio_id?: string | null;
   activo: boolean;
   created_at: string;
 }
@@ -701,6 +703,15 @@ export interface Tercero {
                       class="w-full bg-slate-900 border border-slate-700 rounded-lg px-2.5 py-1.5 font-mono text-white"
                     />
                   </div>
+                  <div class="sm:col-span-3">
+                    <label class="block text-[10px] text-slate-400 mb-0.5">Lista de Precios Asignada (Canal / VIP / Mayorista)</label>
+                    <select [(ngModel)]="fichaTercero.lista_precio_id" class="w-full bg-slate-900 border border-slate-700 rounded-lg px-2.5 py-1.5 text-white">
+                      <option value="">Tarifa General del Catálogo</option>
+                      @for (lp of listasPrecios(); track lp.id) {
+                        <option [value]="lp.id">{{ lp.nombre }} ({{ lp.canal }})</option>
+                      }
+                    </select>
+                  </div>
                 </div>
               </div>
             </div>
@@ -969,12 +980,18 @@ export class TercerosAdminComponent implements OnInit {
   private http = inject(HttpClient);
   private authService = inject(AuthService);
   private parametrosService = inject(ParametrosService);
+  private inventariosService = inject(InventariosService);
   private notify = inject(NotificationService);
+  readonly listasPrecios = signal<any[]>([]);
   importandoRut = signal(false);
 
   ngOnInit(): void {
     this.cargarTerceros();
     this.cargarTablasMaestras();
+    this.inventariosService.listarListasPrecios().subscribe({
+      next: (res) => this.listasPrecios.set(res || []),
+      error: () => this.listasPrecios.set([]),
+    });
   }
 
   cargarTablasMaestras(): void {
@@ -1298,6 +1315,7 @@ export class TercerosAdminComponent implements OnInit {
       aplica_cupo_credito: Boolean(datosTercero.aplica_cupo_credito),
       cupo_credito: Number(datosTercero.cupo_credito || 0),
       dias_credito: Number(datosTercero.dias_credito ?? 30),
+      lista_precio_id: limpiarVacio(datosTercero.lista_precio_id),
     };
 
     const esEdit = this.esEdicion();

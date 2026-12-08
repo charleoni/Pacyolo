@@ -14,6 +14,8 @@ import { ArticuloLookupModalComponent, ArticuloLookupItem } from '../../../share
 import { CuentaPucLookupItem } from '../../../shared/components/puc-lookup-modal.component';
 import { TablePaginationComponent } from '../../../shared/components/table-pagination.component';
 import { PosCajaRapidaComponent } from './pos-caja-rapida.component';
+import { ResolucionesDianModalComponent } from './resoluciones-dian-modal.component';
+import { B2bPipelineComponent } from './b2b-pipeline.component';
 import { exportarCsv } from '../../../core/utils/export.util';
 import { imprimirElementoAislado } from '../../../core/utils/print.util';
 
@@ -53,6 +55,8 @@ interface LineaNotaCreditoForm {
     ArticuloLookupModalComponent,
     TablePaginationComponent,
     PosCajaRapidaComponent,
+    ResolucionesDianModalComponent,
+    B2bPipelineComponent,
   ],
   template: `
     <div class="space-y-6">
@@ -116,12 +120,32 @@ interface LineaNotaCreditoForm {
 
           <button
             type="button"
+            (click)="cambiarPestana('B2B')"
+            [class]="pestanaActiva() === 'B2B' ? 'bg-purple-600 text-white shadow-lg shadow-purple-600/30' : 'bg-slate-800 text-purple-300 hover:bg-slate-700'"
+            class="px-4 py-2 rounded-xl text-xs font-semibold transition cursor-pointer flex items-center gap-2"
+          >
+            <span>🔁</span>
+            <span>Ciclo B2B</span>
+          </button>
+
+          <button
+            type="button"
             (click)="cambiarPestana('INFORMES')"
             [class]="pestanaActiva() === 'INFORMES' ? 'bg-cyan-600 text-white shadow-lg shadow-cyan-600/30' : 'bg-slate-800 text-cyan-300 hover:bg-slate-700'"
             class="px-4 py-2 rounded-xl text-xs font-semibold transition cursor-pointer flex items-center gap-2"
           >
             <span>📈</span>
             <span>Informes & Márgenes</span>
+          </button>
+
+          <button
+            type="button"
+            (click)="modalResolucionesVisible.set(true)"
+            class="px-3.5 py-2 rounded-xl text-xs font-semibold transition cursor-pointer bg-slate-800 hover:bg-slate-700 text-amber-300 border border-amber-500/30 flex items-center gap-1.5"
+            title="Configurar prefijos, rangos y ambiente DIAN (incluye modo local sin autorización)"
+          >
+            <span>🏛️</span>
+            <span>Resoluciones DIAN</span>
           </button>
         </div>
       </div>
@@ -217,11 +241,14 @@ interface LineaNotaCreditoForm {
                       <td class="p-3.5 text-right font-mono font-bold text-emerald-400">
                         \${{ Number(fac.total_factura || 0).toLocaleString('es-CO', { minimumFractionDigits: 2 }) }}
                       </td>
-                      <td class="p-3.5 text-center">
+                      <td class="p-3.5 text-center space-y-1">
                         <span class="px-2.5 py-1 rounded-full text-[10px] font-bold tracking-wider uppercase"
                           [class]="fac.estado === 'EMITIDA' ? 'bg-emerald-500/10 text-emerald-400 border border-emerald-500/20' : (fac.estado === 'REVERSADA_PARCIAL' ? 'bg-amber-500/10 text-amber-400 border border-amber-500/20' : (fac.estado === 'REVERSADA_TOTAL' ? 'bg-purple-500/10 text-purple-400 border border-purple-500/20' : 'bg-red-500/10 text-red-400 border border-red-500/20'))">
                           {{ fac.estado }}
                         </span>
+                        <div class="text-[9px] font-mono text-slate-400">
+                          {{ fac.estado_dian === 'LISTA_UBL' ? '🏛️ UBL Listo' : fac.estado_dian === 'ENVIADA_HABILITACION' ? '🧪 Habilitación' : '🏠 Local UBL' }}
+                        </div>
                       </td>
                       <td class="p-3.5 text-center">
                         <div class="flex items-center justify-center gap-1.5">
@@ -233,6 +260,14 @@ interface LineaNotaCreditoForm {
                           >
                             <span>👁️</span>
                             <span>Ver</span>
+                          </button>
+                          <button
+                            type="button"
+                            (click)="verXmlUbl(fac)"
+                            class="px-2 py-1 bg-cyan-600/15 hover:bg-cyan-600/35 text-cyan-300 border border-cyan-500/30 rounded-lg text-[11px] font-bold transition cursor-pointer"
+                            title="Ver / Descargar XML UBL 2.1 & CUFE SHA-384"
+                          >
+                            XML
                           </button>
                           @if (fac.estado === 'EMITIDA' || fac.estado === 'REVERSADA_PARCIAL') {
                             <button
@@ -502,14 +537,47 @@ interface LineaNotaCreditoForm {
             </div>
 
             <!-- Bodega Predeterminada -->
-            <div class="md:col-span-2 space-y-1.5">
-              <label class="text-xs font-semibold text-slate-300">Bodega de Despacho de Inventario</label>
+            <div class="space-y-1.5">
+              <label class="text-xs font-semibold text-slate-300">Bodega de Despacho</label>
               <select
                 [(ngModel)]="bodegaPredeterminadaId"
                 class="w-full bg-slate-900 border border-slate-800 rounded-xl px-3 py-2 text-xs text-white focus:outline-none focus:border-indigo-500 cursor-pointer"
               >
                 @for (b of bodegas(); track b.id) {
                   <option [value]="b.id">{{ b.codigo }} - {{ b.nombre }}</option>
+                }
+              </select>
+            </div>
+
+            <!-- Resolución DIAN / Prefijo -->
+            <div class="space-y-1.5">
+              <label class="text-xs font-semibold text-slate-300">Resolución / Prefijo DIAN</label>
+              <select
+                [(ngModel)]="resolucionDianId"
+                class="w-full bg-slate-900 border border-slate-800 rounded-xl px-3 py-2 text-xs text-white focus:outline-none focus:border-indigo-500 cursor-pointer"
+              >
+                <option value="">Automática / Numeración Local</option>
+                @for (r of resolucionesDian(); track r.id) {
+                  @if (r.activa) {
+                    <option [value]="r.id">{{ r.prefijo }} ({{ r.ambiente }})</option>
+                  }
+                }
+              </select>
+            </div>
+
+            <!-- Lista de Precios -->
+            <div class="space-y-1.5">
+              <label class="text-xs font-semibold text-slate-300">Lista de Precios (Canal)</label>
+              <select
+                [(ngModel)]="listaPrecioId"
+                (ngModelChange)="recotizarLineasVenta()"
+                class="w-full bg-slate-900 border border-slate-800 rounded-xl px-3 py-2 text-xs text-white focus:outline-none focus:border-indigo-500 cursor-pointer"
+              >
+                <option value="">Precio Base Catálogo</option>
+                @for (lp of listasPrecios(); track lp.id) {
+                  @if (lp.activa) {
+                    <option [value]="lp.id">{{ lp.nombre }} ({{ lp.canal }})</option>
+                  }
                 }
               </select>
             </div>
@@ -723,8 +791,20 @@ interface LineaNotaCreditoForm {
           [cajasMayores]="cajasMayores()"
           [turnosAbiertos]="turnosAbiertos()"
           [cuentasPuc]="cuentasPuc()"
+          [listasPrecios]="listasPrecios()"
           (ventaEmitida)="onVentaPosEmitida($event)"
           (catalogoActualizado)="cargarCatalogos()"
+        />
+      }
+
+      <!-- PESTAÑA B2B: COTIZACIÓN -> PEDIDO -> REMISIÓN -> FACTURA -->
+      @if (pestanaActiva() === 'B2B') {
+        <app-b2b-pipeline
+          [terceros]="tercerosDisponibles()"
+          [articulos]="articulosDisponibles()"
+          [bodegas]="bodegas()"
+          [listasPrecios]="listasPrecios()"
+          (facturado)="cargarFacturas(); cargarCatalogos()"
         />
       }
 
@@ -865,6 +945,21 @@ interface LineaNotaCreditoForm {
                 <div class="font-semibold text-white">{{ facturaSeleccionada()?.condicion_pago }} ({{ facturaSeleccionada()?.medio_pago }})</div>
                 <div class="text-slate-400">Vencimiento: {{ facturaSeleccionada()?.fecha_vencimiento }}</div>
               </div>
+              @if (facturaSeleccionada()?.cufe) {
+                <div class="col-span-2 pt-2 border-t border-slate-800/70 flex flex-wrap items-center justify-between gap-2">
+                  <div class="min-w-0">
+                    <span class="text-[10px] uppercase text-cyan-400 font-bold">CUFE SHA-384 ({{ facturaSeleccionada()?.estado_dian }})</span>
+                    <div class="font-mono text-[10px] text-slate-300 break-all">{{ facturaSeleccionada()?.cufe }}</div>
+                  </div>
+                  <button
+                    type="button"
+                    (click)="verXmlUbl(facturaSeleccionada()!)"
+                    class="px-3 py-1 bg-cyan-600/20 hover:bg-cyan-600/40 text-cyan-300 border border-cyan-500/30 rounded-lg font-bold cursor-pointer shrink-0"
+                  >
+                    📄 Ver / Descargar XML UBL 2.1
+                  </button>
+                </div>
+              }
             </div>
 
             <!-- Tabla de Ítems -->
@@ -1284,6 +1379,36 @@ interface LineaNotaCreditoForm {
       modoSeleccion="MULTIPLE"
       (articulosSeleccionados)="onArticulosSeleccionados($event)"
     />
+
+    <app-resoluciones-dian-modal
+      [(visible)]="modalResolucionesVisible"
+      (actualizado)="cargarCatalogos()"
+    />
+
+    @if (xmlUblPreview(); as ubl) {
+      <div class="fixed inset-0 bg-slate-950/85 z-50 flex items-center justify-center p-4" (click)="xmlUblPreview.set(null)">
+        <div class="bg-slate-900 border border-slate-700 rounded-2xl w-full max-w-4xl max-h-[90vh] overflow-y-auto p-6 space-y-4 text-xs" (click)="$event.stopPropagation()">
+          <div class="flex items-center justify-between border-b border-slate-800 pb-3">
+            <div>
+              <h3 class="text-base font-bold text-white">🏛️ XML UBL 2.1 & CUFE — {{ ubl.consecutivo }}</h3>
+              <p class="text-[11px] text-amber-300">{{ ubl.mensaje_modo }}</p>
+            </div>
+            <div class="flex gap-2">
+              <button type="button" (click)="descargarXmlUbl(ubl)" class="px-3 py-1.5 bg-emerald-600 hover:bg-emerald-500 text-white rounded-lg font-bold cursor-pointer">
+                ⬇️ Descargar .XML
+              </button>
+              <button type="button" (click)="xmlUblPreview.set(null)" class="text-slate-400 hover:text-white cursor-pointer">✕</button>
+            </div>
+          </div>
+          <div class="bg-slate-950 border border-slate-800 rounded-xl p-3 font-mono text-[11px] space-y-1">
+            <div><span class="text-slate-400">CUFE:</span> <span class="text-cyan-300 break-all">{{ ubl.cufe }}</span></div>
+            <div><span class="text-slate-400">QR URL:</span> <span class="text-indigo-300 break-all">{{ ubl.qr_url }}</span></div>
+            <div><span class="text-slate-400">SHA-256 XML:</span> <span class="text-emerald-300 break-all">{{ ubl.xml_hash }}</span></div>
+          </div>
+          <pre class="bg-slate-950 border border-slate-800 rounded-xl p-4 text-[11px] font-mono text-slate-200 overflow-x-auto max-h-96">{{ ubl.xml_ubl }}</pre>
+        </div>
+      </div>
+    }
   `,
 })
 export class VentasAdminComponent implements OnInit {
@@ -1297,7 +1422,7 @@ export class VentasAdminComponent implements OnInit {
 
   readonly Number = Number;
 
-  pestanaActiva = signal<'FACTURAS' | 'NOTAS_CREDITO' | 'NUEVA_VENTA' | 'POS' | 'INFORMES'>('FACTURAS');
+  pestanaActiva = signal<'FACTURAS' | 'NOTAS_CREDITO' | 'NUEVA_VENTA' | 'POS' | 'B2B' | 'INFORMES'>('FACTURAS');
   facturas = signal<FacturaVentaItem[]>([]);
   cargando = signal<boolean>(false);
   guardando = signal<boolean>(false);
@@ -1328,6 +1453,8 @@ export class VentasAdminComponent implements OnInit {
   fechaEmision = new Date().toISOString().split('T')[0];
   fechaVencimiento = new Date().toISOString().split('T')[0];
   bodegaPredeterminadaId = '';
+  resolucionDianId = '';
+  listaPrecioId = '';
   lineasVenta = signal<LineaVentaForm[]>([]);
   propina = signal<number>(0);
   retefuente = signal<number>(0);
@@ -1340,6 +1467,8 @@ export class VentasAdminComponent implements OnInit {
   modalDetalleVisible = signal<boolean>(false);
   modalClienteVisible = signal<boolean>(false);
   modalArticuloVisible = signal<boolean>(false);
+  modalResolucionesVisible = signal<boolean>(false);
+  xmlUblPreview = signal<any | null>(null);
 
   // Catálogos
   tercerosDisponibles = signal<TerceroItem[]>([]);
@@ -1349,6 +1478,8 @@ export class VentasAdminComponent implements OnInit {
   cajasMayores = signal<any[]>([]);
   turnosAbiertos = signal<any[]>([]);
   cuentasPuc = signal<CuentaPucLookupItem[]>([]);
+  resolucionesDian = signal<any[]>([]);
+  listasPrecios = signal<any[]>([]);
 
   // Informes Comerciales
   reporteComercial = signal<any | null>(null);
@@ -1434,7 +1565,7 @@ export class VentasAdminComponent implements OnInit {
     this.cargarCatalogos();
   }
 
-  cambiarPestana(pestana: 'FACTURAS' | 'NOTAS_CREDITO' | 'NUEVA_VENTA' | 'POS' | 'INFORMES'): void {
+  cambiarPestana(pestana: 'FACTURAS' | 'NOTAS_CREDITO' | 'NUEVA_VENTA' | 'POS' | 'B2B' | 'INFORMES'): void {
     this.pestanaActiva.set(pestana);
     if (pestana === 'FACTURAS') {
       this.cargarFacturas();
@@ -1538,6 +1669,16 @@ export class VentasAdminComponent implements OnInit {
       next: (puc) => this.cuentasPuc.set(puc || []),
     });
 
+    this.ventasService.listarResolucionesDian().subscribe({
+      next: (r) => this.resolucionesDian.set(r || []),
+      error: () => this.resolucionesDian.set([]),
+    });
+
+    this.inventariosService.listarListasPrecios().subscribe({
+      next: (lp) => this.listasPrecios.set(lp || []),
+      error: () => this.listasPrecios.set([]),
+    });
+
     this.cargarCajasYTurnos();
   }
 
@@ -1616,8 +1757,31 @@ export class VentasAdminComponent implements OnInit {
     imprimirElementoAislado('printable-reporte-comercial', 'Informe Comercial & Márgenes Brutos');
   }
 
-  onClienteSeleccionado(cliente: TerceroItem): void {
+  onClienteSeleccionado(cliente: any): void {
     this.clienteSeleccionado.set(cliente);
+    if (cliente?.lista_precio_id) {
+      this.listaPrecioId = cliente.lista_precio_id;
+      this.recotizarLineasVenta();
+    }
+  }
+
+  recotizarLineasVenta(): void {
+    if (!this.listaPrecioId) return;
+    const actuales = [...this.lineasVenta()];
+    actuales.forEach((l, idx) => {
+      this.inventariosService.cotizarPrecioLista(this.listaPrecioId, l.articulo_id, Number(l.cantidad || 1)).subscribe({
+        next: (r) => {
+          if (r?.precio_unitario !== undefined) {
+            const copia = [...this.lineasVenta()];
+            if (copia[idx]) {
+              copia[idx] = { ...copia[idx], precio_unitario: Number(r.precio_unitario) };
+              this.lineasVenta.set(copia);
+            }
+          }
+        },
+        error: () => null,
+      });
+    });
   }
 
   abrirLookupArticulos(): void {
@@ -1645,6 +1809,7 @@ export class VentasAdminComponent implements OnInit {
       }
     }
     this.lineasVenta.set(actuales);
+    if (this.listaPrecioId) this.recotizarLineasVenta();
   }
 
   eliminarLinea(index: number): void {
@@ -1688,13 +1853,15 @@ export class VentasAdminComponent implements OnInit {
       }
     }
 
-    const payload = {
+    const payload: any = {
       cliente_id: cliente.id,
       tipo_documento: this.tipoDocumento(),
       fecha_emision: this.fechaEmision,
       fecha_vencimiento: this.fechaVencimiento,
       condicion_pago: this.condicionPago,
       medio_pago: this.medioPago,
+      ...(this.resolucionDianId ? { resolucion_dian_id: this.resolucionDianId } : {}),
+      ...(this.listaPrecioId ? { lista_precio_id: this.listaPrecioId } : {}),
       propina: Number(this.propina() || 0),
       retefuente: Number(this.retefuente() || 0),
       reteica: Number(this.reteica() || 0),
@@ -1859,5 +2026,22 @@ export class VentasAdminComponent implements OnInit {
     setTimeout(() => {
       window.print();
     }, 350);
+  }
+
+  verXmlUbl(fac: FacturaVentaItem): void {
+    this.ventasService.obtenerXmlUbl(fac.id).subscribe({
+      next: (res) => this.xmlUblPreview.set(res),
+      error: (err) => this.notification.error('Error XML UBL', err?.error?.message || 'No se pudo generar XML UBL'),
+    });
+  }
+
+  descargarXmlUbl(ubl: any): void {
+    const blob = new Blob([ubl.xml_ubl], { type: 'application/xml;charset=utf-8' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `${ubl.consecutivo}_UBL21.xml`;
+    a.click();
+    URL.revokeObjectURL(url);
   }
 }

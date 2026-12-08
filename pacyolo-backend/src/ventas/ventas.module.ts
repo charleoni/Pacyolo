@@ -9,6 +9,9 @@ import {
   NotaCreditoVentaLinea,
 } from './entities/nota-credito-venta.entity.js';
 import { PosCuentaEspera } from './entities/pos-cuenta-espera.entity.js';
+import { ResolucionDian } from './entities/resolucion-dian.entity.js';
+import { DocumentoComercialB2B, DocumentoComercialB2BLinea } from './entities/documento-b2b.entity.js';
+import { Empresa } from '../empresas/entities/empresa.entity.js';
 import { Articulo } from '../inventarios/entities/articulo.entity.js';
 import { SaldoBodega } from '../inventarios/entities/saldo-bodega.entity.js';
 import { KardexMovimiento } from '../inventarios/entities/kardex-movimiento.entity.js';
@@ -31,6 +34,10 @@ import { AuditoriaModule } from '../auditoria/auditoria.module.js';
       NotaCreditoVenta,
       NotaCreditoVentaLinea,
       PosCuentaEspera,
+      ResolucionDian,
+      DocumentoComercialB2B,
+      DocumentoComercialB2BLinea,
+      Empresa,
       Articulo,
       SaldoBodega,
       KardexMovimiento,
