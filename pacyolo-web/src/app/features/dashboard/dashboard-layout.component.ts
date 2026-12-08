@@ -232,7 +232,7 @@ import { EmpresaSesion } from '../../core/models/auth.model';
             [class]="esRutaAbastecimientoActiva() ? 'border-indigo-500 text-white font-medium' : 'text-slate-400 hover:text-slate-200 border-transparent'"
             class="px-4 py-3 text-xs border-b-2 transition inline-flex items-center gap-1.5 cursor-pointer focus:outline-none select-none"
           >
-            <span>📦 Abastecimiento & Stock</span>
+            <span>📦 Abastecimiento & Pasivos</span>
             <svg
               class="w-3.5 h-3.5 transition-transform duration-200 text-slate-400"
               [class.rotate-180]="menuAbierto() === 'abastecimiento'"
@@ -247,10 +247,10 @@ import { EmpresaSesion } from '../../core/models/auth.model';
           @if (menuAbierto() === 'abastecimiento') {
             <div
               (click)="$event.stopPropagation()"
-              class="absolute top-full left-0 mt-1 w-64 rounded-xl bg-slate-900 border border-slate-700/80 shadow-2xl py-1.5 z-50 backdrop-blur-xl animate-in fade-in slide-in-from-top-2 duration-150"
+              class="absolute top-full left-0 mt-1 w-72 rounded-xl bg-slate-900 border border-slate-700/80 shadow-2xl py-1.5 z-50 backdrop-blur-xl animate-in fade-in slide-in-from-top-2 duration-150"
             >
               <div class="px-3 py-1 border-b border-slate-800/80 mb-1">
-                <span class="text-[10px] uppercase font-bold text-slate-400 tracking-wider">Gestión de Stock & Compras</span>
+                <span class="text-[10px] uppercase font-bold text-slate-400 tracking-wider">Abastecimiento, CxP & Pagos</span>
               </div>
 
               <a
@@ -270,7 +270,7 @@ import { EmpresaSesion } from '../../core/models/auth.model';
                 class="flex items-center gap-2.5 px-3 py-2 text-xs text-slate-300 hover:bg-slate-800/80 hover:text-white transition cursor-pointer"
               >
                 <span>📑</span>
-                <span>Órdenes de Compra (OC)</span>
+                <span>Órdenes de Compra & 3-Way Match</span>
               </a>
 
               <a
@@ -280,7 +280,27 @@ import { EmpresaSesion } from '../../core/models/auth.model';
                 class="flex items-center gap-2.5 px-3 py-2 text-xs text-slate-300 hover:bg-slate-800/80 hover:text-white transition cursor-pointer"
               >
                 <span>💰</span>
-                <span>Cuentas por Pagar & Reportes</span>
+                <span>Cuentas por Pagar, NC & Doc. Soporte</span>
+              </a>
+
+              <a
+                routerLink="/dashboard/tesoreria"
+                [queryParams]="{ tab: 'programador' }"
+                (click)="cerrarMenus()"
+                class="flex items-center gap-2.5 px-3 py-2 text-xs text-slate-300 hover:bg-slate-800/80 hover:text-white transition cursor-pointer"
+              >
+                <span>📅</span>
+                <span>Programador de Pagos & Anticipos</span>
+              </a>
+
+              <a
+                routerLink="/dashboard/tesoreria"
+                [queryParams]="{ tab: 'pasivos' }"
+                (click)="cerrarMenus()"
+                class="flex items-center gap-2.5 px-3 py-2 text-xs text-slate-300 hover:bg-slate-800/80 hover:text-white transition cursor-pointer"
+              >
+                <span>🏦</span>
+                <span>Centro Integral de Pasivos</span>
               </a>
             </div>
           }
@@ -338,22 +358,112 @@ import { EmpresaSesion } from '../../core/models/auth.model';
           }
         </div>
 
-                <!-- Tesorería & Bancos (Sprint 10) -->
-        <a
-          routerLink="/dashboard/tesoreria"
-          routerLinkActive="border-indigo-500 text-white font-medium"
-          class="px-4 py-3 text-xs text-slate-400 hover:text-slate-200 border-b-2 border-transparent transition inline-flex items-center gap-1.5"
-        >
-          <span>🏦 Tesorería & Bancos</span>
-        </a>
+        <!-- Contenedor / Menú Tesorería, Programador & Pasivos -->
+        <div class="relative">
+          <button
+            type="button"
+            (click)="toggleMenu('tesoreria', $event)"
+            [class]="esRutaTesoreriaActiva() ? 'border-indigo-500 text-white font-medium' : 'text-slate-400 hover:text-slate-200 border-transparent'"
+            class="px-4 py-3 text-xs border-b-2 transition inline-flex items-center gap-1.5 cursor-pointer focus:outline-none select-none"
+          >
+            <span>🏦 Tesorería & Pasivos</span>
+            <svg
+              class="w-3.5 h-3.5 transition-transform duration-200 text-slate-400"
+              [class.rotate-180]="menuAbierto() === 'tesoreria'"
+              fill="none"
+              stroke="currentColor"
+              viewBox="0 0 24 24"
+            >
+              <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 9l-7 7-7-7" />
+            </svg>
+          </button>
 
-<a
-          routerLink="/dashboard/parametros"
-          routerLinkActive="border-indigo-500 text-white font-medium"
-          class="px-4 py-3 text-xs text-slate-400 hover:text-slate-200 border-b-2 border-transparent transition inline-flex items-center gap-1.5"
-        >
-          <span>⚙️ Parámetros</span>
-        </a>
+          @if (menuAbierto() === 'tesoreria') {
+            <div
+              (click)="$event.stopPropagation()"
+              class="absolute top-full left-0 mt-1 w-72 rounded-xl bg-slate-900 border border-slate-700/80 shadow-2xl py-1.5 z-50 backdrop-blur-xl animate-in fade-in slide-in-from-top-2 duration-150"
+            >
+              <div class="px-3 py-1 border-b border-slate-800/80 mb-1">
+                <span class="text-[10px] uppercase font-bold text-slate-400 tracking-wider">Tesorería & Dispersión</span>
+              </div>
+
+              <a routerLink="/dashboard/tesoreria" [queryParams]="{ tab: 'cajas' }" (click)="cerrarMenus()" class="flex items-center gap-2.5 px-3 py-2 text-xs text-slate-300 hover:bg-slate-800/80 hover:text-white transition cursor-pointer">
+                <span>💵</span><span>Cajas Menores & Arqueos</span>
+              </a>
+              <a routerLink="/dashboard/tesoreria" [queryParams]="{ tab: 'bancos' }" (click)="cerrarMenus()" class="flex items-center gap-2.5 px-3 py-2 text-xs text-slate-300 hover:bg-slate-800/80 hover:text-white transition cursor-pointer">
+                <span>🏛️</span><span>Cuentas Bancarias & Libro</span>
+              </a>
+              <a routerLink="/dashboard/tesoreria" [queryParams]="{ tab: 'conciliacion' }" (click)="cerrarMenus()" class="flex items-center gap-2.5 px-3 py-2 text-xs text-slate-300 hover:bg-slate-800/80 hover:text-white transition cursor-pointer">
+                <span>⚖️</span><span>Conciliación Bancaria</span>
+              </a>
+              <div class="px-3 pt-2 pb-1 border-t border-slate-800/80 mt-1">
+                <span class="text-[10px] uppercase font-bold text-emerald-400 tracking-wider">Programador & Pasivos</span>
+              </div>
+              <a routerLink="/dashboard/tesoreria" [queryParams]="{ tab: 'programador', sub: 'agenda' }" (click)="cerrarMenus()" class="flex items-center gap-2.5 px-3 py-2 text-xs text-slate-300 hover:bg-slate-800/80 hover:text-white transition cursor-pointer">
+                <span>📅</span><span>Programador de Pagos & ACH</span>
+              </a>
+              <a routerLink="/dashboard/tesoreria" [queryParams]="{ tab: 'programador', sub: 'recurrentes' }" (click)="cerrarMenus()" class="flex items-center gap-2.5 px-3 py-2 text-xs text-slate-300 hover:bg-slate-800/80 hover:text-white transition cursor-pointer">
+                <span>🔁</span><span>Compromisos Recurrentes</span>
+              </a>
+              <a routerLink="/dashboard/tesoreria" [queryParams]="{ tab: 'programador', sub: 'anticipos' }" (click)="cerrarMenus()" class="flex items-center gap-2.5 px-3 py-2 text-xs text-slate-300 hover:bg-slate-800/80 hover:text-white transition cursor-pointer">
+                <span>🧾</span><span>Anticipos Proveedores (133005)</span>
+              </a>
+              <a routerLink="/dashboard/tesoreria" [queryParams]="{ tab: 'pasivos' }" (click)="cerrarMenus()" class="flex items-center gap-2.5 px-3 py-2 text-xs text-slate-300 hover:bg-slate-800/80 hover:text-white transition cursor-pointer">
+                <span>🏦</span><span>Centro Pasivos & Créditos</span>
+              </a>
+            </div>
+          }
+        </div>
+
+        <!-- Contenedor / Menú Parámetros Globales -->
+        <div class="relative">
+          <button
+            type="button"
+            (click)="toggleMenu('parametros', $event)"
+            [class]="esRutaParametrosActiva() ? 'border-indigo-500 text-white font-medium' : 'text-slate-400 hover:text-slate-200 border-transparent'"
+            class="px-4 py-3 text-xs border-b-2 transition inline-flex items-center gap-1.5 cursor-pointer focus:outline-none select-none"
+          >
+            <span>⚙️ Parámetros</span>
+            <svg
+              class="w-3.5 h-3.5 transition-transform duration-200 text-slate-400"
+              [class.rotate-180]="menuAbierto() === 'parametros'"
+              fill="none"
+              stroke="currentColor"
+              viewBox="0 0 24 24"
+            >
+              <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 9l-7 7-7-7" />
+            </svg>
+          </button>
+
+          @if (menuAbierto() === 'parametros') {
+            <div
+              (click)="$event.stopPropagation()"
+              class="absolute top-full left-0 mt-1 w-72 rounded-xl bg-slate-900 border border-slate-700/80 shadow-2xl py-1.5 z-50 backdrop-blur-xl animate-in fade-in slide-in-from-top-2 duration-150"
+            >
+              <div class="px-3 py-1 border-b border-slate-800/80 mb-1">
+                <span class="text-[10px] uppercase font-bold text-amber-400 tracking-wider">Parámetros Globales del ERP</span>
+              </div>
+
+              <a routerLink="/dashboard/parametros" [queryParams]="{ catalogo: 'reglas-impuestos' }" (click)="cerrarMenus()" class="flex items-center gap-2.5 px-3 py-2 text-xs text-slate-200 hover:bg-slate-800/80 hover:text-white transition cursor-pointer font-semibold">
+                <span>📏</span><span>UVT Anual & Reglas Tributarias</span>
+              </a>
+              <a routerLink="/dashboard/parametros" [queryParams]="{ catalogo: 'tipos-pasivo-obligacion' }" (click)="cerrarMenus()" class="flex items-center gap-2.5 px-3 py-2 text-xs text-slate-300 hover:bg-slate-800/80 hover:text-white transition cursor-pointer">
+                <span>🏛️</span><span>Tipos de Pasivo & Doc. Soporte</span>
+              </a>
+              <a routerLink="/dashboard/parametros" [queryParams]="{ catalogo: 'reglas-aprobacion-compra' }" (click)="cerrarMenus()" class="flex items-center gap-2.5 px-3 py-2 text-xs text-slate-300 hover:bg-slate-800/80 hover:text-white transition cursor-pointer">
+                <span>🛡️</span><span>Reglas Aprobación Compras/Pagos</span>
+              </a>
+              <a routerLink="/dashboard/parametros" [queryParams]="{ catalogo: 'conceptos-nomina' }" (click)="cerrarMenus()" class="flex items-center gap-2.5 px-3 py-2 text-xs text-slate-300 hover:bg-slate-800/80 hover:text-white transition cursor-pointer">
+                <span>💵</span><span>Conceptos & Contratos Nómina</span>
+              </a>
+              <div class="border-t border-slate-800/80 mt-1 pt-1">
+                <a routerLink="/dashboard/parametros" (click)="cerrarMenus()" class="flex items-center gap-2.5 px-3 py-2 text-xs text-indigo-300 hover:bg-slate-800/80 hover:text-white transition cursor-pointer font-bold">
+                  <span>⚙️</span><span>Ver Todos los Catálogos (19)</span>
+                </a>
+              </div>
+            </div>
+          }
+        </div>
 
         <!-- Contenedor / Menú Seguridad del Sistema -->
         <div class="relative">
@@ -527,9 +637,9 @@ export class DashboardLayoutComponent {
   private readonly router = inject(Router);
   private readonly elementRef = inject(ElementRef);
 
-  menuAbierto = signal<'contabilidad' | 'abastecimiento' | 'ventas' | 'seguridad' | null>(null);
+  menuAbierto = signal<'contabilidad' | 'abastecimiento' | 'ventas' | 'tesoreria' | 'parametros' | 'seguridad' | null>(null);
 
-  toggleMenu(menu: 'contabilidad' | 'abastecimiento' | 'ventas' | 'seguridad', event: MouseEvent): void {
+  toggleMenu(menu: 'contabilidad' | 'abastecimiento' | 'ventas' | 'tesoreria' | 'parametros' | 'seguridad', event: MouseEvent): void {
     event.stopPropagation();
     this.menuAbierto.update((actual) => (actual === menu ? null : menu));
   }
@@ -565,6 +675,14 @@ export class DashboardLayoutComponent {
   esRutaVentasActiva(): boolean {
     const url = this.router.url;
     return url.includes('/dashboard/ventas') || url.includes('/dashboard/cxc');
+  }
+
+  esRutaTesoreriaActiva(): boolean {
+    return this.router.url.includes('/dashboard/tesoreria');
+  }
+
+  esRutaParametrosActiva(): boolean {
+    return this.router.url.includes('/dashboard/parametros');
   }
 
   esRutaSeguridadActiva(): boolean {

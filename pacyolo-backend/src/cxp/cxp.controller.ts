@@ -53,6 +53,12 @@ export class CxpController {
     return this.cxpService.findAll(filterDto);
   }
 
+  @Get('notas-credito')
+  @ApiOperation({ summary: 'Listar todas las notas crédito CxP de una empresa' })
+  listarNotasCreditoEmpresa(@Query('empresa_id', ParseUUIDPipe) empresa_id: string): Promise<NotaCreditoCxp[]> {
+    return this.cxpService.listarNotasCreditoEmpresa(empresa_id);
+  }
+
   @Get('cartera/:empresa_id')
   @ApiOperation({
     summary: 'Obtener resumen ejecutivo de cartera de proveedores',

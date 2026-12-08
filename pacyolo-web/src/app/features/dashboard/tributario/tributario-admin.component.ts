@@ -2,12 +2,12 @@ import { Component, OnInit, effect, signal, inject } from '@angular/core';
 import { CommonModule } from '@angular/common';
 import { FormsModule } from '@angular/forms';
 import { HttpClient } from '@angular/common/http';
+import { RouterLink } from '@angular/router';
 import { TributarioService } from '../../../core/services/tributario.service';
 import { AuthService } from '../../../core/services/auth.service';
 import { NotificationService } from '../../../core/services/notification.service';
 import { PucLookupModalComponent, CuentaPucLookupItem } from '../../../shared/components/puc-lookup-modal.component';
 import { TerceroLookupModalComponent, TerceroItem } from '../../../shared/components/tercero-lookup-modal.component';
-import { ImpuestosReglasCatalogoComponent } from '../configuracion/impuestos-reglas-catalogo.component';
 import { PreAuditoriaTributariaComponent } from './pre-auditoria-tributaria.component';
 import { imprimirElementoAislado } from '../../../core/utils/print.util';
 import { environment } from '../../../../environments/environment';
@@ -18,9 +18,9 @@ import { environment } from '../../../../environments/environment';
   imports: [
     CommonModule,
     FormsModule,
+    RouterLink,
     PucLookupModalComponent,
     TerceroLookupModalComponent,
-    ImpuestosReglasCatalogoComponent,
     PreAuditoriaTributariaComponent,
   ],
   template: `
@@ -42,18 +42,21 @@ import { environment } from '../../../../environments/environment';
           <button (click)="pestana.set('exogena')" [class]="pestana() === 'exogena' ? 'bg-indigo-600 text-white' : 'bg-slate-800 text-slate-300'" class="px-3.5 py-2 rounded-xl text-xs font-bold cursor-pointer">📤 Exógena DIAN</button>
           <button (click)="pestana.set('mapeos')" [class]="pestana() === 'mapeos' ? 'bg-indigo-600 text-white' : 'bg-slate-800 text-slate-300'" class="px-3.5 py-2 rounded-xl text-xs font-bold cursor-pointer">🔗 Mapeo PUC DIAN</button>
           <button (click)="pestana.set('certificados')" [class]="pestana() === 'certificados' ? 'bg-emerald-600 text-white' : 'bg-slate-800 text-slate-300'" class="px-3.5 py-2 rounded-xl text-xs font-bold cursor-pointer">📜 Certificados</button>
-          <button (click)="pestana.set('reglas')" [class]="pestana() === 'reglas' ? 'bg-amber-600 text-white' : 'bg-slate-800 text-slate-300'" class="px-3.5 py-2 rounded-xl text-xs font-bold cursor-pointer">⚖️ Reglas y UVT</button>
+          <a
+            routerLink="/dashboard/parametros"
+            [queryParams]="{ catalogo: 'reglas-impuestos' }"
+            class="px-3.5 py-2 rounded-xl text-xs font-bold bg-amber-600/20 hover:bg-amber-600/35 text-amber-300 border border-amber-500/30 transition inline-flex items-center gap-1.5"
+            title="Configuración global del valor UVT anual y tarifas tributarias en Parámetros"
+          >
+            <span>⚙️</span>
+            <span>UVT & Reglas (Parámetros)</span>
+          </a>
         </div>
       </div>
 
       <!-- PESTAÑA 0: PRE-AUDITORÍA TRIBUTARIA -->
       @if (pestana() === 'pre_auditoria') {
         <app-pre-auditoria-tributaria />
-      }
-
-      <!-- PESTAÑA REGLAS Y UVT -->
-      @if (pestana() === 'reglas') {
-        <app-impuestos-reglas-catalogo />
       }
 
       <!-- PESTAÑA 1: DECLARACIONES -->
@@ -735,7 +738,7 @@ export class TributarioAdminComponent implements OnInit {
   readonly isArray = Array.isArray;
   readonly objectEntries = Object.entries;
 
-  pestana = signal<'pre_auditoria' | 'declaraciones' | 'exogena' | 'mapeos' | 'certificados' | 'reglas'>('declaraciones');
+  pestana = signal<'pre_auditoria' | 'declaraciones' | 'exogena' | 'mapeos' | 'certificados'>('declaraciones');
 
   declaraciones = signal<any[]>([]);
   declaracionVisor = signal<any | null>(null);

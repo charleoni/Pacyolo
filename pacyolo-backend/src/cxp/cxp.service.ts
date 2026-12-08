@@ -961,6 +961,19 @@ export class CxpService {
     });
   }
 
+  async listarNotasCreditoEmpresa(empresa_id: string): Promise<NotaCreditoCxp[]> {
+    if (!this.notaCreditoRepo) return [];
+    return await this.notaCreditoRepo.find({
+      where: { empresa_id },
+      relations: {
+        tercero: true,
+        cuenta_por_pagar: true,
+        asiento: { lineas: { cuenta: true } },
+      },
+      order: { created_at: 'DESC' },
+    });
+  }
+
   // =========================================================================
   // REPORTES ANALÍTICOS DE CXP & PROVEEDORES (SPRINT 8)
   // =========================================================================

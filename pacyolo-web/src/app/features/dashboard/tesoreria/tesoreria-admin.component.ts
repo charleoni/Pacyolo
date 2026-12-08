@@ -2,6 +2,7 @@ import { Component, OnInit, signal, computed, inject } from '@angular/core';
 import { CommonModule } from '@angular/common';
 import { FormsModule, ReactiveFormsModule, FormBuilder, FormGroup, Validators } from '@angular/forms';
 import { HttpClient } from '@angular/common/http';
+import { ActivatedRoute } from '@angular/router';
 import {
   TesoreriaService,
   CajaMenorItem,
@@ -1783,6 +1784,7 @@ export class TesoreriaAdminComponent implements OnInit {
   private readonly notificaciones = inject(NotificationService);
   private readonly fb = inject(FormBuilder);
   private readonly http = inject(HttpClient);
+  private readonly route = inject(ActivatedRoute);
 
   // Expose Math and Number to template
   readonly Math = Math;
@@ -2022,6 +2024,12 @@ export class TesoreriaAdminComponent implements OnInit {
   }
 
   ngOnInit() {
+    this.route.queryParamMap.subscribe((params) => {
+      const tab = params.get('tab');
+      if (tab === 'cajas' || tab === 'bancos' || tab === 'conciliacion' || tab === 'programador' || tab === 'pasivos') {
+        this.pestanaActiva.set(tab);
+      }
+    });
     this.cargarDatos();
     this.cargarCatalogos();
   }

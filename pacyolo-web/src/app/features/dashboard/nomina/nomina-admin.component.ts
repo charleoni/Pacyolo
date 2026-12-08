@@ -332,8 +332,24 @@ import { imprimirElementoAislado } from '../../../core/utils/print.util';
               <input type="number" [(ngModel)]="paramAux" class="w-full bg-slate-800 border border-slate-700 text-white rounded-xl px-3 py-2 font-mono" />
             </div>
             <div>
-              <label class="block text-slate-400 mb-1">Valor UVT ($)</label>
-              <input type="number" [(ngModel)]="paramUvt" class="w-full bg-slate-800 border border-slate-700 text-white rounded-xl px-3 py-2 font-mono" />
+              <div class="flex items-center justify-between mb-1">
+                <label class="text-slate-400">UVT Global ($ COP)</label>
+                <a
+                  routerLink="/dashboard/parametros"
+                  [queryParams]="{ catalogo: 'reglas-impuestos' }"
+                  class="text-[10px] text-indigo-400 hover:underline font-semibold"
+                  title="La UVT es un parámetro transversal del ERP y se administra en Parámetros"
+                >
+                  Editar en Parámetros →
+                </a>
+              </div>
+              <input
+                type="number"
+                [ngModel]="paramUvt"
+                readonly
+                title="Sincronizado desde Parámetros Globales -> UVT Global & Reglas de Impuestos"
+                class="w-full bg-slate-950 border border-slate-800 text-slate-300 rounded-xl px-3 py-2 font-mono cursor-not-allowed"
+              />
             </div>
             <div>
               <label class="block text-slate-400 mb-1">Horas Mes Ley 2101</label>

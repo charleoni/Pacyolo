@@ -1,11 +1,12 @@
 import { Component } from '@angular/core';
 import { CommonModule } from '@angular/common';
+import { RouterLink } from '@angular/router';
 import { AuthService } from '../../../core/services/auth.service';
 
 @Component({
   selector: 'app-resumen',
   standalone: true,
-  imports: [CommonModule],
+  imports: [CommonModule, RouterLink],
   template: `
     <div class="space-y-6">
       <div class="flex items-center justify-between">
@@ -50,27 +51,46 @@ import { AuthService } from '../../../core/services/auth.service';
         </div>
       </div>
 
-      <!-- Resumen de Capacidades -->
-      <div class="p-6 rounded-2xl bg-slate-900 border border-slate-800">
-        <h3 class="text-sm font-semibold text-white mb-3">Módulos Integrados del Core Ledger</h3>
-        <ul class="text-xs text-slate-400 space-y-2">
-          <li class="flex items-center gap-2">
-            <span class="text-emerald-400">✔</span>
-            <strong>Explorador del PUC:</strong> Consulta en tiempo real de cuentas contables, naturaleza débito/crédito y validación de imputabilidad.
-          </li>
-          <li class="flex items-center gap-2">
-            <span class="text-emerald-400">✔</span>
-            <strong>Libro Diario:</strong> Trazabilidad cronológica de comprobantes con anulación controlada por reversión NIIF.
-          </li>
-          <li class="flex items-center gap-2">
-            <span class="text-emerald-400">✔</span>
-            <strong>Bandeja de Borradores:</strong> Aprobación y rechazo dual para facturas y recaudos ingeridos desde APIs externas.
-          </li>
-          <li class="flex items-center gap-2">
-            <span class="text-emerald-400">✔</span>
-            <strong>Administración RBAC:</strong> Gestión de roles para contadores, auxiliares y administradores.
-          </li>
-        </ul>
+      <!-- Accesos Directos por Especialidad -->
+      <div class="p-6 rounded-2xl bg-slate-900 border border-slate-800 space-y-4">
+        <div class="flex items-center justify-between">
+          <h3 class="text-sm font-semibold text-white">Accesos Rápidos del Sistema</h3>
+          <span class="text-[11px] text-slate-400">Navegación directa por dominio funcional</span>
+        </div>
+        <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3 text-xs">
+          <a routerLink="/dashboard/cxp" class="p-3.5 rounded-xl bg-slate-950/70 border border-slate-800 hover:border-indigo-500 transition block">
+            <div class="font-bold text-white flex items-center gap-2"><span>💰</span> Cuentas por Pagar (CxP)</div>
+            <p class="text-[11px] text-slate-400 mt-1">Causación, Notas Crédito, Doc. Soporte DS y Cruce Anticipos</p>
+          </a>
+          <a routerLink="/dashboard/tesoreria" [queryParams]="{ tab: 'programador' }" class="p-3.5 rounded-xl bg-slate-950/70 border border-slate-800 hover:border-emerald-500 transition block">
+            <div class="font-bold text-white flex items-center gap-2"><span>📅</span> Programador de Pagos</div>
+            <p class="text-[11px] text-slate-400 mt-1">Agenda unificada, lotes, pronto pago 421040, ACH y recurrentes</p>
+          </a>
+          <a routerLink="/dashboard/tesoreria" [queryParams]="{ tab: 'pasivos' }" class="p-3.5 rounded-xl bg-slate-950/70 border border-slate-800 hover:border-cyan-500 transition block">
+            <div class="font-bold text-white flex items-center gap-2"><span>🏦</span> Centro de Pasivos</div>
+            <p class="text-[11px] text-slate-400 mt-1">Tablero consolidado vs caja, cuadre balance y créditos</p>
+          </a>
+          <a routerLink="/dashboard/parametros" [queryParams]="{ catalogo: 'reglas-impuestos' }" class="p-3.5 rounded-xl bg-slate-950/70 border border-slate-800 hover:border-amber-500 transition block">
+            <div class="font-bold text-white flex items-center gap-2"><span>📏</span> UVT Global & Impuestos</div>
+            <p class="text-[11px] text-slate-400 mt-1">Valor UVT anual y tarifas tributarias transversales del ERP</p>
+          </a>
+          <a routerLink="/dashboard/compras/ordenes" class="p-3.5 rounded-xl bg-slate-950/70 border border-slate-800 hover:border-indigo-500 transition block">
+            <div class="font-bold text-white flex items-center gap-2"><span>📑</span> Órdenes de Compra</div>
+            <p class="text-[11px] text-slate-400 mt-1">Aprobaciones SoD, recepción y Three-Way Match</p>
+          </a>
+          <a routerLink="/dashboard/tributario" class="p-3.5 rounded-xl bg-slate-950/70 border border-slate-800 hover:border-indigo-500 transition block">
+            <div class="font-bold text-white flex items-center gap-2"><span>🏛️</span> Tributario & Exógena</div>
+            <p class="text-[11px] text-slate-400 mt-1">Pre-Auditoría, F300, F350, F110, XML Exógena y Certificados</p>
+          </a>
+          <a routerLink="/dashboard/nomina" class="p-3.5 rounded-xl bg-slate-950/70 border border-slate-800 hover:border-indigo-500 transition block">
+            <div class="font-bold text-white flex items-center gap-2"><span>🧾</span> Nómina Electrónica</div>
+            <p class="text-[11px] text-slate-400 mt-1">Liquidación CST/UGPP, PILA, ACH y transmisión DIAN</p>
+          </a>
+          <a routerLink="/dashboard/parametros" class="p-3.5 rounded-xl bg-slate-950/70 border border-slate-800 hover:border-indigo-500 transition block">
+            <div class="font-bold text-white flex items-center gap-2"><span>⚙️</span> Tablas Maestras</div>
+            <p class="text-[11px] text-slate-400 mt-1">19 catálogos configurables sin código quemado</p>
+          </a>
+        </div>
       </div>
     </div>
   `,

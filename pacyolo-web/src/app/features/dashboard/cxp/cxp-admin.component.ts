@@ -2,12 +2,17 @@ import { Component, OnInit, signal, inject } from '@angular/core';
 import { CommonModule } from '@angular/common';
 import { FormsModule } from '@angular/forms';
 import { HttpClient } from '@angular/common/http';
+import { RouterLink } from '@angular/router';
 import { AuthService } from '../../../core/services/auth.service';
 import { ParametrosService, ParametroItem } from '../../../core/services/parametros.service';
+import { TesoreriaService, CuentaBancariaItem } from '../../../core/services/tesoreria.service';
+import { PasivosService } from '../../../core/services/pasivos.service';
 import { NotificationService } from '../../../core/services/notification.service';
 import { TablePaginationComponent } from '../../../shared/components/table-pagination.component';
 import { imprimirElementoAislado } from '../../../core/utils/print.util';
 import { TerceroLookupModalComponent } from '../../../shared/components/tercero-lookup-modal.component';
+import { CuentaPucLookupItem } from '../../../shared/components/puc-lookup-modal.component';
+import { ProgramadorPagosComponent } from '../tesoreria/programador-pagos.component';
 
 interface ProveedorItem {
   id: string;
@@ -64,6 +69,8 @@ interface CuentaPorPagarItem {
   total_factura: number;
   saldo_pendiente: number;
   estado: 'PENDIENTE' | 'PAGADA_PARCIAL' | 'PAGADA_TOTAL' | 'ANULADA';
+  es_documento_soporte?: boolean;
+  numero_documento_soporte?: string | null;
   glosa?: string;
   asiento?: {
     id?: string;
@@ -112,7 +119,7 @@ interface PagoHistorial {
 @Component({
   selector: 'app-cxp-admin',
   standalone: true,
-  imports: [CommonModule, FormsModule, TablePaginationComponent, TerceroLookupModalComponent],
+  imports: [CommonModule, FormsModule, RouterLink, TablePaginationComponent, TerceroLookupModalComponent, ProgramadorPagosComponent],
   template: `
     <div class="space-y-6">
       <!-- Encabezado -->
@@ -190,6 +197,36 @@ interface PagoHistorial {
         >
           <span>📊 Matriz de Vencimiento por Edades</span>
         </button>
+
+        <button
+          type="button"
+          (click)="pestanaCxp.set('notas_credito'); cargarNotasCreditoEmpresa()"
+          [class]="pestanaCxp() === 'notas_credito' ? 'border-indigo-500 text-white font-bold bg-slate-800/40' : 'border-transparent text-slate-400 hover:text-slate-200'"
+          class="px-4 py-2.5 border-b-2 transition flex items-center gap-2 whitespace-nowrap cursor-pointer rounded-t-lg"
+        >
+          <span>📝 Notas Crédito & Devoluciones</span>
+          <span class="px-1.5 py-0.5 rounded-full text-[10px] bg-slate-800 text-slate-300 font-mono">
+            {{ notasCreditoLista().length }}
+          </span>
+        </button>
+
+        <button
+          type="button"
+          (click)="pestanaCxp.set('programador')"
+          [class]="pestanaCxp() === 'programador' ? 'border-emerald-500 text-white font-bold bg-slate-800/40' : 'border-transparent text-slate-400 hover:text-slate-200'"
+          class="px-4 py-2.5 border-b-2 transition flex items-center gap-2 whitespace-nowrap cursor-pointer rounded-t-lg"
+        >
+          <span>📅 Programador de Pagos & Anticipos</span>
+        </button>
+
+        <a
+          routerLink="/dashboard/tesoreria"
+          [queryParams]="{ tab: 'pasivos' }"
+          class="px-4 py-2.5 border-b-2 border-transparent text-amber-300 hover:text-amber-200 transition flex items-center gap-1.5 whitespace-nowrap cursor-pointer rounded-t-lg"
+          title="Ver tablero consolidado de pasivos, liquidez y obligaciones financieras"
+        >
+          <span>🏦 Centro de Pasivos →</span>
+        </a>
       </div>
 
       <!-- ========================================================================= -->
@@ -232,20 +269,41 @@ interface PagoHistorial {
 
           <!-- Barra de Búsqueda y Filtros de Facturas CxP -->
           <div class="bg-slate-900 border border-slate-800 rounded-xl p-3 flex flex-col sm:flex-row items-center justify-between gap-3 text-xs">
-            <div class="relative w-full sm:w-96">
-              <input
-                type="text"
-                [(ngModel)]="busquedaFactura"
-                placeholder="Buscar por N° Factura, Proveedor, NIT o Asiento..."
-                class="w-full bg-slate-950 border border-slate-800 rounded-xl pl-9 pr-4 py-2 text-xs text-white placeholder-slate-500 focus:outline-none focus:border-indigo-500 font-sans"
-              />
-              <span class="absolute left-3 top-2.5 text-slate-500 text-xs">🔍</span>
-              @if (busquedaFactura) {
-                <button (click)="busquedaFactura = ''" class="absolute right-3 top-2 text-slate-500 hover:text-white cursor-pointer">✕</button>
-              }
+            <div class="flex flex-wrap items-center gap-2 w-full sm:w-auto">
+              <div class="relative w-full sm:w-80">
+                <input
+                  type="text"
+                  [(ngModel)]="busquedaFactura"
+                  placeholder="Buscar N° Factura, DS-XXXX, Proveedor o NIT..."
+                  class="w-full bg-slate-950 border border-slate-800 rounded-xl pl-9 pr-4 py-2 text-xs text-white placeholder-slate-500 focus:outline-none focus:border-indigo-500 font-sans"
+                />
+                <span class="absolute left-3 top-2.5 text-slate-500 text-xs">🔍</span>
+                @if (busquedaFactura) {
+                  <button (click)="busquedaFactura = ''" class="absolute right-3 top-2 text-slate-500 hover:text-white cursor-pointer">✕</button>
+                }
+              </div>
+
+              <select
+                [(ngModel)]="filtroEspecialCxp"
+                class="bg-slate-950 border border-slate-800 rounded-xl px-3 py-2 text-xs text-slate-200 focus:outline-none focus:border-indigo-500"
+              >
+                <option value="TODAS">Todas las facturas</option>
+                <option value="PENDIENTES">Pendientes / Parciales</option>
+                <option value="DOC_SOPORTE">Solo Documento Soporte (DS)</option>
+                <option value="ANULADAS">Anuladas</option>
+              </select>
             </div>
 
-            <div class="flex items-center gap-2 text-xs text-slate-400">
+            <div class="flex flex-wrap items-center gap-2 text-xs text-slate-400">
+              @if (facturasSeleccionadasCount() > 0) {
+                <button
+                  type="button"
+                  (click)="abrirModalProgramarSeleccionadas()"
+                  class="px-3 py-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white font-bold cursor-pointer transition shadow"
+                >
+                  📅 Programar Pago ({{ facturasSeleccionadasCount() }})
+                </button>
+              }
               <span>Registros: <span class="text-indigo-400 font-bold font-mono">{{ facturasFiltradas().length }}</span></span>
             </div>
           </div>
@@ -256,7 +314,8 @@ interface PagoHistorial {
               <table class="w-full text-left text-xs text-slate-300">
                 <thead class="sticky top-0 z-10 bg-slate-950 text-slate-400 uppercase tracking-wider text-[11px] border-b border-slate-800">
                   <tr>
-                    <th class="py-3 px-4">Factura Proveedor</th>
+                    <th class="py-3 px-3 w-8">Sel</th>
+                    <th class="py-3 px-4">Factura / Doc. Soporte</th>
                     <th class="py-3 px-4">Proveedor</th>
                     <th class="py-3 px-4">Emisión / Vencimiento</th>
                     <th class="py-3 px-4 text-right">Total Factura</th>
@@ -268,8 +327,23 @@ interface PagoHistorial {
                 <tbody class="divide-y divide-slate-800/60">
                   @for (cxp of facturasPaginadas(); track cxp.id) {
                     <tr class="hover:bg-slate-800/30 transition">
+                      <td class="py-3 px-3">
+                        @if (cxp.saldo_pendiente > 0 && cxp.estado !== 'ANULADA') {
+                          <input
+                            type="checkbox"
+                            [checked]="estaFacturaSeleccionada(cxp.id)"
+                            (change)="toggleSeleccionFactura(cxp.id)"
+                            class="cursor-pointer"
+                          />
+                        }
+                      </td>
                       <td class="py-3 px-4 font-mono font-bold text-white">
                         {{ cxp.numero_factura_proveedor }}
+                        @if (cxp.es_documento_soporte) {
+                          <span class="ml-1 px-1.5 py-0.5 rounded bg-cyan-500/20 text-cyan-300 border border-cyan-500/30 text-[10px]">
+                            {{ cxp.numero_documento_soporte || 'DOC SOPORTE' }}
+                          </span>
+                        }
                         <span *ngIf="cxp.asiento?.numero_comprobante" class="block text-[10px] text-indigo-400 font-mono font-semibold">
                           {{ cxp.asiento?.numero_comprobante }}
                         </span>
@@ -323,6 +397,15 @@ interface PagoHistorial {
                         <button
                           *ngIf="cxp.saldo_pendiente > 0 && cxp.estado !== 'ANULADA'"
                           type="button"
+                          (click)="abrirModalCruzarAnticipoCxp(cxp)"
+                          class="px-2.5 py-1 text-xs font-semibold bg-amber-600/20 hover:bg-amber-600 text-amber-300 hover:text-white rounded-lg border border-amber-500/30 transition cursor-pointer"
+                          title="Cruzar saldo disponible de Anticipos a Proveedores (133005)"
+                        >
+                          Anticipo 133005
+                        </button>
+                        <button
+                          *ngIf="cxp.saldo_pendiente > 0 && cxp.estado !== 'ANULADA'"
+                          type="button"
                           (click)="abrirModalNotaCredito(cxp)"
                           class="px-2.5 py-1 text-xs font-semibold bg-indigo-600/30 hover:bg-indigo-600 text-indigo-300 hover:text-white rounded-lg border border-indigo-500/40 transition cursor-pointer"
                           title="Registrar Nota Crédito de Proveedor / Devolución"
@@ -348,7 +431,7 @@ interface PagoHistorial {
                     </tr>
                   } @empty {
                     <tr>
-                      <td colspan="7" class="py-12 text-center text-slate-500 text-xs">
+                      <td colspan="8" class="py-12 text-center text-slate-500 text-xs">
                         No se encontraron facturas coincidentes con la búsqueda.
                       </td>
                     </tr>
@@ -798,6 +881,86 @@ interface PagoHistorial {
             </div>
           }
         </div>
+      }
+
+      <!-- ========================================================================= -->
+      <!-- PESTAÑA 5: NOTAS CRÉDITO DE PROVEEDORES & DEVOLUCIONES (Pilar 2)         -->
+      <!-- ========================================================================= -->
+      @if (pestanaCxp() === 'notas_credito') {
+        <div class="space-y-4">
+          <div class="flex items-center justify-between">
+            <div>
+              <h3 class="text-sm font-bold text-white">Notas Crédito Emitidas a Proveedores (NC-CXP)</h3>
+              <p class="text-xs text-slate-400">Devoluciones y ajustes financieros aplicados contra facturas CxP con asiento de reversión (AJU) e impresión formal.</p>
+            </div>
+            <button type="button" (click)="cargarNotasCreditoEmpresa()" class="px-3.5 py-1.5 bg-slate-800 hover:bg-slate-700 text-slate-200 rounded-xl text-xs font-semibold cursor-pointer">
+              🔄 Actualizar
+            </button>
+          </div>
+
+          <div class="rounded-2xl border border-slate-800 bg-slate-900 overflow-x-auto shadow-xl">
+            <table class="w-full text-left text-xs text-slate-300">
+              <thead class="bg-slate-950 text-slate-400 uppercase text-[11px] border-b border-slate-800">
+                <tr>
+                  <th class="p-3">N° Nota Crédito</th>
+                  <th class="p-3">Fecha</th>
+                  <th class="p-3">Factura Origen</th>
+                  <th class="p-3">Proveedor</th>
+                  <th class="p-3 text-right">Subtotal Rev.</th>
+                  <th class="p-3 text-right">IVA Rev.</th>
+                  <th class="p-3 text-right">Ret. Rev.</th>
+                  <th class="p-3 text-right">Total Acreditado</th>
+                  <th class="p-3">Motivo</th>
+                  <th class="p-3 text-right">Impresión</th>
+                </tr>
+              </thead>
+              <tbody class="divide-y divide-slate-800/60">
+                @for (nc of notasCreditoLista(); track nc.id) {
+                  <tr class="hover:bg-slate-800/30">
+                    <td class="p-3 font-mono font-bold text-indigo-300">
+                      {{ nc.numero_nota }}
+                      @if (nc.asiento?.numero_comprobante) {
+                        <div class="text-[10px] text-slate-400">{{ nc.asiento.numero_comprobante }}</div>
+                      }
+                    </td>
+                    <td class="p-3 font-mono text-slate-300">{{ nc.fecha_nota }}</td>
+                    <td class="p-3 font-mono text-white">{{ nc.cuenta_por_pagar?.numero_factura_proveedor || 'N/A' }}</td>
+                    <td class="p-3">{{ nc.tercero?.razon_social || nc.tercero?.nombre_completo || 'Proveedor' }}</td>
+                    <td class="p-3 text-right font-mono">{{ nc.subtotal_reversado | currency:'COP':'symbol-narrow':'1.0-0' }}</td>
+                    <td class="p-3 text-right font-mono text-amber-300">{{ nc.iva_reversado | currency:'COP':'symbol-narrow':'1.0-0' }}</td>
+                    <td class="p-3 text-right font-mono text-rose-300">{{ nc.retenciones_reversadas | currency:'COP':'symbol-narrow':'1.0-0' }}</td>
+                    <td class="p-3 text-right font-mono font-bold text-emerald-400">{{ nc.total_reversado | currency:'COP':'symbol-narrow':'1.0-0' }}</td>
+                    <td class="p-3 max-w-[200px] truncate">{{ nc.motivo }}</td>
+                    <td class="p-3 text-right">
+                      <button
+                        type="button"
+                        (click)="abrirModalImprimirNotaCredito(nc)"
+                        class="px-2.5 py-1 bg-slate-800 hover:bg-slate-700 text-slate-200 rounded-lg border border-slate-700 text-xs font-semibold cursor-pointer"
+                      >
+                        🖨️ Imprimir NC
+                      </button>
+                    </td>
+                  </tr>
+                } @empty {
+                  <tr>
+                    <td colspan="10" class="p-8 text-center text-slate-500">No se han registrado notas crédito de proveedores aún.</td>
+                  </tr>
+                }
+              </tbody>
+            </table>
+          </div>
+        </div>
+      }
+
+      <!-- ========================================================================= -->
+      <!-- PESTAÑA 6: PROGRAMADOR DE PAGOS Y ANTICIPOS DESDE CXP                     -->
+      <!-- ========================================================================= -->
+      @if (pestanaCxp() === 'programador') {
+        <app-programador-pagos
+          [cuentasBancarias]="cuentasBancariasCompletas()"
+          [terceros]="proveedores()"
+          [cuentasPuc]="cuentasPucCompletas()"
+        />
       }
 
       <!-- Modal Causar Factura CxP -->
@@ -1679,6 +1842,77 @@ interface PagoHistorial {
         </div>
       }
 
+      <!-- Modal Programar Facturas Seleccionadas desde CxP -->
+      @if (modalProgramarCxpAbierto()) {
+        <div class="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/75 backdrop-blur-sm">
+          <div class="bg-slate-900 border border-slate-700 rounded-2xl max-w-lg w-full p-6 space-y-4 shadow-2xl text-xs">
+            <div class="flex items-center justify-between border-b border-slate-800 pb-3">
+              <h3 class="text-base font-bold text-white">📅 Enviar {{ facturasSeleccionadasCount() }} Facturas al Programador de Pagos</h3>
+              <button type="button" (click)="modalProgramarCxpAbierto.set(false)" class="text-slate-400 hover:text-white cursor-pointer text-lg">✕</button>
+            </div>
+            <div class="space-y-3">
+              <div>
+                <label class="block font-semibold text-slate-300 mb-1">Banco Origen del Giro *</label>
+                <select [(ngModel)]="loteRapidoCxp.cuenta_banco_id" class="w-full bg-slate-950 border border-slate-800 rounded-xl px-3 py-2 text-white">
+                  <option value="">-- Seleccionar Cuenta Bancaria --</option>
+                  @for (b of cuentasBancariasCompletas(); track b.id) {
+                    @if (b.cuenta_puc?.id) {
+                      <option [value]="b.cuenta_puc!.id">{{ b.banco_nombre }} ({{ b.cuenta_puc!.codigo }})</option>
+                    }
+                  }
+                </select>
+              </div>
+              <div>
+                <label class="block font-semibold text-slate-300 mb-1">Fecha Programada *</label>
+                <input type="date" [(ngModel)]="loteRapidoCxp.fecha_programada" class="w-full bg-slate-950 border border-slate-800 rounded-xl px-3 py-2 text-white" />
+              </div>
+              <label class="flex items-center gap-2 text-slate-200 cursor-pointer">
+                <input type="checkbox" [(ngModel)]="loteRapidoCxp.enviar_a_aprobacion" />
+                <span>Enviar inmediatamente a aprobación gerencial</span>
+              </label>
+            </div>
+            <div class="flex justify-end gap-2 pt-2 border-t border-slate-800">
+              <button type="button" (click)="modalProgramarCxpAbierto.set(false)" class="px-4 py-2 bg-slate-800 text-slate-300 rounded-xl cursor-pointer">Cancelar</button>
+              <button type="button" (click)="confirmarProgramarSeleccionadas()" class="px-4 py-2 bg-emerald-600 hover:bg-emerald-500 text-white font-bold rounded-xl cursor-pointer">✅ Crear Lote PP-XXXX</button>
+            </div>
+          </div>
+        </div>
+      }
+
+      <!-- Modal Cruzar Anticipo 133005 directo en CxP -->
+      @if (facturaCruzarAnticipo(); as fc) {
+        <div class="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/75 backdrop-blur-sm">
+          <div class="bg-slate-900 border border-slate-700 rounded-2xl max-w-lg w-full p-6 space-y-4 shadow-2xl text-xs">
+            <div class="flex items-center justify-between border-b border-slate-800 pb-3">
+              <h3 class="text-base font-bold text-white">🔗 Cruzar Anticipo 133005 → {{ fc.numero_factura_proveedor }}</h3>
+              <button type="button" (click)="facturaCruzarAnticipo.set(null)" class="text-slate-400 hover:text-white cursor-pointer text-lg">✕</button>
+            </div>
+            @if (anticiposDisponiblesProv().length === 0) {
+              <div class="p-4 bg-slate-950 border border-slate-800 rounded-xl text-slate-400 text-center">
+                Este proveedor no tiene anticipos disponibles (PUC 133005). Puedes registrar uno en la pestaña <strong>📅 Programador de Pagos & Anticipos</strong>.
+              </div>
+            } @else {
+              <div class="space-y-3">
+                <select [(ngModel)]="cruceCxpForm.anticipo_id" (ngModelChange)="alSeleccionarAnticipoParaCruce($event)" class="w-full bg-slate-950 border border-slate-800 rounded-xl px-3 py-2 text-white">
+                  <option value="">-- Seleccionar Anticipo Disponible --</option>
+                  @for (a of anticiposDisponiblesProv(); track a.id) {
+                    <option [value]="a.id">{{ a.numero_anticipo }} | Disponible: {{ a.saldo_disponible | currency:'COP':'symbol-narrow':'1.0-0' }}</option>
+                  }
+                </select>
+                <div class="grid grid-cols-2 gap-2">
+                  <input type="date" [(ngModel)]="cruceCxpForm.fecha_cruce" class="bg-slate-950 border border-slate-800 rounded-xl px-3 py-2 text-white" />
+                  <input type="number" min="0.01" [(ngModel)]="cruceCxpForm.monto_aplicar" placeholder="Monto aplicar" class="bg-slate-950 border border-slate-800 rounded-xl px-3 py-2 text-emerald-300 text-right font-mono" />
+                </div>
+                <div class="flex justify-end gap-2 pt-2 border-t border-slate-800">
+                  <button type="button" (click)="facturaCruzarAnticipo.set(null)" class="px-4 py-2 bg-slate-800 text-slate-300 rounded-xl cursor-pointer">Cancelar</button>
+                  <button type="button" (click)="ejecutarCruceAnticipoDirecto()" class="px-4 py-2 bg-emerald-600 hover:bg-emerald-500 text-white font-bold rounded-xl cursor-pointer">✅ Aplicar Cruce (AJU)</button>
+                </div>
+              </div>
+            }
+          </div>
+        </div>
+      }
+
       <!-- Modal Nota Crédito CxP -->
       @if (notaCreditoFactura(); as ncf) {
         <div class="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/75 backdrop-blur-sm">
@@ -1728,7 +1962,7 @@ interface PagoHistorial {
   `,
 })
 export class CxpAdminComponent implements OnInit {
-  pestanaCxp = signal<'facturas' | 'estado_cuenta' | 'extracto' | 'edades'>('facturas');
+  pestanaCxp = signal<'facturas' | 'estado_cuenta' | 'extracto' | 'edades' | 'notas_credito' | 'programador'>('facturas');
 
   // Paginación Reactiva
   readonly paginaFacturas = signal(1);
@@ -1755,6 +1989,20 @@ export class CxpAdminComponent implements OnInit {
 
   metodosPago = signal<ParametroItem[]>([]);
   tiposPasivo = signal<ParametroItem[]>([]);
+  cuentasBancariasCompletas = signal<CuentaBancariaItem[]>([]);
+  cuentasPucCompletas = signal<CuentaPucLookupItem[]>([]);
+  notasCreditoLista = signal<any[]>([]);
+  filtroEspecialCxp = 'TODAS';
+  seleccionadasCxp = signal<Record<string, boolean>>({});
+  modalProgramarCxpAbierto = signal(false);
+  loteRapidoCxp = {
+    cuenta_banco_id: '',
+    fecha_programada: new Date().toISOString().slice(0, 10),
+    enviar_a_aprobacion: true,
+  };
+  facturaCruzarAnticipo = signal<CuentaPorPagarItem | null>(null);
+  anticiposDisponiblesProv = signal<any[]>([]);
+  cruceCxpForm = { anticipo_id: '', monto_aplicar: 0, fecha_cruce: new Date().toISOString().slice(0, 10) };
   previewImpuestos = signal<any | null>(null);
   notaCreditoFactura = signal<CuentaPorPagarItem | null>(null);
   ncForm = {
@@ -1857,15 +2105,39 @@ export class CxpAdminComponent implements OnInit {
   private http = inject(HttpClient);
   readonly authService = inject(AuthService);
   private parametrosService = inject(ParametrosService);
+  private tesoreriaService = inject(TesoreriaService);
+  private pasivosService = inject(PasivosService);
   private notificationService = inject(NotificationService);
+
+  facturasSeleccionadasCount(): number {
+    return Object.keys(this.seleccionadasCxp()).filter((k) => this.seleccionadasCxp()[k]).length;
+  }
+
+  estaFacturaSeleccionada(id: string): boolean {
+    return !!this.seleccionadasCxp()[id];
+  }
+
+  toggleSeleccionFactura(id: string): void {
+    this.seleccionadasCxp.update((curr) => ({ ...curr, [id]: !curr[id] }));
+  }
 
   // Filtros reactivos
   facturasFiltradas(): CuentaPorPagarItem[] {
     const q = this.busquedaFactura.toLowerCase().trim();
-    if (!q) return this.facturas();
     return this.facturas().filter((f) => {
+      if (this.filtroEspecialCxp === 'PENDIENTES' && !(f.saldo_pendiente > 0 && f.estado !== 'ANULADA')) {
+        return false;
+      }
+      if (this.filtroEspecialCxp === 'DOC_SOPORTE' && !f.es_documento_soporte) {
+        return false;
+      }
+      if (this.filtroEspecialCxp === 'ANULADAS' && f.estado !== 'ANULADA') {
+        return false;
+      }
+      if (!q) return true;
       return (
         (f.numero_factura_proveedor && f.numero_factura_proveedor.toLowerCase().includes(q)) ||
+        (f.numero_documento_soporte && f.numero_documento_soporte.toLowerCase().includes(q)) ||
         (f.tercero?.nombre_completo && f.tercero.nombre_completo.toLowerCase().includes(q)) ||
         (f.tercero?.numero_identificacion && f.tercero.numero_identificacion.toLowerCase().includes(q)) ||
         (f.asiento?.numero_comprobante && f.asiento.numero_comprobante.toLowerCase().includes(q))
@@ -1878,12 +2150,18 @@ export class CxpAdminComponent implements OnInit {
       const lineas = item.asiento?.lineas || [];
       const totalDeb = lineas.reduce((acc, l) => acc + Number(l.debito || 0), 0);
       const totalCred = lineas.reduce((acc, l) => acc + Number(l.credito || 0), 0);
+      const esDs = Boolean(item.es_documento_soporte);
 
       this.documentoCxpParaImprimir.set({
         tipo: 'CAUSACION',
-        titulo: 'COMPROBANTE FORMAL DE CAUSACIÓN CONTABLE (CAU)',
-        etiqueta: 'COMPROBANTE CAU',
-        consecutivo: item.asiento?.numero_comprobante || `CAU-${item.numero_factura_proveedor}`,
+        titulo: esDs
+          ? 'DOCUMENTO SOPORTE EN ADQUISICIONES A NO OBLIGADOS A FACTURAR'
+          : 'COMPROBANTE FORMAL DE CAUSACIÓN CONTABLE (CAU)',
+        etiqueta: esDs ? 'DOC. SOPORTE DIAN' : 'COMPROBANTE CAU',
+        consecutivo:
+          (esDs && item.numero_documento_soporte) ||
+          item.asiento?.numero_comprobante ||
+          `CAU-${item.numero_factura_proveedor}`,
         fecha: item.fecha_emision,
         numeroFactura: item.numero_factura_proveedor,
         fechaVencimiento: item.fecha_vencimiento,
@@ -1897,6 +2175,7 @@ export class CxpAdminComponent implements OnInit {
         lineasContables: lineas,
         totalDebito: totalDeb > 0 ? totalDeb : item.total_factura,
         totalCredito: totalCred > 0 ? totalCred : item.total_factura,
+        estado: item.estado,
       });
     };
 
@@ -2002,6 +2281,146 @@ export class CxpAdminComponent implements OnInit {
       next: (tps) => this.tiposPasivo.set((tps || []).filter((t) => t.activo)),
       error: () => {},
     });
+
+    this.cargarNotasCreditoEmpresa();
+    this.tesoreriaService.listarCuentasBancarias().subscribe({
+      next: (cbs) => this.cuentasBancariasCompletas.set(cbs || []),
+      error: () => {},
+    });
+    this.http
+      .get<CuentaPucLookupItem[]>(`http://localhost:3000/api/v1/puc/auxiliares?empresa_id=${emp.empresa_id}`)
+      .subscribe({
+        next: (pucs) => this.cuentasPucCompletas.set(pucs || []),
+        error: () => {},
+      });
+  }
+
+  cargarNotasCreditoEmpresa(): void {
+    const emp = this.authService.empresaActiva();
+    if (!emp) return;
+    this.http
+      .get<any[]>(`http://localhost:3000/api/v1/cxp/notas-credito?empresa_id=${emp.empresa_id}`)
+      .subscribe({
+        next: (ncs) => this.notasCreditoLista.set(ncs || []),
+        error: () => {},
+      });
+  }
+
+  abrirModalImprimirNotaCredito(nc: any): void {
+    const lineas = nc.asiento?.lineas || [];
+    const totalDeb = lineas.reduce((acc: number, l: any) => acc + Number(l.debito || 0), 0);
+    const totalCred = lineas.reduce((acc: number, l: any) => acc + Number(l.credito || 0), 0);
+    this.documentoCxpParaImprimir.set({
+      tipo: 'CAUSACION',
+      titulo: 'NOTA CRÉDITO A PROVEEDOR / DEVOLUCIÓN (NC-CXP)',
+      etiqueta: 'NOTA CRÉDITO CXP',
+      consecutivo: nc.numero_nota,
+      fecha: nc.fecha_nota,
+      numeroFactura: nc.cuenta_por_pagar?.numero_factura_proveedor || 'N/A',
+      asientoContable: nc.asiento?.numero_comprobante,
+      proveedor: nc.tercero,
+      glosa: nc.motivo,
+      subtotal: nc.subtotal_reversado,
+      impuestos: Number(nc.iva_reversado || 0) - Number(nc.retenciones_reversadas || 0),
+      total: nc.total_reversado,
+      saldoPendiente: 0,
+      lineasContables: lineas,
+      totalDebito: totalDeb > 0 ? totalDeb : nc.total_reversado,
+      totalCredito: totalCred > 0 ? totalCred : nc.total_reversado,
+    });
+  }
+
+  abrirModalProgramarSeleccionadas(): void {
+    const firstBank = this.cuentasBancariasCompletas().find((b) => b.cuenta_puc?.id)?.cuenta_puc?.id || '';
+    this.loteRapidoCxp = {
+      cuenta_banco_id: firstBank,
+      fecha_programada: new Date().toISOString().slice(0, 10),
+      enviar_a_aprobacion: true,
+    };
+    this.modalProgramarCxpAbierto.set(true);
+  }
+
+  confirmarProgramarSeleccionadas(): void {
+    if (!this.loteRapidoCxp.cuenta_banco_id) {
+      this.notificationService.warning('Selecciona una cuenta bancaria origen.');
+      return;
+    }
+    const selMap = this.seleccionadasCxp();
+    const seleccionadas = this.facturas().filter((f) => selMap[f.id] && f.saldo_pendiente > 0 && f.estado !== 'ANULADA');
+    if (seleccionadas.length === 0) return;
+
+    this.pasivosService
+      .crearProgramacion({
+        fecha_programada: this.loteRapidoCxp.fecha_programada,
+        cuenta_banco_id: this.loteRapidoCxp.cuenta_banco_id,
+        metodo_pago: 'TRANSFERENCIA',
+        enviar_a_aprobacion: this.loteRapidoCxp.enviar_a_aprobacion,
+        lineas: seleccionadas.map((f) => ({
+          tipo_origen: 'CXP',
+          referencia_id: f.id,
+          tercero_id: f.tercero?.id,
+          descripcion: `Factura ${f.numero_factura_proveedor} - ${f.tercero?.nombre_completo || ''}`,
+          fecha_vencimiento: f.fecha_vencimiento,
+          monto_programado: Number(f.saldo_pendiente),
+          descuento_pronto_pago: 0,
+        })),
+      })
+      .subscribe({
+        next: (lote) => {
+          this.notificationService.success(`Lote ${lote.codigo_programacion} creado con ${seleccionadas.length} facturas.`);
+          this.seleccionadasCxp.set({});
+          this.modalProgramarCxpAbierto.set(false);
+          this.pestanaCxp.set('programador');
+        },
+        error: (e) => this.notificationService.error(e?.error?.message || 'Error creando lote de pago'),
+      });
+  }
+
+  abrirModalCruzarAnticipoCxp(cxp: CuentaPorPagarItem): void {
+    this.facturaCruzarAnticipo.set(cxp);
+    this.cruceCxpForm = { anticipo_id: '', monto_aplicar: Number(cxp.saldo_pendiente || 0), fecha_cruce: new Date().toISOString().slice(0, 10) };
+    this.pasivosService.listarAnticipos().subscribe({
+      next: (list) => {
+        const disp = (list || []).filter(
+          (a) => a.tercero_id === cxp.tercero?.id && Number(a.saldo_disponible) > 0 && a.estado !== 'ANULADO',
+        );
+        this.anticiposDisponiblesProv.set(disp);
+        if (disp.length > 0) {
+          this.cruceCxpForm.anticipo_id = disp[0].id;
+          this.cruceCxpForm.monto_aplicar = Math.min(Number(cxp.saldo_pendiente), Number(disp[0].saldo_disponible));
+        }
+      },
+    });
+  }
+
+  alSeleccionarAnticipoParaCruce(antId: string): void {
+    const ant = this.anticiposDisponiblesProv().find((a) => a.id === antId);
+    const fc = this.facturaCruzarAnticipo();
+    if (ant && fc) {
+      this.cruceCxpForm.monto_aplicar = Math.min(Number(fc.saldo_pendiente), Number(ant.saldo_disponible));
+    }
+  }
+
+  ejecutarCruceAnticipoDirecto(): void {
+    const fc = this.facturaCruzarAnticipo();
+    if (!fc || !this.cruceCxpForm.anticipo_id || Number(this.cruceCxpForm.monto_aplicar) <= 0) {
+      this.notificationService.warning('Selecciona anticipo y monto válido.');
+      return;
+    }
+    this.pasivosService
+      .cruzarAnticipo(this.cruceCxpForm.anticipo_id, {
+        cuenta_por_pagar_id: fc.id,
+        monto_aplicar: Number(this.cruceCxpForm.monto_aplicar),
+        fecha_cruce: this.cruceCxpForm.fecha_cruce,
+      })
+      .subscribe({
+        next: () => {
+          this.notificationService.success('Anticipo 133005 cruzado contra la factura.');
+          this.facturaCruzarAnticipo.set(null);
+          this.cargarDatos();
+        },
+        error: (e) => this.notificationService.error(e?.error?.message || 'Error cruzando anticipo'),
+      });
   }
 
   sembrarConceptos(): void {

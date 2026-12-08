@@ -744,9 +744,9 @@ export class TablasMaestrasComponent implements OnInit {
     },
     {
       id: 'tributario',
-      nombre: 'Tributario & Impuestos DIAN',
+      nombre: 'Global: UVT & Reglas Tributarias',
       icono: '⚖️',
-      descripcion: 'Valor UVT anual, tarifas y topes de IVA, Retefuente, ReteICA y ReteIVA',
+      descripcion: 'Parámetro global UVT anual (transversal a Nómina, Compras, CxP, Ventas e Impuestos) y tarifas DIAN',
     },
     {
       id: 'pasivos',
@@ -874,9 +874,9 @@ export class TablasMaestrasComponent implements OnInit {
     {
       id: 'reglas-impuestos',
       grupoId: 'tributario',
-      nombre: 'Reglas de Impuestos & UVT',
-      descripcion: 'Tarifas (%), bases mínimas dinámicas en UVT y cuentas PUC de retenciones e IVA',
-      icono: '⚖️',
+      nombre: 'UVT Global & Reglas de Impuestos',
+      descripcion: 'UVT oficial transversal del sistema, tarifas (%) y bases mínimas para Compras, Ventas, CxP y Nómina',
+      icono: '📏',
     },
     {
       id: 'tipos-pasivo-obligacion',
@@ -928,6 +928,14 @@ export class TablasMaestrasComponent implements OnInit {
   }
 
   ngOnInit(): void {
+    this.route.queryParamMap.subscribe((params) => {
+      const qp = params.get('catalogo') as CatalogoTipo | null;
+      if (qp && this.catalogos.some((c) => c.id === qp)) {
+        this.catalogoActivo = qp;
+        this.filtroTabla = '';
+        this.cargarDatos();
+      }
+    });
     const qp = this.route.snapshot.queryParamMap.get('catalogo') as CatalogoTipo | null;
     if (qp && this.catalogos.some((c) => c.id === qp)) {
       this.catalogoActivo = qp;

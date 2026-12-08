@@ -2,6 +2,7 @@ import { Component, OnInit, computed, inject, input, signal } from '@angular/cor
 import { CommonModule } from '@angular/common';
 import { FormsModule } from '@angular/forms';
 import { HttpClient } from '@angular/common/http';
+import { ActivatedRoute } from '@angular/router';
 import { environment } from '../../../../environments/environment';
 import { PasivosService } from '../../../core/services/pasivos.service';
 import { AuthService } from '../../../core/services/auth.service';
@@ -579,6 +580,7 @@ export class ProgramadorPagosComponent implements OnInit {
   private readonly parametrosService = inject(ParametrosService);
   private readonly notif = inject(NotificationService);
   private readonly http = inject(HttpClient);
+  private readonly route = inject(ActivatedRoute);
 
   readonly subtab = signal<'agenda' | 'lotes' | 'recurrentes' | 'anticipos'>('agenda');
   readonly guardando = signal(false);
@@ -647,6 +649,12 @@ export class ProgramadorPagosComponent implements OnInit {
   modalPucTarget = signal<'rec_gasto' | 'rec_pasivo' | 'anticipo'>('rec_gasto');
 
   ngOnInit(): void {
+    this.route.queryParamMap.subscribe((params) => {
+      const sub = params.get('sub');
+      if (sub === 'agenda' || sub === 'lotes' || sub === 'recurrentes' || sub === 'anticipos') {
+        this.subtab.set(sub);
+      }
+    });
     this.cargarTodo();
   }
 
