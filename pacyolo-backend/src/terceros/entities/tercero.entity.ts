@@ -117,6 +117,9 @@ export class Tercero {
   @Column({ type: 'boolean', default: false })
   es_autorretenedor: boolean;
 
+  @Column({ type: 'boolean', default: false })
+  es_regimen_simple: boolean;
+
   @Column({ type: 'varchar', length: 10, nullable: true })
   actividad_economica_ciiu: string;
 

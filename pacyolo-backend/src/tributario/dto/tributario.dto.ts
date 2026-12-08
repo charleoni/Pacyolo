@@ -1,4 +1,5 @@
 import {
+  IsArray,
   IsBoolean,
   IsDateString,
   IsEnum,
@@ -9,9 +10,11 @@ import {
   IsString,
   IsUUID,
   Max,
+  MaxLength,
   Min,
 } from 'class-validator';
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
+import { GrupoActividadRst } from '../entities/tributario.entity.js';
 
 export class UpsertMapeoExogenaDto {
   @ApiProperty()
@@ -245,4 +248,123 @@ export class AnularDeclaracionDto {
   @IsString()
   @IsNotEmpty()
   motivo: string;
+}
+
+export class UpsertTarifaRstDto {
+  @ApiProperty()
+  @IsUUID()
+  empresa_id: string;
+
+  @ApiProperty({ example: 'RST-G1-T1' })
+  @IsString()
+  @IsNotEmpty()
+  @MaxLength(40)
+  codigo: string;
+
+  @ApiProperty({ enum: GrupoActividadRst })
+  @IsEnum(GrupoActividadRst)
+  grupo_actividad: GrupoActividadRst;
+
+  @ApiProperty({ example: 'Grupo 1: Tiendas pequeñas, minimercados y peluquerías (0 - 6.000 UVT)' })
+  @IsString()
+  @IsNotEmpty()
+  @MaxLength(220)
+  descripcion: string;
+
+  @ApiProperty({ example: 0 })
+  @IsNumber()
+  @Min(0)
+  uvt_desde: number;
+
+  @ApiProperty({ example: 6000 })
+  @IsNumber()
+  @Min(1)
+  uvt_hasta: number;
+
+  @ApiProperty({ example: 1.2 })
+  @IsNumber()
+  @Min(0)
+  @Max(30)
+  tarifa_consolidada_pct: number;
+
+  @ApiPropertyOptional({ default: true })
+  @IsOptional()
+  @IsBoolean()
+  activo?: boolean;
+}
+
+export class LiquidarRst2593Dto {
+  @ApiProperty()
+  @IsUUID()
+  empresa_id: string;
+
+  @ApiProperty({ example: 2026 })
+  @IsInt()
+  @Min(2020)
+  @Max(2100)
+  anio: number;
+
+  @ApiProperty({ example: 1, description: 'Bimestre 1..6' })
+  @IsInt()
+  @Min(1)
+  @Max(6)
+  bimestre: number;
+
+  @ApiProperty({ enum: GrupoActividadRst })
+  @IsEnum(GrupoActividadRst)
+  grupo_actividad: GrupoActividadRst;
+
+  @ApiPropertyOptional({ example: 0, description: 'Descuento aportes pensión a cargo del empleador (Art. 903 ET)' })
+  @IsOptional()
+  @IsNumber()
+  @Min(0)
+  descuento_pension_empleador?: number;
+
+  @ApiPropertyOptional({ example: 0, description: 'Descuento 0.5% ventas por medios electrónicos / GMF' })
+  @IsOptional()
+  @IsNumber()
+  @Min(0)
+  descuento_bancarizacion?: number;
+
+  @ApiPropertyOptional({ default: false })
+  @IsOptional()
+  @IsBoolean()
+  contabilizar_anticipo?: boolean;
+
+  @ApiPropertyOptional()
+  @IsOptional()
+  @IsDateString()
+  fecha_cierre?: string;
+
+  @ApiPropertyOptional()
+  @IsOptional()
+  @IsUUID()
+  cuenta_gasto_id?: string;
+
+  @ApiPropertyOptional()
+  @IsOptional()
+  @IsUUID()
+  cuenta_pasivo_id?: string;
+}
+
+export class EnviarCertificadosMasivoDto {
+  @ApiProperty()
+  @IsUUID()
+  empresa_id: string;
+
+  @ApiProperty({ example: 2026 })
+  @IsInt()
+  @Min(2020)
+  @Max(2100)
+  anio: number;
+
+  @ApiProperty({ enum: ['RETEFUENTE', 'RETEIVA', 'RETEICA', 'FORMULARIO_220'] })
+  @IsEnum(['RETEFUENTE', 'RETEIVA', 'RETEICA', 'FORMULARIO_220'])
+  tipo: 'RETEFUENTE' | 'RETEIVA' | 'RETEICA' | 'FORMULARIO_220';
+
+  @ApiPropertyOptional({ type: [String], description: 'Opcional: IDs específicos de terceros/empleados; si se omite envía a todos con email.' })
+  @IsOptional()
+  @IsArray()
+  @IsUUID('4', { each: true })
+  tercero_ids?: string[];
 }

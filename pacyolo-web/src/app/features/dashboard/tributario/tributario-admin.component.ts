@@ -9,7 +9,9 @@ import { NotificationService } from '../../../core/services/notification.service
 import { PucLookupModalComponent, CuentaPucLookupItem } from '../../../shared/components/puc-lookup-modal.component';
 import { TerceroLookupModalComponent, TerceroItem } from '../../../shared/components/tercero-lookup-modal.component';
 import { PreAuditoriaTributariaComponent } from './pre-auditoria-tributaria.component';
+import { RstPanelComponent } from './rst-panel.component';
 import { imprimirElementoAislado } from '../../../core/utils/print.util';
+import { exportarXlsxMultiHoja } from '../../../core/utils/export.util';
 import { environment } from '../../../../environments/environment';
 
 @Component({
@@ -22,6 +24,7 @@ import { environment } from '../../../../environments/environment';
     PucLookupModalComponent,
     TerceroLookupModalComponent,
     PreAuditoriaTributariaComponent,
+    RstPanelComponent,
   ],
   template: `
     <div class="space-y-6">
@@ -39,6 +42,7 @@ import { environment } from '../../../../environments/environment';
         <div class="flex flex-wrap gap-2">
           <button (click)="pestana.set('pre_auditoria')" [class]="pestana() === 'pre_auditoria' ? 'bg-rose-600 text-white' : 'bg-slate-800 text-slate-300'" class="px-3.5 py-2 rounded-xl text-xs font-bold cursor-pointer">🩺 Pre-Auditoría</button>
           <button (click)="pestana.set('declaraciones')" [class]="pestana() === 'declaraciones' ? 'bg-indigo-600 text-white' : 'bg-slate-800 text-slate-300'" class="px-3.5 py-2 rounded-xl text-xs font-bold cursor-pointer">📑 Declaraciones</button>
+          <button (click)="pestana.set('rst')" [class]="pestana() === 'rst' ? 'bg-emerald-600 text-white' : 'bg-slate-800 text-slate-300'" class="px-3.5 py-2 rounded-xl text-xs font-bold cursor-pointer">🟢 Régimen Simple (RST)</button>
           <button (click)="pestana.set('exogena')" [class]="pestana() === 'exogena' ? 'bg-indigo-600 text-white' : 'bg-slate-800 text-slate-300'" class="px-3.5 py-2 rounded-xl text-xs font-bold cursor-pointer">📤 Exógena DIAN</button>
           <button (click)="pestana.set('mapeos')" [class]="pestana() === 'mapeos' ? 'bg-indigo-600 text-white' : 'bg-slate-800 text-slate-300'" class="px-3.5 py-2 rounded-xl text-xs font-bold cursor-pointer">🔗 Mapeo PUC DIAN</button>
           <button (click)="pestana.set('certificados')" [class]="pestana() === 'certificados' ? 'bg-emerald-600 text-white' : 'bg-slate-800 text-slate-300'" class="px-3.5 py-2 rounded-xl text-xs font-bold cursor-pointer">📜 Certificados</button>
@@ -57,6 +61,10 @@ import { environment } from '../../../../environments/environment';
       <!-- PESTAÑA 0: PRE-AUDITORÍA TRIBUTARIA -->
       @if (pestana() === 'pre_auditoria') {
         <app-pre-auditoria-tributaria />
+      }
+
+      @if (pestana() === 'rst') {
+        <app-rst-panel (liquidada)="cargarDatos(); pestana.set('declaraciones')" />
       }
 
       <!-- PESTAÑA 1: DECLARACIONES -->
@@ -278,6 +286,7 @@ import { environment } from '../../../../environments/environment';
               <div class="flex gap-2">
                 <button (click)="descargarArchivo(exogenaData()!.xml, 'Exogena_' + exoFormato + '_' + exoAnio + '.xml', 'application/xml')" class="px-3.5 py-2 bg-emerald-600 text-white rounded-xl font-bold cursor-pointer">⬇️ XML Res. 000162</button>
                 <button (click)="descargarArchivo(exogenaData()!.csv, 'Exogena_' + exoFormato + '_' + exoAnio + '.csv', 'text/csv')" class="px-3.5 py-2 bg-slate-800 border border-slate-700 text-slate-200 rounded-xl font-bold cursor-pointer">⬇️ CSV</button>
+                <button (click)="exportarExogenaXlsx()" class="px-3.5 py-2 bg-indigo-600 text-white rounded-xl font-bold cursor-pointer">📊 Excel (.xlsx)</button>
               </div>
             }
           </div>
@@ -466,12 +475,34 @@ import { environment } from '../../../../environments/environment';
                 </select>
               </div>
               <button (click)="generarCertificado()" [disabled]="!terceroCertificado()" class="px-4 py-2 bg-emerald-600 text-white rounded-xl font-bold disabled:opacity-50 cursor-pointer">Generar Certificado</button>
+              <button (click)="enviarCertificadosMasivo()" [disabled]="enviandoMasivoCert()" class="px-4 py-2 bg-indigo-600 hover:bg-indigo-500 disabled:opacity-50 text-white rounded-xl font-bold cursor-pointer">
+                {{ enviandoMasivoCert() ? 'Enviando...' : '📧 Enviar Masivo por Email' }}
+              </button>
             </div>
 
             @if (certificadoData()) {
               <button (click)="imprimirCertificado()" class="px-4 py-2 bg-slate-800 border border-slate-700 text-white rounded-xl font-bold cursor-pointer">🖨️ Imprimir Certificado Formal</button>
             }
           </div>
+
+          @if (resumenEnvioMasivo(); as env) {
+            <div class="bg-slate-950/70 border border-indigo-500/30 rounded-xl p-4 space-y-2">
+              <div class="flex flex-wrap items-center justify-between gap-2">
+                <div class="font-bold text-indigo-300">
+                  📧 Resultado Envío Masivo {{ env.tipo }} ({{ env.anio }}) — Procesados: {{ env.total_procesados }} · SMTP: {{ env.enviados_smtp }} · Simulados sin SMTP: {{ env.simulados_sin_smtp }} · Sin Email: {{ env.sin_email }}
+                </div>
+                <button (click)="resumenEnvioMasivo.set(null)" class="text-slate-400 hover:text-white cursor-pointer">✕</button>
+              </div>
+              <div class="max-h-40 overflow-y-auto divide-y divide-slate-800">
+                @for (r of env.detalle; track r.tercero_id) {
+                  <div class="py-1 flex justify-between text-[11px]">
+                    <span>{{ r.nombre }} ({{ r.email || 'sin correo' }})</span>
+                    <span [class]="r.estado === 'SMTP' ? 'text-emerald-400' : r.estado === 'SIMULADO_SIN_SMTP' ? 'text-amber-300' : 'text-rose-400'">{{ r.estado }}</span>
+                  </div>
+                }
+              </div>
+            </div>
+          }
 
           @if (certificadoData()) {
             <div id="documento-certificado-tributario" class="bg-white text-slate-900 p-8 rounded shadow space-y-5">
@@ -738,7 +769,9 @@ export class TributarioAdminComponent implements OnInit {
   readonly isArray = Array.isArray;
   readonly objectEntries = Object.entries;
 
-  pestana = signal<'pre_auditoria' | 'declaraciones' | 'exogena' | 'mapeos' | 'certificados'>('declaraciones');
+  pestana = signal<'pre_auditoria' | 'declaraciones' | 'rst' | 'exogena' | 'mapeos' | 'certificados'>('declaraciones');
+  enviandoMasivoCert = signal(false);
+  resumenEnvioMasivo = signal<any | null>(null);
 
   declaraciones = signal<any[]>([]);
   declaracionVisor = signal<any | null>(null);
@@ -1086,5 +1119,56 @@ export class TributarioAdminComponent implements OnInit {
 
   imprimirCertificado(): void {
     imprimirElementoAislado('documento-certificado-tributario', 'Certificado Tributario');
+  }
+
+  async enviarCertificadosMasivo(): Promise<void> {
+    const ok = await this.notificaciones.confirm({
+      title: `Envío Masivo ${this.certTipo} (${this.certAnio})`,
+      message: 'Se generará y enviará el certificado tributario a todos los terceros/empleados con movimientos en el año que tengan correo electrónico registrado.',
+      confirmText: 'Enviar ahora',
+      intent: 'info',
+    });
+    if (!ok) return;
+    this.enviandoMasivoCert.set(true);
+    this.tributarioService
+      .enviarCertificadosMasivo({ anio: Number(this.certAnio), tipo: this.certTipo })
+      .subscribe({
+        next: (res) => {
+          this.enviandoMasivoCert.set(false);
+          this.resumenEnvioMasivo.set(res);
+          this.notificaciones.success(
+            `Despacho completado: ${res.total_procesados} procesados (${res.enviados_smtp} SMTP, ${res.simulados_sin_smtp} simulados, ${res.sin_email} sin correo).`,
+          );
+        },
+        error: (err) => {
+          this.enviandoMasivoCert.set(false);
+          this.notificaciones.error('Error en envío masivo', err?.error?.message || err.message);
+        },
+      });
+  }
+
+  exportarExogenaXlsx(): void {
+    const d = this.exogenaData();
+    if (!d?.filas) return;
+    exportarXlsxMultiHoja(`Exogena_${this.exoFormato}_${this.exoAnio}.xlsx`, [
+      {
+        nombre: `Formato_${this.exoFormato}`,
+        encabezados: ['Concepto', 'TDoc', 'Documento', 'DV', 'Nombre / Razón Social', 'País', 'Municipio', 'Valor Principal', 'Retención / Base', 'ReteIVA / Aux'],
+        filas: d.filas.map((f: any) => [
+          f.concepto,
+          f.tipo_documento,
+          f.numero_documento,
+          f.dv || '',
+          f.primer_apellido || f.primer_nombre
+            ? `${f.primer_apellido || ''} ${f.segundo_apellido || ''} ${f.primer_nombre || ''} ${f.otros_nombres || ''}`.trim()
+            : f.razon_social_o_nombre || '',
+          f.pais || '169',
+          f.municipio_dane || '',
+          Number(f.valor_principal || 0),
+          Number(f.valor_retencion_o_iva || 0),
+          Number(f.valor_reteiva || f.auxilio_transporte || 0),
+        ]),
+      },
+    ]);
   }
 }

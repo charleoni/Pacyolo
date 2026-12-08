@@ -3,15 +3,18 @@ import {
   Get,
   Query,
   Request,
+  Res,
   UseGuards,
   BadRequestException,
 } from '@nestjs/common';
+import type { Response } from 'express';
 import { ApiTags, ApiOperation, ApiBearerAuth } from '@nestjs/swagger';
 import { AuthGuard } from '@nestjs/passport';
 import { RolesGuard } from '../auth/roles.guard.js';
 import { Roles } from '../auth/decorators/roles.decorator.js';
 import { RolUsuario } from '../usuarios/enums/rol-usuario.enum.js';
 import { EstadosFinancierosService } from './estados-financieros.service.js';
+import { generarBufferXlsxMultiHoja } from '../common/xlsx.helper.js';
 
 @ApiTags('Los 5 Estados Financieros NIIF (NIC 1 / NIC 7)')
 @ApiBearerAuth()
@@ -162,5 +165,87 @@ export class EstadosFinancierosController {
   ) {
     const { empresaId, inicio, fin } = this.resolverParametros(req, empresaIdQuery, fechaInicio, fechaFin);
     return await this.efService.resultadosPorCentroCostos(empresaId, inicio, fin);
+  }
+
+  @Get('exportar-xlsx')
+  @ApiOperation({ summary: 'Exportar Paquete Completo de Estados Financieros NIIF (.xlsx multi-hoja)' })
+  async exportarPaqueteXlsx(
+    @Request() req: any,
+    @Res() res: Response,
+    @Query('empresa_id') empresaIdQuery?: string,
+    @Query('fecha_inicio') fechaInicio?: string,
+    @Query('fecha_fin') fechaFin?: string,
+  ) {
+    const { empresaId, inicio, fin } = this.resolverParametros(req, empresaIdQuery, fechaInicio, fechaFin);
+    const [esf, eri, flujos, centros] = await Promise.all([
+      this.efService.estadoSituacionFinanciera(empresaId, inicio, fin),
+      this.efService.estadoResultadoIntegral(empresaId, inicio, fin),
+      this.efService.estadoFlujosEfectivo(empresaId, inicio, fin),
+      this.efService.resultadosPorCentroCostos(empresaId, inicio, fin),
+    ]);
+
+    const flattenEsf = (arr: any[], seccion: string) =>
+      (arr || []).map((c: any) => [seccion, c.codigo || '', c.nombre || '', Number(c.saldo ?? c.valor ?? 0)]);
+
+    const buffer = generarBufferXlsxMultiHoja([
+      {
+        nombre: 'Situacion_Financiera',
+        encabezados: ['Sección', 'Código PUC', 'Cuenta', 'Saldo'],
+        filas: [
+          ...flattenEsf((esf as any)?.activo_corriente, 'ACTIVO CORRIENTE'),
+          ...flattenEsf((esf as any)?.activo_no_corriente, 'ACTIVO NO CORRIENTE'),
+          ...flattenEsf((esf as any)?.pasivo_corriente, 'PASIVO CORRIENTE'),
+          ...flattenEsf((esf as any)?.pasivo_no_corriente, 'PASIVO NO CORRIENTE'),
+          ...flattenEsf((esf as any)?.patrimonio, 'PATRIMONIO'),
+          ['RESUMEN', '', 'TOTAL ACTIVOS', Number((esf as any)?.totales?.total_activos || 0)],
+          ['RESUMEN', '', 'TOTAL PASIVO + PATRIMONIO', Number((esf as any)?.totales?.total_pasivo_y_patrimonio || 0)],
+        ],
+      },
+      {
+        nombre: 'Resultado_Integral',
+        encabezados: ['Concepto', 'Valor'],
+        filas: [
+          ['Ingresos Operacionales', Number((eri as any)?.resumen?.ingresos_operacionales || 0)],
+          ['Costos de Venta', Number((eri as any)?.resumen?.costos_venta || 0)],
+          ['Utilidad Bruta', Number((eri as any)?.resumen?.utilidad_bruta || 0)],
+          ['Gastos Administración', Number((eri as any)?.resumen?.gastos_administracion || 0)],
+          ['Gastos Ventas', Number((eri as any)?.resumen?.gastos_ventas || 0)],
+          ['Utilidad Operacional', Number((eri as any)?.resumen?.utilidad_operacional || 0)],
+          ['Utilidad Neta del Ejercicio', Number((eri as any)?.resumen?.utilidad_neta || 0)],
+        ],
+      },
+      {
+        nombre: 'Flujos_Efectivo_NIC7',
+        encabezados: ['Actividad', 'Concepto', 'Valor'],
+        filas: [
+          ['Operación', 'Flujo Neto de Operación (Indirecto)', Number((flujos as any)?.metodo_indirecto?.flujo_operacion || 0)],
+          ['Inversión', 'Flujo de Inversión', Number((flujos as any)?.metodo_indirecto?.flujo_inversion || 0)],
+          ['Financiación', 'Flujo de Financiación', Number((flujos as any)?.metodo_indirecto?.flujo_financiacion || 0)],
+          ['Directo', 'Cobros a Clientes', Number((flujos as any)?.metodo_directo?.cobros_clientes || 0)],
+          ['Directo', 'Pagos a Proveedores/Gastos', Number((flujos as any)?.metodo_directo?.pagos_proveedores || 0)],
+          ['Directo', 'Pagos Nómina', Number((flujos as any)?.metodo_directo?.pagos_nomina || 0)],
+        ],
+      },
+      {
+        nombre: 'Centros_Costo',
+        encabezados: ['Código CC', 'Centro de Costos', 'Ingresos', 'Costos', 'Gastos', 'Resultado Neto', 'Margen %'],
+        filas: (centros?.centros || []).map((c: any) => [
+          c.codigo,
+          c.nombre,
+          c.ingresos,
+          c.costos,
+          c.gastos,
+          c.resultado_neto,
+          c.margen_pct,
+        ]),
+      },
+    ]);
+
+    res.setHeader('Content-Type', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
+    res.setHeader(
+      'Content-Disposition',
+      `attachment; filename="Estados_Financieros_NIIF_${inicio}_a_${fin}.xlsx"`,
+    );
+    res.send(buffer);
   }
 }

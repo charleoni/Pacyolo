@@ -56,6 +56,14 @@ export enum TipoDeclaracionTributaria {
   ICA_TERRITORIAL = 'ICA_TERRITORIAL',
   RETEICA = 'RETEICA',
   PROVISION_RENTA_110 = 'PROVISION_RENTA_110',
+  ANTICIPO_RST_2593 = 'ANTICIPO_RST_2593',
+}
+
+export enum GrupoActividadRst {
+  GRUPO_1_TIENDAS_PELUQUERIAS = 'GRUPO_1_TIENDAS_PELUQUERIAS',
+  GRUPO_2_COMERCIO_SERVICIOS = 'GRUPO_2_COMERCIO_SERVICIOS',
+  GRUPO_3_PROFESIONALES = 'GRUPO_3_PROFESIONALES',
+  GRUPO_4_COMIDAS_TRANSPORTE = 'GRUPO_4_COMIDAS_TRANSPORTE',
 }
 
 export enum EstadoDeclaracionTributaria {
@@ -123,4 +131,49 @@ export class DeclaracionTributaria {
 
   @CreateDateColumn({ type: 'timestamptz' })
   created_at: Date;
+}
+
+@Entity({ name: 'trib_tarifas_rst', schema: 'contabilidad' })
+@Unique(['empresa_id', 'codigo'])
+@Index(['empresa_id', 'grupo_actividad', 'activo'])
+export class TarifaRst {
+  @PrimaryGeneratedColumn('uuid')
+  id: string;
+
+  @Column({ type: 'uuid' })
+  empresa_id: string;
+
+  @ManyToOne(() => Empresa, { onDelete: 'CASCADE' })
+  @JoinColumn({ name: 'empresa_id' })
+  empresa: Empresa;
+
+  @Column({ type: 'varchar', length: 40 })
+  codigo: string;
+
+  @Column({ type: 'enum', enum: GrupoActividadRst })
+  grupo_actividad: GrupoActividadRst;
+
+  @Column({ type: 'varchar', length: 220 })
+  descripcion: string;
+
+  @Column({ type: 'decimal', precision: 12, scale: 2, default: 0 })
+  uvt_desde: number;
+
+  @Column({ type: 'decimal', precision: 12, scale: 2 })
+  uvt_hasta: number;
+
+  @Column({ type: 'decimal', precision: 6, scale: 3 })
+  tarifa_consolidada_pct: number;
+
+  @Column({ type: 'boolean', default: true })
+  activo: boolean;
+
+  @Column({ type: 'boolean', default: false })
+  en_uso: boolean;
+
+  @CreateDateColumn({ type: 'timestamptz' })
+  created_at: Date;
+
+  @UpdateDateColumn({ type: 'timestamptz' })
+  updated_at: Date;
 }

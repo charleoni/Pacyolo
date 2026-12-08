@@ -14,6 +14,7 @@ import { AuthService } from '../../../core/services/auth.service';
 import { NotificationService } from '../../../core/services/notification.service';
 import { PucLookupModalComponent, CuentaPucLookupItem } from '../../../shared/components/puc-lookup-modal.component';
 import { DiferenciaCambioPanelComponent } from './diferencia-cambio-panel.component';
+import { PresupuestosPanelComponent } from './presupuestos-panel.component';
 import { imprimirElementoAislado } from '../../../core/utils/print.util';
 import { exportarCsv } from '../../../core/utils/export.util';
 
@@ -26,6 +27,7 @@ import { exportarCsv } from '../../../core/utils/export.util';
     RouterLink,
     PucLookupModalComponent,
     DiferenciaCambioPanelComponent,
+    PresupuestosPanelComponent,
   ],
   template: `
     <div class="space-y-6">
@@ -76,8 +78,19 @@ import { exportarCsv } from '../../../core/utils/export.util';
           >
             📑 5 Estados Financieros NIIF
           </button>
+          <button
+            (click)="cambiarPestana('presupuestos')"
+            [class]="pestanaActiva() === 'presupuestos' ? 'bg-amber-600 text-white shadow-lg shadow-amber-600/30' : 'bg-slate-800 text-slate-300 hover:bg-slate-700'"
+            class="px-3.5 py-2 rounded-xl text-xs font-bold transition-all cursor-pointer"
+          >
+            📈 Presupuestos vs. Real
+          </button>
         </div>
       </div>
+
+      @if (pestanaActiva() === 'presupuestos') {
+        <app-presupuestos-panel />
+      }
 
       <!-- ========================================================= -->
       <!-- PESTAÑA 1: PERÍODOS CONTABLES & PRE-CIERRE MENSUAL        -->
@@ -853,6 +866,7 @@ import { exportarCsv } from '../../../core/utils/export.util';
               <input type="date" [(ngModel)]="fechaFinFiltro" class="bg-slate-800 border border-slate-700 text-white rounded-xl px-2.5 py-1.5 text-xs font-mono" />
               <button (click)="consultarEF()" class="px-3.5 py-1.5 bg-indigo-600 hover:bg-indigo-500 text-white rounded-xl text-xs font-bold cursor-pointer">Actualizar</button>
               <button (click)="exportarEFCsv()" class="px-3.5 py-1.5 bg-emerald-600/20 hover:bg-emerald-600/30 text-emerald-300 border border-emerald-500/30 rounded-xl text-xs font-bold cursor-pointer">📥 CSV</button>
+              <button (click)="exportarPaqueteEEFFXlsx()" class="px-3.5 py-1.5 bg-emerald-600 hover:bg-emerald-500 text-white rounded-xl text-xs font-bold cursor-pointer">📊 Paquete EEFF (.xlsx)</button>
               <button (click)="imprimirSeccion('area-impresion-ef', 'Estado Financiero NIIF')" class="px-3.5 py-1.5 bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-700 rounded-xl text-xs font-bold cursor-pointer">🖨️ Imprimir EEFF</button>
             </div>
           </div>
@@ -1225,7 +1239,7 @@ export class CierresLibrosAdminComponent implements OnInit {
   readonly fechaHoy = new Date().toLocaleDateString('es-CO');
   readonly empresa = computed(() => this.authService.empresaActiva());
 
-  pestanaActiva = signal<'periodos' | 'cierre_anual' | 'diferencia_cambio' | 'libros' | 'estados_financieros'>('periodos');
+  pestanaActiva = signal<'periodos' | 'cierre_anual' | 'diferencia_cambio' | 'libros' | 'estados_financieros' | 'presupuestos'>('periodos');
   anioSeleccionado = signal<number>(new Date().getFullYear());
   periodos = signal<PeriodoResumenItem[]>([]);
   preCierreActual = signal<PreCierreMensualResult | null>(null);
@@ -1268,7 +1282,7 @@ export class CierresLibrosAdminComponent implements OnInit {
     this.route.queryParamMap.subscribe((q) => {
       const tab = q.get('tab');
       const ef = q.get('ef');
-      if (tab === 'libros' || tab === 'estados_financieros' || tab === 'periodos' || tab === 'cierre_anual' || tab === 'diferencia_cambio') {
+      if (tab === 'libros' || tab === 'estados_financieros' || tab === 'periodos' || tab === 'cierre_anual' || tab === 'diferencia_cambio' || tab === 'presupuestos') {
         this.pestanaActiva.set(tab as any);
       }
       if (ef && ['esf', 'eri', 'ecp', 'efe', 'notas', 'comparativos', 'centro_costos'].includes(ef)) {
@@ -1286,7 +1300,7 @@ export class CierresLibrosAdminComponent implements OnInit {
     return this.mesesNombres[mes] || `Mes ${mes}`;
   }
 
-  cambiarPestana(p: 'periodos' | 'cierre_anual' | 'diferencia_cambio' | 'libros' | 'estados_financieros'): void {
+  cambiarPestana(p: 'periodos' | 'cierre_anual' | 'diferencia_cambio' | 'libros' | 'estados_financieros' | 'presupuestos'): void {
     this.pestanaActiva.set(p);
     if (p === 'cierre_anual') {
       this.cargarHistorialCierres();
@@ -1578,6 +1592,22 @@ export class CierresLibrosAdminComponent implements OnInit {
     } else {
       exportarCsv(`estado_${tipo}.csv`, Array.isArray(d) ? d : [d]);
     }
+  }
+
+  exportarPaqueteEEFFXlsx(): void {
+    this.cierresService
+      .descargarEstadosFinancierosXlsx(this.fechaInicioFiltro, this.fechaFinFiltro)
+      .subscribe({
+        next: (blob) => {
+          const url = URL.createObjectURL(blob);
+          const a = document.createElement('a');
+          a.href = url;
+          a.download = `Estados_Financieros_NIIF_${this.fechaInicioFiltro}_${this.fechaFinFiltro}.xlsx`;
+          a.click();
+          URL.revokeObjectURL(url);
+        },
+        error: (err) => this.notificaciones.error('Error exportando paquete .xlsx', err.error?.message || err.message),
+      });
   }
 
   imprimirSeccion(elementId: string, titulo: string): void {

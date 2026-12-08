@@ -1,18 +1,30 @@
 import { Module, forwardRef } from '@nestjs/common';
 import { TypeOrmModule } from '@nestjs/typeorm';
 import { Asiento, AsientoLinea } from './entities/asiento.entity.js';
+import {
+  AsientoRecurrente,
+  AsientoRecurrenteLinea,
+} from './entities/asiento-recurrente.entity.js';
 import { PucCuenta } from '../puc/entities/puc.entity.js';
 import { AsientosService } from './asientos.service.js';
 import { AsientosController } from './asientos.controller.js';
+import { AsientosRecurrentesService } from './asientos-recurrentes.service.js';
+import { AsientosRecurrentesController } from './asientos-recurrentes.controller.js';
 import { CierresModule } from '../cierres/cierres.module.js';
 
 @Module({
   imports: [
-    TypeOrmModule.forFeature([Asiento, AsientoLinea, PucCuenta]),
+    TypeOrmModule.forFeature([
+      Asiento,
+      AsientoLinea,
+      AsientoRecurrente,
+      AsientoRecurrenteLinea,
+      PucCuenta,
+    ]),
     forwardRef(() => CierresModule),
   ],
-  controllers: [AsientosController],
-  providers: [AsientosService],
-  exports: [AsientosService, TypeOrmModule],
+  controllers: [AsientosRecurrentesController, AsientosController],
+  providers: [AsientosService, AsientosRecurrentesService],
+  exports: [AsientosService, AsientosRecurrentesService, TypeOrmModule],
 })
 export class AsientosModule {}

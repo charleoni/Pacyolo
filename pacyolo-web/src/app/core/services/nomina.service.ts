@@ -204,4 +204,11 @@ export class NominaService {
       empresa_id: this.getEmpresaId(),
     });
   }
+
+  enviarDesprendiblesPeriodo(periodoId: string, detalle_ids?: string[]): Observable<any> {
+    return this.http.post<any>(`${this.apiUrl}/periodos/${periodoId}/enviar-desprendibles`, {
+      empresa_id: this.getEmpresaId(),
+      detalle_ids: detalle_ids && detalle_ids.length > 0 ? detalle_ids : undefined,
+    });
+  }
 }

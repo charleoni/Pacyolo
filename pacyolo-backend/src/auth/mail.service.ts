@@ -85,4 +85,56 @@ export class MailService {
       return false;
     }
   }
+
+  smtpConfigurado(): boolean {
+    const host = this.configService.get<string>('SMTP_HOST');
+    const user = this.configService.get<string>('SMTP_USER');
+    const pass = this.configService.get<string>('SMTP_PASS');
+    return Boolean(host && user && pass);
+  }
+
+  async enviarCorreoCorporativo(params: {
+    emailDestino: string;
+    asunto: string;
+    textoPlano: string;
+    html: string;
+    nombreRemitente?: string;
+    adjuntos?: Array<{ filename: string; content: string | Buffer; contentType?: string }>;
+  }): Promise<{ enviado: boolean; modo: 'SMTP' | 'SIMULADO_SIN_SMTP' | 'ERROR'; detalle: string }> {
+    const transporter = this.crearTransporter();
+    if (!transporter) {
+      this.logger.warn(
+        `SMTP no configurado (faltan SMTP_HOST/USER/PASS). Despacho simulado en bitácora local para ${params.emailDestino} — ${params.asunto}`,
+      );
+      return {
+        enviado: true,
+        modo: 'SIMULADO_SIN_SMTP',
+        detalle: 'SMTP local sin credenciales .env; documento generado y auditado en simulación.',
+      };
+    }
+
+    const remitente = params.nombreRemitente || 'PACYOLO ERP';
+    const from =
+      this.configService.get<string>('SMTP_FROM') ||
+      `"${remitente}" <${this.configService.get<string>('SMTP_USER')}>`;
+
+    try {
+      await transporter.sendMail({
+        from,
+        to: params.emailDestino,
+        subject: params.asunto,
+        text: params.textoPlano,
+        html: params.html,
+        attachments: params.adjuntos?.map((a) => ({
+          filename: a.filename,
+          content: a.content,
+          contentType: a.contentType,
+        })),
+      });
+      return { enviado: true, modo: 'SMTP', detalle: `Enviado vía SMTP a ${params.emailDestino}` };
+    } catch (error: any) {
+      this.logger.error(`Error enviando correo a ${params.emailDestino}: ${error.message}`);
+      return { enviado: false, modo: 'ERROR', detalle: error.message || 'Error SMTP' };
+    }
+  }
 }

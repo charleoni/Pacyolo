@@ -33,6 +33,7 @@ import {
   ImportarNovedadesMasivoDto,
   NotaAjusteDianDto,
   TransmitirNominaDianDto,
+  EnviarDesprendiblesMasivoDto,
 } from './dto/nomina.dto.js';
 import type { FormatoDispersionAch } from './nomina-export.helper.js';
 import { EstadoLibranzaPrestamo } from './entities/nomina-novedades-contratos.entity.js';
@@ -248,6 +249,17 @@ export class NominaController {
     @Body() dto: TransmitirNominaDianDto,
   ) {
     return await this.nominaService.transmitirDianPeriodo(dto.empresa_id, id, dto, req.user);
+  }
+
+  @Post('periodos/:id/enviar-desprendibles')
+  @Roles(RolUsuario.SUPER_ADMIN, RolUsuario.ADMIN_EMPRESA, RolUsuario.CONTADOR_LIDER, RolUsuario.NOMINA_OPERADOR)
+  @ApiOperation({ summary: 'Enviar masivamente desprendibles de nómina por correo electrónico' })
+  async enviarDesprendibles(
+    @Request() req: any,
+    @Param('id', ParseUUIDPipe) id: string,
+    @Body() dto: EnviarDesprendiblesMasivoDto,
+  ) {
+    return await this.nominaService.enviarDesprendiblesPeriodo(dto.empresa_id, id, dto, req.user);
   }
 
   @Post('detalles/:id/nota-ajuste-dian')

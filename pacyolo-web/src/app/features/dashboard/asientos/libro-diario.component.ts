@@ -8,9 +8,11 @@ import { NotificationService } from '../../../core/services/notification.service
 import { CierresService, EstadoPeriodo } from '../../../core/services/cierres.service';
 import { environment } from '../../../../environments/environment';
 import { CrearAsientoModalComponent } from './crear-asiento-modal.component';
+import { AsientosRecurrentesModalComponent } from './asientos-recurrentes-modal.component';
 import { TablePaginationComponent } from '../../../shared/components/table-pagination.component';
 import { ComprobanteImpresionModalComponent } from '../../../shared/components/comprobante-impresion-modal.component';
 import { imprimirElementoAislado } from '../../../core/utils/print.util';
+import { exportarXlsxMultiHoja } from '../../../core/utils/export.util';
 
 interface AsientoLinea {
   id: string;
@@ -54,6 +56,7 @@ interface Asiento {
     CommonModule,
     FormsModule,
     CrearAsientoModalComponent,
+    AsientosRecurrentesModalComponent,
     TablePaginationComponent,
     ComprobanteImpresionModalComponent,
   ],
@@ -87,6 +90,22 @@ interface Asiento {
             title="Descargar resultados filtrados en CSV"
           >
             📥 CSV
+          </button>
+          <button
+            type="button"
+            (click)="exportarExcel()"
+            [disabled]="asientosFiltrados().length === 0"
+            class="px-3 py-2 text-xs font-semibold bg-slate-800 hover:bg-slate-700 disabled:opacity-40 text-emerald-300 border border-slate-700 rounded-xl transition cursor-pointer"
+            title="Descargar resultados en Excel (.xlsx) multi-hoja"
+          >
+            📊 Excel (.xlsx)
+          </button>
+          <button
+            type="button"
+            (click)="mostrarModalRecurrentes.set(true)"
+            class="px-3 py-2 text-xs font-bold bg-amber-600/20 hover:bg-amber-600/35 text-amber-300 border border-amber-500/30 rounded-xl transition cursor-pointer"
+          >
+            🔁 Asientos Recurrentes
           </button>
           <button
             type="button"
@@ -643,11 +662,17 @@ interface Asiento {
         [asiento]="asientoParaImprimir()"
         [(visible)]="mostrarModalImprimir"
       />
+
+      <app-asientos-recurrentes-modal
+        [(visible)]="mostrarModalRecurrentes"
+        (ejecutado)="cargarAsientos()"
+      />
     </div>
   `,
 })
 export class LibroDiarioComponent {
   asientos = signal<Asiento[]>([]);
+  mostrarModalRecurrentes = signal<boolean>(false);
 
   // Filtros reactivos
   readonly busqueda = signal('');
@@ -992,6 +1017,47 @@ export class LibroDiarioComponent {
     link.download = `libro-diario-${new Date().toISOString().split('T')[0]}.csv`;
     link.click();
     URL.revokeObjectURL(url);
+  }
+
+  exportarExcel(): void {
+    const lista = this.asientosFiltrados();
+    if (lista.length === 0) return;
+    const filasLineas: Array<Array<string | number>> = [];
+    for (const a of lista) {
+      for (const l of a.lineas || []) {
+        filasLineas.push([
+          a.numero_comprobante,
+          String(a.fecha_contable).split('T')[0],
+          l.cuenta?.codigo || '',
+          l.cuenta?.nombre || '',
+          this.nombreTerceroLinea(l),
+          l.glosa_detalle || '',
+          Number(l.debito || 0),
+          Number(l.credito || 0),
+        ]);
+      }
+    }
+    exportarXlsxMultiHoja(`Libro_Diario_${new Date().toISOString().split('T')[0]}.xlsx`, [
+      {
+        nombre: 'Comprobantes',
+        encabezados: ['Comprobante', 'Tipo', 'Origen', 'Fecha', 'Estado', 'Glosa', 'Débitos', 'Créditos'],
+        filas: lista.map((a) => [
+          a.numero_comprobante,
+          a.tipo_comprobante,
+          this.formatearOrigen(a.origen_sistema),
+          String(a.fecha_contable).split('T')[0],
+          a.estado,
+          a.glosa_general,
+          Number(a.total_debito || 0),
+          Number(a.total_credito || 0),
+        ]),
+      },
+      {
+        nombre: 'Detalle_Lineas',
+        encabezados: ['Comprobante', 'Fecha', 'Cuenta', 'Nombre Cuenta', 'Tercero', 'Detalle', 'Débito', 'Crédito'],
+        filas: filasLineas,
+      },
+    ]);
   }
 
   abrirModalAnular(asiento: Asiento): void {

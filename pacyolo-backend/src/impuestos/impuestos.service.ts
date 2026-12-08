@@ -8,7 +8,7 @@ import {
 import { InjectRepository } from '@nestjs/typeorm';
 import { Repository } from 'typeorm';
 import { ImpuestoRegla, TipoImpuesto } from './entities/impuesto-regla.entity.js';
-import { Empresa } from '../empresas/entities/empresa.entity.js';
+import { Empresa, RegimenTributario } from '../empresas/entities/empresa.entity.js';
 import { PucCuenta } from '../puc/entities/puc.entity.js';
 import { Tercero } from '../terceros/entities/tercero.entity.js';
 import { NominaParametroAnual } from '../nomina/entities/nomina-maestros.entity.js';
@@ -501,9 +501,24 @@ export class ImpuestosService {
           esReteIva && base <= 0
             ? 'La operación no generó base de IVA para ReteIVA'
             : `Base ($${base.toLocaleString('es-CO')}) inferior a la base mínima legal ($${baseMinima.toLocaleString('es-CO')})`;
+      } else if (
+        regla.tipo_impuesto === TipoImpuesto.RETEFUENTE &&
+        empresa.regimen_tributario === RegimenTributario.REGIMEN_SIMPLE
+      ) {
+        aplica = false;
+        motivoNoAplica = esCompra
+          ? 'Empresa en Régimen Simple (Art. 911 ET: no es agente retenedor de Retefuente Renta)'
+          : 'Empresa en Régimen Simple (Art. 911 ET: ingresos no sujetos a Retefuente Renta)';
       } else if (tercero && esCompra) {
         const regimen = String(tercero.regimen_iva || '').toUpperCase();
-        if (regla.tipo_impuesto === TipoImpuesto.RETEFUENTE && tercero.es_autorretenedor) {
+        const terceroEsRst =
+          Boolean((tercero as any).es_regimen_simple) ||
+          String((tercero as any).responsabilidades_fiscales || '').toUpperCase().includes('O-47') ||
+          regimen === 'REGIMEN_SIMPLE';
+        if (regla.tipo_impuesto === TipoImpuesto.RETEFUENTE && terceroEsRst) {
+          aplica = false;
+          motivoNoAplica = 'Proveedor en Régimen Simple de Tributación RST (O-47 / Art. 911 ET)';
+        } else if (regla.tipo_impuesto === TipoImpuesto.RETEFUENTE && tercero.es_autorretenedor) {
           aplica = false;
           motivoNoAplica = 'Proveedor Autorretenedor de Renta (no se practica Retefuente)';
         } else if ((esIva || esReteIva) && (regimen === 'NO_RESPONSABLE' || regimen === 'NO_RESPONSABLE_IVA')) {

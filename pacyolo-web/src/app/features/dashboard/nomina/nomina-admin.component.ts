@@ -16,6 +16,7 @@ import { NominaContratosExtrasModalComponent } from './nomina-contratos-extras-m
 import { NominaMegaEmpresaModalComponent } from './nomina-mega-empresa-modal.component';
 import { NominaDianModalComponent } from './nomina-dian-modal.component';
 import { imprimirElementoAislado } from '../../../core/utils/print.util';
+import { exportarXlsxMultiHoja } from '../../../core/utils/export.util';
 
 @Component({
   selector: 'app-nomina-admin',
@@ -115,6 +116,8 @@ import { imprimirElementoAislado } from '../../../core/utils/print.util';
                   @if (p.estado !== 'ANULADA') {
                     <button (click)="abrirExportMega(p, 'pila')" class="px-3 py-1.5 bg-slate-800 hover:bg-slate-700 text-cyan-300 border border-cyan-500/30 rounded-xl text-xs font-bold cursor-pointer">📄 PILA 2388</button>
                     <button (click)="abrirExportMega(p, 'ach')" class="px-3 py-1.5 bg-slate-800 hover:bg-slate-700 text-emerald-300 border border-emerald-500/30 rounded-xl text-xs font-bold cursor-pointer">🏦 Dispersión ACH/PAB</button>
+                    <button (click)="exportarPeriodoExcel(p)" class="px-3 py-1.5 bg-slate-800 hover:bg-slate-700 text-emerald-300 border border-slate-700 rounded-xl text-xs font-bold cursor-pointer">📊 Excel (.xlsx)</button>
+                    <button (click)="enviarDesprendiblesEmail(p)" class="px-3 py-1.5 bg-sky-600/20 hover:bg-sky-600/35 text-sky-300 border border-sky-500/30 rounded-xl text-xs font-bold cursor-pointer">📧 Enviar Desprendibles</button>
                   }
                   @if (p.estado === 'CAUSADA' || p.estado === 'PAGADA') {
                     <button (click)="periodoDianTransmitir.set(p)" class="px-3 py-1.5 bg-indigo-600/20 hover:bg-indigo-600/30 text-indigo-300 border border-indigo-500/30 rounded-xl text-xs font-bold cursor-pointer">📡 Transmitir DIAN (102)</button>
@@ -1681,5 +1684,61 @@ export class NominaAdminComponent implements OnInit {
     a.download = `NominaIndividual_${data.cune || data.id}.xml`;
     a.click();
     URL.revokeObjectURL(url);
+  }
+
+  exportarPeriodoExcel(p: any): void {
+    const detalles: any[] = p?.detalles || [];
+    exportarXlsxMultiHoja(`Nomina_${p.anio}-${String(p.mes).padStart(2, '0')}_P${p.numero_periodo}.xlsx`, [
+      {
+        nombre: 'Resumen_Nomina',
+        encabezados: ['Empleado', 'Documento', 'Cargo', 'Días', 'Sueldo Básico', 'Aux. Transp.', 'Total Devengado', 'Total Deducido', 'Neto a Pagar'],
+        filas: detalles.map((d) => [
+          d.contrato?.empleado?.nombre_completo || 'Empleado',
+          d.contrato?.empleado?.numero_identificacion || '',
+          d.contrato?.cargo || '',
+          Number(d.dias_trabajados || 0),
+          Number(d.sueldo_basico_periodo || 0),
+          Number(d.auxilio_transporte_periodo || 0),
+          Number(d.total_devengado || 0),
+          Number(d.total_deducido || 0),
+          Number(d.neto_pagar || 0),
+        ]),
+      },
+      {
+        nombre: 'Seguridad_Social_Prov',
+        encabezados: ['Empleado', 'IBC SS', 'Salud Emp.', 'Pensión Emp.', 'FSP', 'Retefuente', 'Salud Pat.', 'Pensión Pat.', 'ARL', 'Caja', 'Prov. Prima/Ces/Vac'],
+        filas: detalles.map((d) => [
+          d.contrato?.empleado?.nombre_completo || 'Empleado',
+          Number(d.ibc_seguridad_social || 0),
+          Number(d.deduccion_salud || 0),
+          Number(d.deduccion_pension || 0),
+          Number(d.deduccion_fsp || 0),
+          Number(d.deduccion_retefuente || 0),
+          Number(d.aporte_salud_patronal || 0),
+          Number(d.aporte_pension_patronal || 0),
+          Number(d.aporte_arl || 0),
+          Number(d.aporte_caja || 0),
+          Number(d.prov_cesantias || 0) + Number(d.prov_prima || 0) + Number(d.prov_vacaciones || 0),
+        ]),
+      },
+    ]);
+  }
+
+  async enviarDesprendiblesEmail(p: any): Promise<void> {
+    const ok = await this.notificaciones.confirm({
+      title: `Enviar Desprendibles de Nómina (${p.anio}-${String(p.mes).padStart(2, '0')})`,
+      message: 'Se enviarán por correo electrónico los desprendibles de pago a cada empleado del período que tenga email registrado.',
+      confirmText: 'Enviar desprendibles',
+      intent: 'info',
+    });
+    if (!ok) return;
+    this.nominaService.enviarDesprendiblesPeriodo(p.id).subscribe({
+      next: (res) => {
+        this.notificaciones.success(
+          `Desprendibles procesados: ${res.total_procesados} (SMTP: ${res.enviados_smtp}, Simulados: ${res.simulados_sin_smtp}, Sin email: ${res.sin_email}).`,
+        );
+      },
+      error: (err) => this.notificaciones.error('Error enviando desprendibles', err?.error?.message || err.message),
+    });
   }
 }

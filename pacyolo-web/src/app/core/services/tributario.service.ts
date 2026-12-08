@@ -133,4 +133,45 @@ export class TributarioService {
       .set('anio', String(anio));
     return this.http.get<any>(`${this.apiUrl}/certificados/formulario-220`, { params });
   }
+
+  enviarCertificadosMasivo(payload: {
+    anio: number;
+    tipo: 'RETEFUENTE' | 'RETEIVA' | 'RETEICA' | 'FORMULARIO_220';
+    tercero_ids?: string[];
+  }): Observable<any> {
+    return this.http.post<any>(`${this.apiUrl}/certificados/enviar-masivo`, {
+      ...payload,
+      empresa_id: this.getEmpresaId(),
+    });
+  }
+
+  listarTarifasRst(): Observable<any[]> {
+    const params = new HttpParams().set('empresa_id', this.getEmpresaId());
+    return this.http.get<any[]>(`${this.apiUrl}/rst/tarifas`, { params });
+  }
+
+  sembrarTarifasRst(): Observable<any[]> {
+    return this.http.post<any[]>(`${this.apiUrl}/rst/tarifas/sembrar`, {
+      empresa_id: this.getEmpresaId(),
+    });
+  }
+
+  guardarTarifaRst(payload: any): Observable<any> {
+    return this.http.put<any>(`${this.apiUrl}/rst/tarifas`, {
+      ...payload,
+      empresa_id: this.getEmpresaId(),
+    });
+  }
+
+  eliminarTarifaRst(id: string): Observable<any> {
+    const params = new HttpParams().set('empresa_id', this.getEmpresaId());
+    return this.http.delete<any>(`${this.apiUrl}/rst/tarifas/${id}`, { params });
+  }
+
+  liquidarRst2593(payload: any): Observable<any> {
+    return this.http.post<any>(`${this.apiUrl}/declaraciones/rst-2593`, {
+      ...payload,
+      empresa_id: this.getEmpresaId(),
+    });
+  }
 }

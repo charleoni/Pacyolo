@@ -857,6 +857,10 @@ export interface Tercero {
                   <input type="checkbox" [(ngModel)]="fichaTercero.es_autorretenedor" class="rounded text-indigo-600" />
                   <span>Autorretenedor de Renta / IVA</span>
                 </label>
+                <label class="flex items-center gap-2 cursor-pointer text-slate-300">
+                  <input type="checkbox" [(ngModel)]="fichaTercero.es_regimen_simple" class="rounded text-emerald-600" />
+                  <span>Régimen Simple de Tributación RST (O-47 · Exonerado Retefuente Renta Art. 911 ET)</span>
+                </label>
               </div>
             </div>
 
@@ -1200,6 +1204,7 @@ export class TercerosAdminComponent implements OnInit {
       es_empleado: false,
       es_gran_contribuyente: false,
       es_autorretenedor: false,
+      es_regimen_simple: false,
     };
     this.errorMsg.set(null);
     this.mostrarModalFicha.set(true);
@@ -1315,6 +1320,7 @@ export class TercerosAdminComponent implements OnInit {
       aplica_cupo_credito: Boolean(datosTercero.aplica_cupo_credito),
       cupo_credito: Number(datosTercero.cupo_credito || 0),
       dias_credito: Number(datosTercero.dias_credito ?? 30),
+      es_regimen_simple: Boolean(datosTercero.es_regimen_simple),
       lista_precio_id: limpiarVacio(datosTercero.lista_precio_id),
     };
 

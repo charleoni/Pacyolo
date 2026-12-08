@@ -44,6 +44,7 @@ export class ActivosFijosService {
   private readonly http = inject(HttpClient);
   private readonly authService = inject(AuthService);
   private readonly apiUrl = `${environment.apiUrl}/activos-fijos`;
+  private readonly diferidosUrl = `${environment.apiUrl}/diferidos`;
 
   private getEmpresaId(): string {
     return this.authService.empresaActiva()?.empresa_id || '';
@@ -107,6 +108,52 @@ export class ActivosFijosService {
     return this.http.post<any>(`${this.apiUrl}/${id}/baja`, {
       ...payload,
       empresa_id: this.getEmpresaId(),
+    });
+  }
+
+  // ==========================================
+  // DIFERIDOS AMORTIZABLES (GRUPO 17)
+  // ==========================================
+
+  listarDiferidos(): Observable<any[]> {
+    const params = new HttpParams().set('empresa_id', this.getEmpresaId());
+    return this.http.get<any[]>(this.diferidosUrl, { params });
+  }
+
+  detalleDiferido(id: string): Observable<any> {
+    const params = new HttpParams().set('empresa_id', this.getEmpresaId());
+    return this.http.get<any>(`${this.diferidosUrl}/${id}`, { params });
+  }
+
+  crearDiferido(payload: any): Observable<any> {
+    return this.http.post<any>(this.diferidosUrl, {
+      ...payload,
+      empresa_id: this.getEmpresaId(),
+    });
+  }
+
+  amortizarDiferidosMes(anio: number, mes: number, fecha_contabilizacion?: string): Observable<any> {
+    return this.http.post<any>(`${this.diferidosUrl}/amortizar-mes`, {
+      empresa_id: this.getEmpresaId(),
+      anio,
+      mes,
+      fecha_contabilizacion: fecha_contabilizacion || undefined,
+    });
+  }
+
+  reversarAmortizacionDiferidosMes(anio: number, mes: number, motivo: string): Observable<any> {
+    return this.http.post<any>(`${this.diferidosUrl}/amortizar-mes/reversar`, {
+      empresa_id: this.getEmpresaId(),
+      anio,
+      mes,
+      motivo,
+    });
+  }
+
+  anularDiferido(id: string, motivo: string): Observable<any> {
+    return this.http.post<any>(`${this.diferidosUrl}/${id}/anular`, {
+      empresa_id: this.getEmpresaId(),
+      motivo,
     });
   }
 }

@@ -37,6 +37,6 @@ import { PasswordResetToken } from './entities/password-reset-token.entity.js';
   ],
   controllers: [AuthController],
   providers: [AuthService, JwtStrategy, MailService],
-  exports: [AuthService, JwtModule, PassportModule],
+  exports: [AuthService, MailService, JwtModule, PassportModule],
 })
 export class AuthModule {}

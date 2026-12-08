@@ -13,7 +13,7 @@ interface EmpresaTenant {
   dv?: string;
   razon_social: string;
   nombre_comercial?: string;
-  regimen_tributario: 'COMUN' | 'SIMPLE' | 'NO_RESPONSABLE' | 'GRAN_CONTRIBUYENTE';
+  regimen_tributario: 'COMUN' | 'REGIMEN_SIMPLE' | 'NO_RESPONSABLE_IVA' | 'GRAN_CONTRIBUYENTE' | 'AUTORRETENEDOR' | 'SIMPLIFICADO';
   perfil_operativo?: 'TIENDA_PYME' | 'EMPRESA_FULL';
   codigo_actividad_ciiu?: string;
   modo_contabilizacion_integracion: 'INMEDIATA' | 'BORRADOR';
@@ -261,9 +261,11 @@ interface EmpresaTenant {
                   class="w-full bg-slate-950 border border-slate-700 rounded-xl px-3 py-2.5 text-sm text-white focus:outline-none focus:border-indigo-500"
                 >
                   <option value="COMUN">Responsable de IVA (Común)</option>
-                  <option value="SIMPLE">Régimen Simple (RST)</option>
-                  <option value="NO_RESPONSABLE">No Responsable</option>
+                  <option value="REGIMEN_SIMPLE">Régimen Simple de Tributación (RST)</option>
+                  <option value="NO_RESPONSABLE_IVA">No Responsable de IVA</option>
                   <option value="GRAN_CONTRIBUYENTE">Gran Contribuyente</option>
+                  <option value="AUTORRETENEDOR">Autorretenedor</option>
+                  <option value="SIMPLIFICADO">Simplificado</option>
                 </select>
               </div>
             </div>
@@ -483,7 +485,7 @@ export class EmpresasAdminComponent implements OnInit {
     nit: string;
     razon_social: string;
     nombre_comercial: string;
-    regimen_tributario: 'COMUN' | 'SIMPLE' | 'NO_RESPONSABLE' | 'GRAN_CONTRIBUYENTE';
+    regimen_tributario: 'COMUN' | 'REGIMEN_SIMPLE' | 'NO_RESPONSABLE_IVA' | 'GRAN_CONTRIBUYENTE' | 'AUTORRETENEDOR' | 'SIMPLIFICADO';
     perfil_operativo: 'TIENDA_PYME' | 'EMPRESA_FULL';
     codigo_actividad_ciiu: string;
     email: string;

@@ -5,7 +5,10 @@ import {
   DeclaracionTributaria,
   EstadoDeclaracionTributaria,
   TipoDeclaracionTributaria,
+  GrupoActividadRst,
+  TarifaRst,
 } from './entities/tributario.entity.js';
+import { NominaParametroAnual } from '../nomina/entities/nomina-maestros.entity.js';
 import {
   Asiento,
   AsientoLinea,
@@ -22,7 +25,33 @@ import {
   LiquidarIcaDto,
   LiquidarRenta110Dto,
   PagarDeclaracionDto,
+  UpsertTarifaRstDto,
+  LiquidarRst2593Dto,
 } from './dto/tributario.dto.js';
+
+const TARIFAS_RST_ESTANDAR: Array<{
+  codigo: string;
+  grupo_actividad: GrupoActividadRst;
+  descripcion: string;
+  uvt_desde: number;
+  uvt_hasta: number;
+  tarifa_consolidada_pct: number;
+}> = [
+  { codigo: 'RST-G1-T1', grupo_actividad: GrupoActividadRst.GRUPO_1_TIENDAS_PELUQUERIAS, descripcion: 'Grupo 1: Tiendas pequeñas, minimercados y peluquerías (0 - 6.000 UVT)', uvt_desde: 0, uvt_hasta: 6000, tarifa_consolidada_pct: 1.2 },
+  { codigo: 'RST-G1-T2', grupo_actividad: GrupoActividadRst.GRUPO_1_TIENDAS_PELUQUERIAS, descripcion: 'Grupo 1: Tiendas pequeñas y peluquerías (6.000 - 15.000 UVT)', uvt_desde: 6000.01, uvt_hasta: 15000, tarifa_consolidada_pct: 2.8 },
+  { codigo: 'RST-G1-T3', grupo_actividad: GrupoActividadRst.GRUPO_1_TIENDAS_PELUQUERIAS, descripcion: 'Grupo 1: Tiendas pequeñas y peluquerías (15.000 - 30.000 UVT)', uvt_desde: 15000.01, uvt_hasta: 30000, tarifa_consolidada_pct: 4.4 },
+  { codigo: 'RST-G1-T4', grupo_actividad: GrupoActividadRst.GRUPO_1_TIENDAS_PELUQUERIAS, descripcion: 'Grupo 1: Tiendas pequeñas y peluquerías (30.000 - 100.000 UVT)', uvt_desde: 30000.01, uvt_hasta: 100000, tarifa_consolidada_pct: 5.6 },
+  { codigo: 'RST-G2-T1', grupo_actividad: GrupoActividadRst.GRUPO_2_COMERCIO_SERVICIOS, descripcion: 'Grupo 2: Comercio al por mayor/menor y servicios técnicos (0 - 6.000 UVT)', uvt_desde: 0, uvt_hasta: 6000, tarifa_consolidada_pct: 1.6 },
+  { codigo: 'RST-G2-T2', grupo_actividad: GrupoActividadRst.GRUPO_2_COMERCIO_SERVICIOS, descripcion: 'Grupo 2: Comercio y servicios técnicos (6.000 - 15.000 UVT)', uvt_desde: 6000.01, uvt_hasta: 15000, tarifa_consolidada_pct: 2.0 },
+  { codigo: 'RST-G2-T3', grupo_actividad: GrupoActividadRst.GRUPO_2_COMERCIO_SERVICIOS, descripcion: 'Grupo 2: Comercio y servicios técnicos (15.000 - 30.000 UVT)', uvt_desde: 15000.01, uvt_hasta: 30000, tarifa_consolidada_pct: 3.5 },
+  { codigo: 'RST-G2-T4', grupo_actividad: GrupoActividadRst.GRUPO_2_COMERCIO_SERVICIOS, descripcion: 'Grupo 2: Comercio y servicios técnicos (30.000 - 100.000 UVT)', uvt_desde: 30000.01, uvt_hasta: 100000, tarifa_consolidada_pct: 4.5 },
+  { codigo: 'RST-G3-T1', grupo_actividad: GrupoActividadRst.GRUPO_3_PROFESIONALES, descripcion: 'Grupo 3: Servicios profesionales, consultoría y educación (0 - 6.000 UVT)', uvt_desde: 0, uvt_hasta: 6000, tarifa_consolidada_pct: 5.9 },
+  { codigo: 'RST-G3-T2', grupo_actividad: GrupoActividadRst.GRUPO_3_PROFESIONALES, descripcion: 'Grupo 3: Servicios profesionales y consultoría (6.000 - 12.000 UVT)', uvt_desde: 6000.01, uvt_hasta: 12000, tarifa_consolidada_pct: 7.3 },
+  { codigo: 'RST-G4-T1', grupo_actividad: GrupoActividadRst.GRUPO_4_COMIDAS_TRANSPORTE, descripcion: 'Grupo 4: Expendio de comidas, bebidas y transporte (0 - 6.000 UVT)', uvt_desde: 0, uvt_hasta: 6000, tarifa_consolidada_pct: 3.1 },
+  { codigo: 'RST-G4-T2', grupo_actividad: GrupoActividadRst.GRUPO_4_COMIDAS_TRANSPORTE, descripcion: 'Grupo 4: Expendio de comidas, bebidas y transporte (6.000 - 15.000 UVT)', uvt_desde: 6000.01, uvt_hasta: 15000, tarifa_consolidada_pct: 3.4 },
+  { codigo: 'RST-G4-T3', grupo_actividad: GrupoActividadRst.GRUPO_4_COMIDAS_TRANSPORTE, descripcion: 'Grupo 4: Expendio de comidas, bebidas y transporte (15.000 - 30.000 UVT)', uvt_desde: 15000.01, uvt_hasta: 30000, tarifa_consolidada_pct: 4.0 },
+  { codigo: 'RST-G4-T4', grupo_actividad: GrupoActividadRst.GRUPO_4_COMIDAS_TRANSPORTE, descripcion: 'Grupo 4: Expendio de comidas, bebidas y transporte (30.000 - 100.000 UVT)', uvt_desde: 30000.01, uvt_hasta: 100000, tarifa_consolidada_pct: 4.5 },
+];
 
 @Injectable()
 export class DeclaracionesService {
@@ -37,6 +66,12 @@ export class DeclaracionesService {
     private readonly auditoriaService: AuditoriaService,
     @Optional()
     private readonly periodosService?: PeriodosService,
+    @Optional()
+    @InjectRepository(TarifaRst)
+    private readonly tarifaRstRepo?: Repository<TarifaRst>,
+    @Optional()
+    @InjectRepository(NominaParametroAnual)
+    private readonly paramAnualRepo?: Repository<NominaParametroAnual>,
   ) {}
 
   private async validarPeriodoAbierto(empresaId: string, fecha: string): Promise<void> {
@@ -656,6 +691,7 @@ export class DeclaracionesService {
       [TipoDeclaracionTributaria.ICA_TERRITORIAL]: { codigos: ['241205', '236805', '511505'], prefijo: '2368' },
       [TipoDeclaracionTributaria.RETEICA]: { codigos: ['236805', '2368'], prefijo: '2368' },
       [TipoDeclaracionTributaria.PROVISION_RENTA_110]: { codigos: ['240405', '2404'], prefijo: '2404' },
+      [TipoDeclaracionTributaria.ANTICIPO_RST_2593]: { codigos: ['240405', '249505', '240805'], prefijo: '24' },
     };
     const cfg = codigosPasivoPorTipo[decl.tipo] || { codigos: ['2408'], prefijo: '24' };
     const ctaPasivo = await this.buscarCuentaAuxiliar(
@@ -808,6 +844,217 @@ export class DeclaracionesService {
       modulo: 'TRIBUTARIO',
       entidad_id: decl.id,
       datos_nuevos: { motivo, asiento_causacion_id: decl.asiento_causacion_id },
+    });
+
+    return guardada;
+  }
+
+  // ============================================================================
+  // RÉGIMEN SIMPLE DE TRIBUTACIÓN (RST — Formulario 2593 Bimestral)
+  // ============================================================================
+
+  async sembrarTarifasRst(empresaId: string): Promise<TarifaRst[]> {
+    if (!this.tarifaRstRepo) return [];
+    const existentes = await this.tarifaRstRepo.find({ where: { empresa_id: empresaId } });
+    const cods = new Set(existentes.map((e) => e.codigo));
+    const creadas: TarifaRst[] = [];
+    for (const item of TARIFAS_RST_ESTANDAR) {
+      if (cods.has(item.codigo)) continue;
+      const ent = this.tarifaRstRepo.create({ empresa_id: empresaId, ...item, activo: true, en_uso: false });
+      creadas.push(await this.tarifaRstRepo.save(ent));
+    }
+    return await this.tarifaRstRepo.find({
+      where: { empresa_id: empresaId },
+      order: { grupo_actividad: 'ASC', uvt_desde: 'ASC' },
+    });
+  }
+
+  async listarTarifasRst(empresaId: string): Promise<TarifaRst[]> {
+    if (!this.tarifaRstRepo) return [];
+    const lista = await this.tarifaRstRepo.find({
+      where: { empresa_id: empresaId },
+      order: { grupo_actividad: 'ASC', uvt_desde: 'ASC' },
+    });
+    if (lista.length === 0) {
+      return await this.sembrarTarifasRst(empresaId);
+    }
+    return lista;
+  }
+
+  async guardarTarifaRst(dto: UpsertTarifaRstDto): Promise<TarifaRst> {
+    if (!this.tarifaRstRepo) throw new BadRequestException('Repositorio RST no disponible.');
+    const codigo = dto.codigo.trim().toUpperCase();
+    let tarifa = await this.tarifaRstRepo.findOne({ where: { empresa_id: dto.empresa_id, codigo } });
+    if (tarifa) {
+      tarifa.grupo_actividad = dto.grupo_actividad;
+      tarifa.descripcion = dto.descripcion.trim();
+      tarifa.uvt_desde = dto.uvt_desde;
+      tarifa.uvt_hasta = dto.uvt_hasta;
+      tarifa.tarifa_consolidada_pct = dto.tarifa_consolidada_pct;
+      if (dto.activo !== undefined) tarifa.activo = dto.activo;
+    } else {
+      tarifa = this.tarifaRstRepo.create({
+        empresa_id: dto.empresa_id,
+        codigo,
+        grupo_actividad: dto.grupo_actividad,
+        descripcion: dto.descripcion.trim(),
+        uvt_desde: dto.uvt_desde,
+        uvt_hasta: dto.uvt_hasta,
+        tarifa_consolidada_pct: dto.tarifa_consolidada_pct,
+        activo: dto.activo ?? true,
+        en_uso: false,
+      });
+    }
+    return await this.tarifaRstRepo.save(tarifa);
+  }
+
+  async eliminarTarifaRst(empresaId: string, id: string): Promise<{ ok: boolean }> {
+    if (!this.tarifaRstRepo) throw new BadRequestException('Repositorio RST no disponible.');
+    const tarifa = await this.tarifaRstRepo.findOne({ where: { id, empresa_id: empresaId } });
+    if (!tarifa) throw new NotFoundException('Tarifa RST no encontrada.');
+    if (tarifa.en_uso) {
+      throw new BadRequestException(
+        `La tarifa RST '${tarifa.codigo}' ya fue utilizada en liquidaciones y no puede eliminarse; desactívela en su lugar.`,
+      );
+    }
+    await this.tarifaRstRepo.remove(tarifa);
+    return { ok: true };
+  }
+
+  async liquidarAnticipoRst2593(dto: LiquidarRst2593Dto, usuario?: any) {
+    const mesInicio = (dto.bimestre - 1) * 2 + 1;
+    const mesFin = dto.bimestre * 2;
+    const ultimoDia = new Date(dto.anio, mesFin, 0).getDate();
+    const fechaInicio = `${dto.anio}-${String(mesInicio).padStart(2, '0')}-01`;
+    const fechaFin = `${dto.anio}-${String(mesFin).padStart(2, '0')}-${String(ultimoDia).padStart(2, '0')}`;
+
+    const [ingresosRows, devolucionesRows, tarifas, paramAnual] = await Promise.all([
+      this.sumarDesglosePorSubcuentas(dto.empresa_id, '41', fechaInicio, fechaFin),
+      this.sumarDesglosePorSubcuentas(dto.empresa_id, '4175', fechaInicio, fechaFin),
+      this.listarTarifasRst(dto.empresa_id),
+      this.paramAnualRepo?.findOne?.({ where: { empresa_id: dto.empresa_id, anio: dto.anio } }) ??
+        Promise.resolve(null),
+    ]);
+
+    const uvt = Number(paramAnual?.uvt || 0) > 0 ? Number(paramAnual!.uvt) : 49799;
+    const ingresosBrutosTotal = ingresosRows
+      .filter((r) => !r.codigo.startsWith('4175'))
+      .reduce((s, r) => s + Math.max(0, r.credito - r.debito), 0);
+    const devoluciones = devolucionesRows.reduce((s, r) => s + Math.max(0, r.debito - r.credito), 0);
+    const ingresosNetosBimestre = Number(Math.max(0, ingresosBrutosTotal - devoluciones).toFixed(2));
+    const ingresosEnUvtAnualizados = Number(((ingresosNetosBimestre * 6) / uvt).toFixed(2));
+
+    const candidatas = tarifas.filter(
+      (t) => t.activo && t.grupo_actividad === dto.grupo_actividad,
+    );
+    const tramo =
+      candidatas.find(
+        (t) =>
+          ingresosEnUvtAnualizados >= Number(t.uvt_desde) &&
+          ingresosEnUvtAnualizados <= Number(t.uvt_hasta),
+      ) || candidatas[0];
+
+    const tarifaPct = Number(tramo?.tarifa_consolidada_pct || 0);
+    const impuestoBruto = Number(((ingresosNetosBimestre * tarifaPct) / 100).toFixed(2));
+    const descPension = Number(dto.descuento_pension_empleador || 0);
+    const descBancarizacion = Number(dto.descuento_bancarizacion || 0);
+    const neto = Number((impuestoBruto - descPension - descBancarizacion).toFixed(2));
+    const valorAPagar = Math.max(0, neto);
+    const saldoAFavor = neto < 0 ? Math.abs(neto) : 0;
+
+    if (tramo && !tramo.en_uso && this.tarifaRstRepo) {
+      tramo.en_uso = true;
+      await this.tarifaRstRepo.save(tramo);
+    }
+
+    let asientoId: string | null = null;
+    if (dto.contabilizar_anticipo && valorAPagar > 0) {
+      const fechaContable = dto.fecha_cierre || fechaFin;
+      await this.validarPeriodoAbierto(dto.empresa_id, fechaContable);
+      const ctaGasto = await this.buscarCuentaAuxiliar(
+        dto.empresa_id,
+        dto.cuenta_gasto_id,
+        ['511595', '511505', '539595'],
+        '5115',
+      );
+      const ctaPasivo = await this.buscarCuentaAuxiliar(
+        dto.empresa_id,
+        dto.cuenta_pasivo_id,
+        ['240405', '249505', '240805'],
+        '24',
+      );
+      if (!ctaGasto || !ctaPasivo) {
+        throw new BadRequestException(
+          'No se encontraron cuentas auxiliares (5115 / 24xx) para contabilizar el anticipo RST.',
+        );
+      }
+      const asiento = await this.asientosService.create({
+        empresa_id: dto.empresa_id,
+        tipo_comprobante: TipoComprobante.AJU,
+        fecha_contable: fechaContable,
+        glosa_general: `Causación Anticipo Bimestral RST F2593 - Bimestre ${dto.bimestre}/${dto.anio}`,
+        origen_sistema: 'TRIBUTARIO_RST_2593',
+        origen_documento_tipo: 'ANTICIPO_RST_2593',
+        origen_documento_id: `RST_${dto.anio}_B${dto.bimestre}`,
+        created_by: usuario?.id || usuario?.sub,
+        lineas: [
+          {
+            cuenta_id: ctaGasto.id,
+            debito: valorAPagar,
+            credito: 0,
+            glosa_detalle: `Gasto Régimen Simple Bimestre ${dto.bimestre}/${dto.anio} (${tarifaPct}%)`,
+          },
+          {
+            cuenta_id: ctaPasivo.id,
+            debito: 0,
+            credito: valorAPagar,
+            glosa_detalle: `Anticipo RST F2593 por pagar DIAN Bim. ${dto.bimestre}/${dto.anio}`,
+          },
+        ],
+      });
+      asientoId = asiento.id;
+    }
+
+    const datosLiquidacion = {
+      bimestre: dto.bimestre,
+      rango: `${fechaInicio} a ${fechaFin}`,
+      grupo_actividad: dto.grupo_actividad,
+      uvt_aplicada: uvt,
+      ingresos_brutos_bimestre: Number(ingresosBrutosTotal.toFixed(2)),
+      devoluciones_bimestre: Number(devoluciones.toFixed(2)),
+      ingresos_netos_bimestre: ingresosNetosBimestre,
+      ingresos_anualizados_uvt: ingresosEnUvtAnualizados,
+      tarifa_codigo: tramo?.codigo || 'SIN_TARIFA',
+      tarifa_consolidada_pct: tarifaPct,
+      impuesto_simple_bruto: impuestoBruto,
+      descuento_pension_empleador: descPension,
+      descuento_bancarizacion: descBancarizacion,
+    };
+
+    const decl = this.declaracionRepo.create({
+      empresa_id: dto.empresa_id,
+      tipo: TipoDeclaracionTributaria.ANTICIPO_RST_2593,
+      anio: dto.anio,
+      periodo: dto.bimestre,
+      datos_liquidacion: datosLiquidacion,
+      valor_a_pagar: valorAPagar,
+      saldo_a_favor: saldoAFavor,
+      estado: asientoId ? EstadoDeclaracionTributaria.CONTABILIZADA : EstadoDeclaracionTributaria.BORRADOR,
+      asiento_causacion_id: asientoId,
+      created_by: usuario?.id || usuario?.sub || null,
+    });
+
+    const guardada = await this.declaracionRepo.save(decl);
+    await this.auditoriaService.registrarLog({
+      empresa_id: dto.empresa_id,
+      usuario_id: usuario?.id || usuario?.sub || null,
+      usuario_email: usuario?.email || 'sistema@pacyolo.com',
+      metodo_http: 'POST',
+      ruta: '/api/v1/tributario/declaraciones/rst-2593',
+      accion: 'LIQUIDAR_RST_F2593',
+      modulo: 'TRIBUTARIO',
+      entidad_id: guardada.id,
+      datos_nuevos: { ...datosLiquidacion, valor_a_pagar: valorAPagar },
     });
 
     return guardada;

@@ -354,4 +354,71 @@ export class CierresService {
       })),
     });
   }
+
+  // ==========================================
+  // PRESUPUESTOS CONTABLES VS. EJECUCIÓN & XLSX
+  // ==========================================
+
+  listarPresupuestos(anio?: number): Observable<any[]> {
+    let params = new HttpParams().set('empresa_id', this.getEmpresaId());
+    if (anio) params = params.set('anio', String(anio));
+    return this.http.get<any[]>(`${this.apiUrl}/cierres/presupuestos`, { params });
+  }
+
+  obtenerPresupuesto(id: string): Observable<any> {
+    const params = new HttpParams().set('empresa_id', this.getEmpresaId());
+    return this.http.get<any>(`${this.apiUrl}/cierres/presupuestos/${id}`, { params });
+  }
+
+  ejecucionPresupuesto(id: string, mesInicio = 1, mesFin = 12): Observable<any> {
+    const params = new HttpParams()
+      .set('empresa_id', this.getEmpresaId())
+      .set('mes_inicio', String(mesInicio))
+      .set('mes_fin', String(mesFin));
+    return this.http.get<any>(`${this.apiUrl}/cierres/presupuestos/${id}/ejecucion`, { params });
+  }
+
+  descargarEjecucionPresupuestoXlsx(id: string, mesInicio = 1, mesFin = 12): Observable<Blob> {
+    const params = new HttpParams()
+      .set('empresa_id', this.getEmpresaId())
+      .set('mes_inicio', String(mesInicio))
+      .set('mes_fin', String(mesFin));
+    return this.http.get(`${this.apiUrl}/cierres/presupuestos/${id}/exportar-xlsx`, {
+      params,
+      responseType: 'blob',
+    });
+  }
+
+  descargarEstadosFinancierosXlsx(fechaInicio: string, fechaFin: string): Observable<Blob> {
+    const params = new HttpParams()
+      .set('empresa_id', this.getEmpresaId())
+      .set('fecha_inicio', fechaInicio)
+      .set('fecha_fin', fechaFin);
+    return this.http.get(`${this.apiUrl}/cierres/estados-financieros/exportar-xlsx`, {
+      params,
+      responseType: 'blob',
+    });
+  }
+
+  crearPresupuesto(payload: any): Observable<any> {
+    return this.http.post<any>(`${this.apiUrl}/cierres/presupuestos`, {
+      ...payload,
+      empresa_id: this.getEmpresaId(),
+    });
+  }
+
+  aprobarPresupuesto(id: string): Observable<any> {
+    const params = new HttpParams().set('empresa_id', this.getEmpresaId());
+    return this.http.post<any>(`${this.apiUrl}/cierres/presupuestos/${id}/aprobar`, {}, { params });
+  }
+
+  clonarPresupuesto(id: string, payload: any): Observable<any> {
+    const params = new HttpParams().set('empresa_id', this.getEmpresaId());
+    return this.http.post<any>(`${this.apiUrl}/cierres/presupuestos/${id}/clonar`, payload, { params });
+  }
+
+  eliminarPresupuesto(id: string): Observable<any> {
+    const params = new HttpParams().set('empresa_id', this.getEmpresaId());
+    return this.http.delete<any>(`${this.apiUrl}/cierres/presupuestos/${id}`, { params });
+  }
 }

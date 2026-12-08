@@ -23,6 +23,7 @@ import { NominaController } from './nomina.controller.js';
 import { AsientosModule } from '../asientos/asientos.module.js';
 import { AuditoriaModule } from '../auditoria/auditoria.module.js';
 import { CierresModule } from '../cierres/cierres.module.js';
+import { AuthModule } from '../auth/auth.module.js';
 
 @Module({
   imports: [
@@ -43,6 +44,7 @@ import { CierresModule } from '../cierres/cierres.module.js';
     AsientosModule,
     AuditoriaModule,
     CierresModule,
+    AuthModule,
   ],
   controllers: [NominaController],
   providers: [NominaService],

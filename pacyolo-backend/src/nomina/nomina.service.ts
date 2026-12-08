@@ -32,6 +32,7 @@ import { AsientosService } from '../asientos/asientos.service.js';
 import { TipoComprobante } from '../asientos/entities/asiento.entity.js';
 import { AuditoriaService } from '../auditoria/auditoria.service.js';
 import { PeriodosService } from '../cierres/periodos.service.js';
+import { MailService } from '../auth/mail.service.js';
 import {
   UpsertParametroNominaDto,
   CreateNominaContratoDto,
@@ -46,6 +47,7 @@ import {
   NovedadConceptoInputDto,
   NotaAjusteDianDto,
   TransmitirNominaDianDto,
+  EnviarDesprendiblesMasivoDto,
 } from './dto/nomina.dto.js';
 import {
   liquidarDetalleEmpleado,
@@ -107,6 +109,8 @@ export class NominaService {
     private readonly terceroRepo?: Repository<Tercero>,
     @Optional()
     private readonly periodosService?: PeriodosService,
+    @Optional()
+    private readonly mailService?: MailService,
   ) {}
 
   private async resolverCuentaOpcional(
@@ -2105,6 +2109,122 @@ export class NominaService {
       total_prima: totalPrima,
       detalle: preview.detalle,
       asiento,
+    };
+  }
+
+  /**
+   * Envío masivo por correo electrónico de desprendibles / comprobantes de pago de nómina del período
+   */
+  async enviarDesprendiblesPeriodo(
+    empresaId: string,
+    periodoId: string,
+    dto?: EnviarDesprendiblesMasivoDto,
+    usuario?: any,
+  ) {
+    const periodo = await this.periodoRepo.findOne({
+      where: { id: periodoId, empresa_id: empresaId },
+      relations: {
+        detalles: {
+          contrato: {
+            empleado: true,
+          },
+        },
+      },
+    });
+    if (!periodo) throw new NotFoundException('Período de nómina no encontrado.');
+    const empresa = await this.empresaRepo.findOne({ where: { id: empresaId } });
+    if (!empresa) throw new NotFoundException('Empresa no encontrada.');
+
+    const periodoEtiqueta = `${periodo.anio}-${String(periodo.mes).padStart(2, '0')} (${periodo.frecuencia} #${periodo.numero_periodo})`;
+    const filtroIds = dto?.detalle_ids && dto.detalle_ids.length > 0 ? new Set(dto.detalle_ids) : null;
+    const detalles = (periodo.detalles || []).filter((d) => !filtroIds || filtroIds.has(d.id));
+
+    const resultados: Array<{
+      detalle_id: string;
+      empleado: string;
+      email: string | null;
+      neto_pagar: number;
+      estado: 'SMTP' | 'SIMULADO_SIN_SMTP' | 'SIN_EMAIL' | 'ERROR';
+      detalle: string;
+    }> = [];
+
+    for (const det of detalles) {
+      const emp = det.contrato?.empleado;
+      const nombreEmp = emp?.nombre_completo || 'Empleado';
+      const email = emp?.email || null;
+      const neto = Number(det.neto_pagar || 0);
+
+      if (!email || !email.includes('@')) {
+        resultados.push({
+          detalle_id: det.id,
+          empleado: nombreEmp,
+          email,
+          neto_pagar: neto,
+          estado: 'SIN_EMAIL',
+          detalle: 'Empleado sin correo electrónico registrado en su ficha de tercero.',
+        });
+        continue;
+      }
+
+      const asunto = `Desprendible de Nómina (${periodoEtiqueta}) — ${empresa.razon_social}`;
+      const texto = `Desprendible de Pago ${periodoEtiqueta}: Devengado $${Number(det.total_devengado || 0).toLocaleString('es-CO')} | Deducciones $${Number(det.total_deducido || 0).toLocaleString('es-CO')} | Neto a Pagar $${neto.toLocaleString('es-CO')}.`;
+      const html = `<div style="font-family:Arial,sans-serif;max-width:620px;margin:0 auto;border:1px solid #cbd5e1;border-radius:10px;padding:24px;color:#0f172a;">
+        <h2 style="margin:0 0 6px;color:#1e3a8a;">${empresa.razon_social} (NIT ${empresa.nit})</h2>
+        <p style="margin:0 0 14px;font-size:13px;color:#475569;">Comprobante Individual de Pago de Nómina — ${periodoEtiqueta} (${periodo.fecha_inicio} al ${periodo.fecha_fin})</p>
+        <p style="font-size:13px;"><strong>Trabajador:</strong> ${nombreEmp} | <strong>Doc:</strong> ${emp?.numero_identificacion || ''} | <strong>Cargo:</strong> ${det.contrato?.cargo || 'N/A'}</p>
+        <table style="width:100%;border-collapse:collapse;font-size:13px;margin-top:12px;">
+          <tr><td style="padding:6px;border-bottom:1px solid #e2e8f0;">Salario Base Período (${det.dias_trabajados} días)</td><td style="padding:6px;border-bottom:1px solid #e2e8f0;text-align:right;">$${Number(det.sueldo_basico_periodo || 0).toLocaleString('es-CO')}</td></tr>
+          <tr><td style="padding:6px;border-bottom:1px solid #e2e8f0;">Auxilio de Transporte</td><td style="padding:6px;border-bottom:1px solid #e2e8f0;text-align:right;">$${Number(det.auxilio_transporte_periodo || 0).toLocaleString('es-CO')}</td></tr>
+          <tr><td style="padding:6px;border-bottom:1px solid #e2e8f0;">Total Devengado</td><td style="padding:6px;border-bottom:1px solid #e2e8f0;text-align:right;font-weight:bold;color:#047857;">$${Number(det.total_devengado || 0).toLocaleString('es-CO')}</td></tr>
+          <tr><td style="padding:6px;border-bottom:1px solid #e2e8f0;">Salud (4%) + Pensión (4%) + FSP</td><td style="padding:6px;border-bottom:1px solid #e2e8f0;text-align:right;">-$${(Number(det.deduccion_salud || 0) + Number(det.deduccion_pension || 0) + Number(det.deduccion_fsp || 0)).toLocaleString('es-CO')}</td></tr>
+          <tr><td style="padding:6px;border-bottom:1px solid #e2e8f0;">Total Deducciones</td><td style="padding:6px;border-bottom:1px solid #e2e8f0;text-align:right;font-weight:bold;color:#b91c1c;">-$${Number(det.total_deducido || 0).toLocaleString('es-CO')}</td></tr>
+          <tr><td style="padding:10px;background:#f1f5f9;font-weight:bold;">NETO PAGADO</td><td style="padding:10px;background:#f1f5f9;text-align:right;font-weight:bold;font-size:15px;color:#1d4ed8;">$${neto.toLocaleString('es-CO')}</td></tr>
+        </table>
+        <p style="margin-top:14px;font-size:11px;color:#64748b;">Estado período: ${periodo.estado}. Generado automáticamente por PACYOLO ERP.</p>
+      </div>`;
+
+      const envio = this.mailService
+        ? await this.mailService.enviarCorreoCorporativo({
+            emailDestino: email,
+            asunto,
+            textoPlano: texto,
+            html,
+            nombreRemitente: empresa.razon_social,
+          })
+        : { enviado: false, modo: 'SIMULADO_SIN_SMTP' as const, detalle: 'MailService no inyectado' };
+
+      resultados.push({
+        detalle_id: det.id,
+        empleado: nombreEmp,
+        email,
+        neto_pagar: neto,
+        estado: envio.modo,
+        detalle: envio.detalle,
+      });
+    }
+
+    await this.auditoriaService.registrarLog({
+      empresa_id: empresaId,
+      usuario_id: usuario?.id || usuario?.sub || null,
+      usuario_email: usuario?.email || 'sistema@pacyolo.com',
+      metodo_http: 'POST',
+      ruta: `/api/v1/nomina/periodos/${periodoId}/enviar-desprendibles`,
+      accion: 'ENVIO_MASIVO_DESPRENDIBLES_NOMINA',
+      modulo: 'NOMINA',
+      entidad_id: periodoId,
+      datos_nuevos: { periodo: periodoEtiqueta, total_destinatarios: resultados.length },
+    });
+
+    return {
+      periodo_id: periodo.id,
+      periodo_nombre: periodoEtiqueta,
+      smtp_configurado: this.mailService?.smtpConfigurado() ?? false,
+      total_procesados: resultados.length,
+      enviados_smtp: resultados.filter((r) => r.estado === 'SMTP').length,
+      simulados_sin_smtp: resultados.filter((r) => r.estado === 'SIMULADO_SIN_SMTP').length,
+      sin_email: resultados.filter((r) => r.estado === 'SIN_EMAIL').length,
+      errores: resultados.filter((r) => r.estado === 'ERROR').length,
+      detalle: resultados,
     };
   }
 }

@@ -7,7 +7,9 @@ import { PucCuenta } from '../puc/entities/puc.entity.js';
 import { Tercero } from '../terceros/entities/tercero.entity.js';
 import { NominaDetalle } from '../nomina/entities/nomina-liquidacion.entity.js';
 import { Empresa } from '../empresas/entities/empresa.entity.js';
-import { UpsertMapeoExogenaDto } from './dto/tributario.dto.js';
+import { UpsertMapeoExogenaDto, EnviarCertificadosMasivoDto } from './dto/tributario.dto.js';
+import { MailService } from '../auth/mail.service.js';
+import { AuditoriaService } from '../auditoria/auditoria.service.js';
 import {
   CUENTAS_EXCLUIDAS_1001_PREFIJOS,
   SUGERENCIAS_MAPEOS_EXOGENA_1001,
@@ -61,6 +63,10 @@ export class ExogenaCertificadosService {
     @Optional()
     @InjectRepository(PucCuenta)
     private readonly pucRepo?: Repository<PucCuenta>,
+    @Optional()
+    private readonly mailService?: MailService,
+    @Optional()
+    private readonly auditoriaService?: AuditoriaService,
   ) {}
 
   async eliminarMapeo(empresaId: string, id: string): Promise<void> {
@@ -732,6 +738,169 @@ export class ExogenaCertificadosService {
         ),
         valor_retencion_en_la_fuente: sum((d) => Number(d.deduccion_retefuente || 0)),
       },
+    };
+  }
+
+  /**
+   * Envío masivo por correo electrónico de Certificados de Retención (Retefuente/ReteIVA/ReteICA) o Formulario 220
+   */
+  async enviarCertificadosMasivo(dto: EnviarCertificadosMasivoDto, usuario?: any) {
+    const empresa = await this.empresaRepo.findOne({ where: { id: dto.empresa_id } });
+    if (!empresa) throw new NotFoundException('Empresa no encontrada.');
+
+    let candidatos: Tercero[] = [];
+    if (dto.tercero_ids && dto.tercero_ids.length > 0) {
+      candidatos = await this.terceroRepo
+        .createQueryBuilder('t')
+        .where('t.empresa_id = :empresaId', { empresaId: dto.empresa_id })
+        .andWhere('t.id IN (:...ids)', { ids: dto.tercero_ids })
+        .getMany();
+    } else if (dto.tipo === 'FORMULARIO_220') {
+      const detalles = await this.nominaDetalleRepo
+        .createQueryBuilder('det')
+        .innerJoinAndSelect('det.periodo', 'per')
+        .innerJoinAndSelect('det.contrato', 'ctr')
+        .innerJoinAndSelect('ctr.empleado', 'ter')
+        .where('per.empresa_id = :empresaId', { empresaId: dto.empresa_id })
+        .andWhere('per.anio = :anio', { anio: dto.anio })
+        .andWhere("per.estado <> 'ANULADA'")
+        .getMany();
+      const map = new Map<string, Tercero>();
+      detalles.forEach((d) => {
+        if (d.contrato?.empleado) map.set(d.contrato.empleado.id, d.contrato.empleado);
+      });
+      candidatos = Array.from(map.values());
+    } else {
+      const prefijo = dto.tipo === 'RETEFUENTE' ? '2365' : dto.tipo === 'RETEIVA' ? '2367' : '2368';
+      const rows = await this.lineaRepo
+        .createQueryBuilder('linea')
+        .innerJoin(Asiento, 'asiento', 'asiento.id = linea.asiento_id')
+        .innerJoin(PucCuenta, 'puc', 'puc.id = linea.cuenta_id')
+        .where('asiento.empresa_id = :empresaId', { empresaId: dto.empresa_id })
+        .andWhere('asiento.estado = :estado', { estado: EstadoAsiento.CONTABILIZADO })
+        .andWhere('asiento.fecha_contable >= :ini', { ini: `${dto.anio}-01-01` })
+        .andWhere('asiento.fecha_contable <= :fin', { fin: `${dto.anio}-12-31` })
+        .andWhere('linea.tercero_id IS NOT NULL')
+        .andWhere('puc.codigo LIKE :prefijo', { prefijo: `${prefijo}%` })
+        .select('DISTINCT linea.tercero_id', 'tercero_id')
+        .getRawMany();
+      const ids = rows.map((r) => r.tercero_id).filter(Boolean);
+      if (ids.length > 0) {
+        candidatos = await this.terceroRepo
+          .createQueryBuilder('t')
+          .where('t.empresa_id = :empresaId', { empresaId: dto.empresa_id })
+          .andWhere('t.id IN (:...ids)', { ids })
+          .getMany();
+      }
+    }
+
+    const resultados: Array<{
+      tercero_id: string;
+      nombre: string;
+      email: string | null;
+      estado: 'SMTP' | 'SIMULADO_SIN_SMTP' | 'SIN_EMAIL' | 'ERROR';
+      detalle: string;
+    }> = [];
+
+    for (const terc of candidatos) {
+      const nombre = terc.razon_social || terc.nombre_completo;
+      if (!terc.email || !terc.email.includes('@')) {
+        resultados.push({
+          tercero_id: terc.id,
+          nombre,
+          email: terc.email || null,
+          estado: 'SIN_EMAIL',
+          detalle: 'Tercero sin correo electrónico registrado en su ficha.',
+        });
+        continue;
+      }
+
+      let asunto = '';
+      let htmlBody = '';
+      let texto = '';
+
+      if (dto.tipo === 'FORMULARIO_220') {
+        const f220 = await this.generarFormulario220(dto.empresa_id, terc.id, dto.anio);
+        asunto = `Certificado de Ingresos y Retenciones F220 (${dto.anio}) — ${empresa.razon_social}`;
+        texto = `Adjuntamos el resumen oficial de tu Certificado de Ingresos y Retenciones Año ${dto.anio}: Devengos $${f220.totales.pagos_salarios_y_devengos.toLocaleString('es-CO')}, Retefuente $${f220.totales.valor_retencion_en_la_fuente.toLocaleString('es-CO')}.`;
+        htmlBody = `<div style="font-family:Arial,sans-serif;max-width:600px;margin:0 auto;border:1px solid #cbd5e1;border-radius:10px;padding:24px;color:#0f172a;">
+          <h2 style="margin:0 0 8px;color:#312e81;">${empresa.razon_social} (NIT ${empresa.nit})</h2>
+          <p style="margin:0 0 16px;font-size:13px;color:#475569;">Certificado de Ingresos y Retenciones (Formulario 220) — Año Gravable ${dto.anio}</p>
+          <p><strong>Trabajador:</strong> ${nombre} (${terc.numero_identificacion})</p>
+          <table style="width:100%;border-collapse:collapse;font-size:13px;margin-top:12px;">
+            <tr><td style="padding:6px;border-bottom:1px solid #e2e8f0;">Salarios y demás ingresos laborales</td><td style="padding:6px;border-bottom:1px solid #e2e8f0;text-align:right;font-weight:bold;">$${f220.totales.pagos_salarios_y_devengos.toLocaleString('es-CO')}</td></tr>
+            <tr><td style="padding:6px;border-bottom:1px solid #e2e8f0;">Auxilio de transporte</td><td style="padding:6px;border-bottom:1px solid #e2e8f0;text-align:right;">$${f220.totales.auxilio_transporte.toLocaleString('es-CO')}</td></tr>
+            <tr><td style="padding:6px;border-bottom:1px solid #e2e8f0;">Cesantías e intereses</td><td style="padding:6px;border-bottom:1px solid #e2e8f0;text-align:right;">$${f220.totales.cesantias_e_intereses_provisionados.toLocaleString('es-CO')}</td></tr>
+            <tr><td style="padding:6px;border-bottom:1px solid #e2e8f0;">Aportes obligatorios a Salud</td><td style="padding:6px;border-bottom:1px solid #e2e8f0;text-align:right;">$${f220.totales.aportes_salud_trabajador.toLocaleString('es-CO')}</td></tr>
+            <tr><td style="padding:6px;border-bottom:1px solid #e2e8f0;">Aportes a Pensión y FSP</td><td style="padding:6px;border-bottom:1px solid #e2e8f0;text-align:right;">$${f220.totales.aportes_pension_y_fsp_trabajador.toLocaleString('es-CO')}</td></tr>
+            <tr><td style="padding:8px;background:#f8fafc;font-weight:bold;">Valor Retención en la Fuente</td><td style="padding:8px;background:#f8fafc;text-align:right;font-weight:bold;color:#1d4ed8;">$${f220.totales.valor_retencion_en_la_fuente.toLocaleString('es-CO')}</td></tr>
+          </table>
+          <p style="margin-top:16px;font-size:11px;color:#64748b;">Expedido el ${f220.fecha_expedicion}. Generado automáticamente por PACYOLO ERP.</p>
+        </div>`;
+      } else {
+        const cert = await this.generarCertificadoRetencion(dto.empresa_id, terc.id, dto.anio, dto.tipo);
+        asunto = `Certificado Anual de ${dto.tipo} (${dto.anio}) — ${empresa.razon_social}`;
+        texto = `Certificado ${dto.tipo} Año ${dto.anio}: Base $${cert.total_base.toLocaleString('es-CO')} | Total Retenido $${cert.total_retenido.toLocaleString('es-CO')}.`;
+        const filasHtml = cert.conceptos
+          .map(
+            (c) =>
+              `<tr><td style="padding:6px;border-bottom:1px solid #e2e8f0;">${c.codigo_puc} - ${c.concepto}</td><td style="padding:6px;border-bottom:1px solid #e2e8f0;text-align:right;">$${c.base_gravable.toLocaleString('es-CO')}</td><td style="padding:6px;border-bottom:1px solid #e2e8f0;text-align:right;font-weight:bold;">$${c.valor_retenido.toLocaleString('es-CO')}</td></tr>`,
+          )
+          .join('');
+        htmlBody = `<div style="font-family:Arial,sans-serif;max-width:600px;margin:0 auto;border:1px solid #cbd5e1;border-radius:10px;padding:24px;color:#0f172a;">
+          <h2 style="margin:0 0 8px;color:#312e81;">${empresa.razon_social} (NIT ${empresa.nit})</h2>
+          <p style="margin:0 0 16px;font-size:13px;color:#475569;">Certificado Anual de ${dto.tipo} — Año Gravable ${dto.anio}</p>
+          <p><strong>Sujeto Retenido:</strong> ${nombre} (${terc.numero_identificacion})</p>
+          <table style="width:100%;border-collapse:collapse;font-size:13px;margin-top:12px;">
+            <thead><tr style="background:#f1f5f9;"><th style="padding:6px;text-align:left;">Concepto</th><th style="padding:6px;text-align:right;">Base</th><th style="padding:6px;text-align:right;">Retenido</th></tr></thead>
+            <tbody>${filasHtml || '<tr><td colspan="3" style="padding:8px;">Sin retenciones registradas en el año</td></tr>'}</tbody>
+            <tfoot><tr style="background:#f8fafc;font-weight:bold;"><td style="padding:8px;">TOTALES</td><td style="padding:8px;text-align:right;">$${cert.total_base.toLocaleString('es-CO')}</td><td style="padding:8px;text-align:right;color:#1d4ed8;">$${cert.total_retenido.toLocaleString('es-CO')}</td></tr></tfoot>
+          </table>
+          <p style="margin-top:16px;font-size:11px;color:#64748b;">Expedido el ${cert.fecha_expedicion}. Generado automáticamente por PACYOLO ERP.</p>
+        </div>`;
+      }
+
+      const envio = this.mailService
+        ? await this.mailService.enviarCorreoCorporativo({
+            emailDestino: terc.email,
+            asunto,
+            textoPlano: texto,
+            html: htmlBody,
+            nombreRemitente: empresa.razon_social,
+          })
+        : { enviado: false, modo: 'SIMULADO_SIN_SMTP' as const, detalle: 'MailService no inyectado' };
+
+      resultados.push({
+        tercero_id: terc.id,
+        nombre,
+        email: terc.email,
+        estado: envio.modo,
+        detalle: envio.detalle,
+      });
+    }
+
+    await this.auditoriaService?.registrarLog({
+      empresa_id: dto.empresa_id,
+      usuario_id: usuario?.id || usuario?.sub || null,
+      usuario_email: usuario?.email || 'sistema@pacyolo.com',
+      metodo_http: 'POST',
+      ruta: '/api/v1/tributario/certificados/enviar-masivo',
+      accion: 'ENVIO_MASIVO_CERTIFICADOS',
+      modulo: 'TRIBUTARIO',
+      entidad_id: dto.empresa_id,
+      datos_nuevos: { tipo: dto.tipo, anio: dto.anio, total_destinatarios: resultados.length },
+    });
+
+    return {
+      tipo: dto.tipo,
+      anio: dto.anio,
+      smtp_configurado: this.mailService?.smtpConfigurado() ?? false,
+      total_procesados: resultados.length,
+      enviados_smtp: resultados.filter((r) => r.estado === 'SMTP').length,
+      simulados_sin_smtp: resultados.filter((r) => r.estado === 'SIMULADO_SIN_SMTP').length,
+      sin_email: resultados.filter((r) => r.estado === 'SIN_EMAIL').length,
+      errores: resultados.filter((r) => r.estado === 'ERROR').length,
+      detalle: resultados,
     };
   }
 }

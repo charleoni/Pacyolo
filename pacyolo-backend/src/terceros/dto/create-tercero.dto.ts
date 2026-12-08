@@ -155,6 +155,11 @@ export class CreateTerceroDto {
   @IsOptional()
   es_autorretenedor?: boolean;
 
+  @ApiPropertyOptional({ default: false, description: 'Contribuyente acogido al Régimen Simple de Tributación (RST - Art. 911 ET)' })
+  @IsBoolean()
+  @IsOptional()
+  es_regimen_simple?: boolean;
+
   @ApiPropertyOptional({ default: true })
   @IsBoolean()
   @IsOptional()

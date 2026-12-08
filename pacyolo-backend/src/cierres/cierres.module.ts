@@ -2,6 +2,11 @@ import { Module, forwardRef } from '@nestjs/common';
 import { TypeOrmModule } from '@nestjs/typeorm';
 import { PeriodoContable } from './entities/periodo-contable.entity.js';
 import { CierreEjercicio } from './entities/cierre-ejercicio.entity.js';
+import {
+  PresupuestoContable,
+  PresupuestoContableLinea,
+} from './entities/presupuesto-contable.entity.js';
+import { CentroCosto } from '../parametros/entities/centro-costo.entity.js';
 import { Asiento, AsientoLinea } from '../asientos/entities/asiento.entity.js';
 import { BorradorIntegracion } from '../integracion/entities/borrador-integracion.entity.js';
 import { PucCuenta } from '../puc/entities/puc.entity.js';
@@ -21,6 +26,8 @@ import { LibrosOficialesService } from './libros-oficiales.service.js';
 import { LibrosOficialesController } from './libros-oficiales.controller.js';
 import { EstadosFinancierosService } from './estados-financieros.service.js';
 import { EstadosFinancierosController } from './estados-financieros.controller.js';
+import { PresupuestosService } from './presupuestos.service.js';
+import { PresupuestosController } from './presupuestos.controller.js';
 import { AuditoriaModule } from '../auditoria/auditoria.module.js';
 import { AsientosModule } from '../asientos/asientos.module.js';
 
@@ -29,6 +36,9 @@ import { AsientosModule } from '../asientos/asientos.module.js';
     TypeOrmModule.forFeature([
       PeriodoContable,
       CierreEjercicio,
+      PresupuestoContable,
+      PresupuestoContableLinea,
+      CentroCosto,
       Asiento,
       AsientoLinea,
       BorradorIntegracion,
@@ -48,6 +58,7 @@ import { AsientosModule } from '../asientos/asientos.module.js';
     ConsultasJerarquicasController,
     LibrosOficialesController,
     EstadosFinancierosController,
+    PresupuestosController,
   ],
   providers: [
     PeriodosService,
@@ -56,6 +67,7 @@ import { AsientosModule } from '../asientos/asientos.module.js';
     ConsultasJerarquicasService,
     LibrosOficialesService,
     EstadosFinancierosService,
+    PresupuestosService,
   ],
   exports: [
     PeriodosService,
@@ -64,6 +76,7 @@ import { AsientosModule } from '../asientos/asientos.module.js';
     ConsultasJerarquicasService,
     LibrosOficialesService,
     EstadosFinancierosService,
+    PresupuestosService,
     TypeOrmModule,
   ],
 })

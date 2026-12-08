@@ -28,6 +28,9 @@ import {
   LiquidarRenta110Dto,
   PagarDeclaracionDto,
   AnularDeclaracionDto,
+  UpsertTarifaRstDto,
+  LiquidarRst2593Dto,
+  EnviarCertificadosMasivoDto,
 } from './dto/tributario.dto.js';
 
 @ApiTags('Módulo Tributario, Impuestos & Información Exógena DIAN')
@@ -220,5 +223,57 @@ export class TributarioController {
     if (!terceroId) throw new BadRequestException('Debe especificar tercero_id.');
     const anio = anioQuery ? Number(anioQuery) : new Date().getFullYear();
     return await this.exogenaService.generarFormulario220(empresaId, terceroId, anio);
+  }
+
+  @Post('certificados/enviar-masivo')
+  @Roles(RolUsuario.SUPER_ADMIN, RolUsuario.ADMIN_EMPRESA, RolUsuario.CONTADOR_LIDER)
+  @ApiOperation({ summary: 'Enviar masivamente certificados tributarios (Retención / F220) por email' })
+  async enviarCertificadosMasivo(@Request() req: any, @Body() dto: EnviarCertificadosMasivoDto) {
+    return await this.exogenaService.enviarCertificadosMasivo(dto, req.user);
+  }
+
+  @Get('rst/tarifas')
+  @ApiOperation({ summary: 'Listar tabla de tarifas progresivas Régimen Simple de Tributación (RST)' })
+  async listarTarifasRst(@Request() req: any, @Query('empresa_id') empresaIdQuery?: string) {
+    return await this.declaracionesService.listarTarifasRst(
+      this.resolverEmpresaId(req, empresaIdQuery),
+    );
+  }
+
+  @Post('rst/tarifas/sembrar')
+  @Roles(RolUsuario.SUPER_ADMIN, RolUsuario.ADMIN_EMPRESA, RolUsuario.CONTADOR_LIDER)
+  @ApiOperation({ summary: 'Sembrar tabla oficial de tarifas RST (Grupos 1 a 4 por tramos UVT)' })
+  async sembrarTarifasRst(@Request() req: any, @Body('empresa_id') empresaIdBody?: string) {
+    return await this.declaracionesService.sembrarTarifasRst(
+      this.resolverEmpresaId(req, empresaIdBody),
+    );
+  }
+
+  @Put('rst/tarifas')
+  @Roles(RolUsuario.SUPER_ADMIN, RolUsuario.ADMIN_EMPRESA, RolUsuario.CONTADOR_LIDER)
+  @ApiOperation({ summary: 'Crear o actualizar tramo de tarifa Régimen Simple RST' })
+  async guardarTarifaRst(@Body() dto: UpsertTarifaRstDto) {
+    return await this.declaracionesService.guardarTarifaRst(dto);
+  }
+
+  @Delete('rst/tarifas/:id')
+  @Roles(RolUsuario.SUPER_ADMIN, RolUsuario.ADMIN_EMPRESA, RolUsuario.CONTADOR_LIDER)
+  @ApiOperation({ summary: 'Eliminar tramo de tarifa RST (protegido por en_uso)' })
+  async eliminarTarifaRst(
+    @Request() req: any,
+    @Param('id', ParseUUIDPipe) id: string,
+    @Query('empresa_id') empresaIdQuery?: string,
+  ) {
+    return await this.declaracionesService.eliminarTarifaRst(
+      this.resolverEmpresaId(req, empresaIdQuery),
+      id,
+    );
+  }
+
+  @Post('declaraciones/rst-2593')
+  @Roles(RolUsuario.SUPER_ADMIN, RolUsuario.ADMIN_EMPRESA, RolUsuario.CONTADOR_LIDER)
+  @ApiOperation({ summary: 'Liquidar Anticipo Bimestral Régimen Simple (Formulario 2593)' })
+  async liquidarRst2593(@Request() req: any, @Body() dto: LiquidarRst2593Dto) {
+    return await this.declaracionesService.liquidarAnticipoRst2593(dto, req.user);
   }
 }

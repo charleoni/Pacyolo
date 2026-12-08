@@ -1054,3 +1054,15 @@ export class LiquidarPrimaSemestralDto {
   @IsDateString()
   fecha_causacion: string;
 }
+
+export class EnviarDesprendiblesMasivoDto {
+  @ApiProperty()
+  @IsUUID()
+  empresa_id: string;
+
+  @ApiPropertyOptional({ type: [String], description: 'Opcional: IDs específicos de NominaDetalle a enviar; si se omite envía a todo el período.' })
+  @IsOptional()
+  @IsArray()
+  @IsUUID('4', { each: true })
+  detalle_ids?: string[];
+}

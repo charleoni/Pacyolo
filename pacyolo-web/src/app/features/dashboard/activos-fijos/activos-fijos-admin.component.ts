@@ -11,6 +11,7 @@ import { environment } from '../../../../environments/environment';
 import { PucLookupModalComponent, CuentaPucLookupItem } from '../../../shared/components/puc-lookup-modal.component';
 import { TerceroLookupModalComponent, TerceroItem } from '../../../shared/components/tercero-lookup-modal.component';
 import { TablePaginationComponent } from '../../../shared/components/table-pagination.component';
+import { DiferidosPanelComponent } from './diferidos-panel.component';
 import { imprimirElementoAislado } from '../../../core/utils/print.util';
 
 type PucTarget =
@@ -35,9 +36,24 @@ type PucTarget =
     PucLookupModalComponent,
     TerceroLookupModalComponent,
     TablePaginationComponent,
+    DiferidosPanelComponent,
   ],
   template: `
     <div class="space-y-6">
+      <div class="flex flex-wrap gap-2 bg-slate-900 border border-slate-800 p-3 rounded-2xl">
+        <button type="button" (click)="vistaModulo.set('activos')" [class]="vistaModulo() === 'activos' ? 'bg-indigo-600 text-white shadow' : 'bg-slate-800 text-slate-300 hover:bg-slate-700'" class="px-4 py-2 rounded-xl text-xs font-bold cursor-pointer">
+          🏢 Activos Fijos (NIC 16)
+        </button>
+        <button type="button" (click)="vistaModulo.set('diferidos')" [class]="vistaModulo() === 'diferidos' ? 'bg-emerald-600 text-white shadow' : 'bg-slate-800 text-slate-300 hover:bg-slate-700'" class="px-4 py-2 rounded-xl text-xs font-bold cursor-pointer">
+          📅 Diferidos &amp; Anticipados (Grupo 17)
+        </button>
+      </div>
+
+      @if (vistaModulo() === 'diferidos') {
+        <app-diferidos-panel />
+      }
+
+      @if (vistaModulo() === 'activos') {
       <!-- ENCABEZADO -->
       <div class="flex flex-col md:flex-row md:items-center justify-between gap-4 bg-slate-900 border border-slate-800 p-6 rounded-2xl shadow-xl">
         <div>
@@ -262,6 +278,7 @@ type PucTarget =
           (pageSizeChange)="pageSize.set($event); currentPage.set(1)"
         />
       </div>
+      }
     </div>
 
     <!-- MODAL 1: CREAR / EDITAR ACTIVO FIJO -->
@@ -819,6 +836,7 @@ export class ActivosFijosAdminComponent {
   private readonly http = inject(HttpClient);
 
   readonly Number = Number;
+  vistaModulo = signal<'activos' | 'diferidos'>('activos');
   activos = signal<ActivoFijoItem[]>([]);
   categoriasActivos = signal<ParametroItem[]>([]);
   ubicacionesActivos = signal<ParametroItem[]>([]);
