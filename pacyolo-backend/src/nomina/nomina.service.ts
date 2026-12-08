@@ -31,6 +31,7 @@ import { Empresa } from '../empresas/entities/empresa.entity.js';
 import { AsientosService } from '../asientos/asientos.service.js';
 import { TipoComprobante } from '../asientos/entities/asiento.entity.js';
 import { AuditoriaService } from '../auditoria/auditoria.service.js';
+import { PeriodosService } from '../cierres/periodos.service.js';
 import {
   UpsertParametroNominaDto,
   CreateNominaContratoDto,
@@ -88,6 +89,8 @@ export class NominaService {
     @Optional()
     @InjectRepository(Tercero)
     private readonly terceroRepo?: Repository<Tercero>,
+    @Optional()
+    private readonly periodosService?: PeriodosService,
   ) {}
 
   private async resolverCuentaOpcional(
@@ -664,6 +667,10 @@ export class NominaService {
       throw new BadRequestException('No hay contratos laborales activos para liquidar.');
     }
 
+    if (this.periodosService) {
+      await this.periodosService.validarPeriodoAbierto(dto.empresa_id, dto.fecha_fin);
+    }
+
     const param = await this.obtenerParametros(dto.empresa_id, dto.anio);
     let periodo = await this.periodoRepo.findOne({
       where: {
@@ -675,7 +682,11 @@ export class NominaService {
       relations: { detalles: true },
     });
 
-    if (periodo && periodo.estado !== EstadoNominaPeriodo.BORRADOR) {
+    if (
+      periodo &&
+      periodo.estado !== EstadoNominaPeriodo.BORRADOR &&
+      periodo.estado !== EstadoNominaPeriodo.ANULADA
+    ) {
       throw new BadRequestException(
         `El período de nómina ${dto.anio}-${dto.mes} (${dto.numero_periodo}) ya está en estado ${periodo.estado} y no puede recalcularse.`,
       );
@@ -697,6 +708,18 @@ export class NominaService {
       periodo = await this.periodoRepo.save(periodo);
     } else {
       await this.detalleRepo.delete({ nomina_periodo_id: periodo.id });
+      if (periodo.estado === EstadoNominaPeriodo.ANULADA) {
+        periodo.estado = EstadoNominaPeriodo.BORRADOR;
+        periodo.asiento_causacion_id = null;
+        periodo.asiento_pago_id = null;
+        periodo.motivo_anulacion = null;
+        periodo.anulado_at = null;
+        periodo.frecuencia = dto.frecuencia;
+        periodo.fecha_inicio = new Date(dto.fecha_inicio);
+        periodo.fecha_fin = new Date(dto.fecha_fin);
+        periodo.fecha_pago = new Date(dto.fecha_pago);
+        periodo = await this.periodoRepo.save(periodo);
+      }
     }
 
     const [tiposContrato, conceptosCatalogo, libranzasActivas] = await Promise.all([
@@ -830,8 +853,15 @@ export class NominaService {
       throw new BadRequestException(`Solo se pueden causar nóminas en estado BORRADOR.`);
     }
 
+    const fechaContable = new Date(periodo.fecha_fin).toISOString().split('T')[0];
+    if (this.periodosService) {
+      await this.periodosService.validarPeriodoAbierto(empresaId, fechaContable);
+    }
+
     const param = await this.obtenerParametros(empresaId, periodo.anio);
-    const empresa = await this.empresaRepo.findOne({ where: { id: empresaId } });
+    const empresa = await this.empresaRepo?.findOne
+      ? await this.empresaRepo.findOne({ where: { id: empresaId } })
+      : null;
 
     const ctaSueldos = await this.resolverCuenta(empresaId, param.cuenta_sueldos_gasto_id, ['510506', '5105'], '5105', 'Gasto Sueldos');
     const ctaVentas = await this.resolverCuentaOpcional(empresaId, param.cuenta_gasto_ventas_id, ['520506', '5205'], '5205', ctaSueldos);
@@ -844,54 +874,114 @@ export class NominaService {
     const ctaRetefuente = await this.resolverCuenta(empresaId, param.cuenta_retefuente_laboral_id, ['236505', '2365'], '2365', 'Retefuente Laboral');
     const ctaProvPasivo = await this.resolverCuenta(empresaId, param.cuenta_provisiones_pasivo_id, ['261005', '2610'], '2610', 'Provisiones Prestaciones');
 
-    const totalAux = Number(periodo.detalles.reduce((a, d) => a + Number(d.auxilio_transporte_periodo), 0).toFixed(2));
-    const sueldosPorCuenta = new Map<string, number>();
-    for (const det of periodo.detalles) {
-      const area = String(det.contrato?.area_contable || 'ADMIN').toUpperCase();
-      const ctaDestino = area === 'VENTAS' ? ctaVentas : area === 'OPERACION' ? ctaOperacion : ctaSueldos;
-      const sueldosDet = Number((Number(det.total_devengado) - Number(det.auxilio_transporte_periodo)).toFixed(2));
-      if (sueldosDet > 0) {
-        sueldosPorCuenta.set(ctaDestino, Number(((sueldosPorCuenta.get(ctaDestino) || 0) + sueldosDet).toFixed(2)));
-      }
-    }
-    const totalAportesPat = Number(periodo.total_aportes_patronales);
-    const totalProv = Number(periodo.total_provisiones);
-    const totalRete = Number(periodo.detalles.reduce((a, d) => a + Number(d.deduccion_retefuente), 0).toFixed(2));
-    const totalDedSinRete = Number((Number(periodo.total_deducido) - totalRete).toFixed(2));
-    const totalAportesYPasivoSS = Number((totalDedSinRete + totalAportesPat).toFixed(2));
-    const totalNeto = Number(periodo.total_neto_pagar);
-
     const refNom = `NOM-${periodo.anio}${String(periodo.mes).padStart(2, '0')}-${periodo.numero_periodo}`;
     const lineas: any[] = [];
 
-    for (const [ctaId, val] of sueldosPorCuenta.entries()) {
-      if (val > 0) {
-        lineas.push({ cuenta_id: ctaId, debito: val, credito: 0, glosa_detalle: `Sueldos y devengos ${refNom}`, documento_referencia: refNom });
+    for (const det of periodo.detalles) {
+      const terceroEmp = det.contrato?.tercero_id || null;
+      const ccEmp = det.contrato?.centro_costo_id || null;
+      const empNombre = det.contrato?.empleado?.nombre_completo || det.contrato?.codigo_contrato || 'Empleado';
+      const area = String(det.contrato?.area_contable || 'ADMIN').toUpperCase();
+      const ctaArea = area === 'VENTAS' ? ctaVentas : area === 'OPERACION' ? ctaOperacion : ctaSueldos;
+
+      const auxDet = Number(det.auxilio_transporte_periodo || 0);
+      const sueldosDet = Number((Number(det.total_devengado) - auxDet).toFixed(2));
+      const aportesPatDet = Number(det.total_aportes_patronales || 0);
+      const provDet = Number(det.total_provisiones || 0);
+      const reteDet = Number(det.deduccion_retefuente || 0);
+      const dedSinReteDet = Number((Number(det.total_deducido) - reteDet).toFixed(2));
+      const pasivoSsDet = Number((dedSinReteDet + aportesPatDet).toFixed(2));
+      const netoDet = Number(det.neto_pagar || 0);
+
+      if (sueldosDet > 0) {
+        lineas.push({
+          cuenta_id: ctaArea,
+          tercero_id: terceroEmp,
+          centro_costo_id: ccEmp,
+          debito: sueldosDet,
+          credito: 0,
+          glosa_detalle: `Sueldos y devengos ${refNom} - ${empNombre}`,
+          documento_referencia: refNom,
+        });
+      }
+      if (auxDet > 0) {
+        lineas.push({
+          cuenta_id: ctaAuxTransp,
+          tercero_id: terceroEmp,
+          centro_costo_id: ccEmp,
+          debito: auxDet,
+          credito: 0,
+          glosa_detalle: `Auxilio de transporte ${refNom} - ${empNombre}`,
+          documento_referencia: refNom,
+        });
+      }
+      if (aportesPatDet > 0) {
+        lineas.push({
+          cuenta_id: ctaAportesGasto,
+          tercero_id: terceroEmp,
+          centro_costo_id: ccEmp,
+          debito: aportesPatDet,
+          credito: 0,
+          glosa_detalle: `Seguridad social y parafiscales ${refNom} - ${empNombre}`,
+          documento_referencia: refNom,
+        });
+      }
+      if (provDet > 0) {
+        lineas.push({
+          cuenta_id: ctaProvGasto,
+          tercero_id: terceroEmp,
+          centro_costo_id: ccEmp,
+          debito: provDet,
+          credito: 0,
+          glosa_detalle: `Provisiones prestaciones ${refNom} - ${empNombre}`,
+          documento_referencia: refNom,
+        });
+      }
+      if (netoDet > 0) {
+        lineas.push({
+          cuenta_id: ctaSalariosPagar,
+          tercero_id: terceroEmp,
+          centro_costo_id: ccEmp,
+          debito: 0,
+          credito: netoDet,
+          glosa_detalle: `Salario neto por pagar ${refNom} - ${empNombre}`,
+          documento_referencia: refNom,
+        });
+      }
+      if (pasivoSsDet > 0) {
+        lineas.push({
+          cuenta_id: ctaAportesPagar,
+          tercero_id: terceroEmp,
+          centro_costo_id: ccEmp,
+          debito: 0,
+          credito: pasivoSsDet,
+          glosa_detalle: `SS, parafiscales y deducciones ${refNom} - ${empNombre}`,
+          documento_referencia: refNom,
+        });
+      }
+      if (reteDet > 0) {
+        lineas.push({
+          cuenta_id: ctaRetefuente,
+          tercero_id: terceroEmp,
+          centro_costo_id: ccEmp,
+          debito: 0,
+          credito: reteDet,
+          glosa_detalle: `Retefuente laboral ${refNom} - ${empNombre}`,
+          documento_referencia: refNom,
+        });
+      }
+      if (provDet > 0) {
+        lineas.push({
+          cuenta_id: ctaProvPasivo,
+          tercero_id: terceroEmp,
+          centro_costo_id: ccEmp,
+          debito: 0,
+          credito: provDet,
+          glosa_detalle: `Pasivo provisiones prestaciones ${refNom} - ${empNombre}`,
+          documento_referencia: refNom,
+        });
       }
     }
-    if (totalAux > 0) {
-      lineas.push({ cuenta_id: ctaAuxTransp, debito: totalAux, credito: 0, glosa_detalle: `Auxilio de transporte ${refNom}`, documento_referencia: refNom });
-    }
-    if (totalAportesPat > 0) {
-      lineas.push({ cuenta_id: ctaAportesGasto, debito: totalAportesPat, credito: 0, glosa_detalle: `Seguridad social y parafiscales ${refNom}`, documento_referencia: refNom });
-    }
-    if (totalProv > 0) {
-      lineas.push({ cuenta_id: ctaProvGasto, debito: totalProv, credito: 0, glosa_detalle: `Provisiones prestaciones sociales ${refNom}`, documento_referencia: refNom });
-    }
-    if (totalNeto > 0) {
-      lineas.push({ cuenta_id: ctaSalariosPagar, debito: 0, credito: totalNeto, glosa_detalle: `Salarios netos por pagar ${refNom}`, documento_referencia: refNom });
-    }
-    if (totalAportesYPasivoSS > 0) {
-      lineas.push({ cuenta_id: ctaAportesPagar, debito: 0, credito: totalAportesYPasivoSS, glosa_detalle: `Aportes SS, parafiscales y deducciones ${refNom}`, documento_referencia: refNom });
-    }
-    if (totalRete > 0) {
-      lineas.push({ cuenta_id: ctaRetefuente, debito: 0, credito: totalRete, glosa_detalle: `Retención en la fuente laboral ${refNom}`, documento_referencia: refNom });
-    }
-    if (totalProv > 0) {
-      lineas.push({ cuenta_id: ctaProvPasivo, debito: 0, credito: totalProv, glosa_detalle: `Pasivo provisiones prestaciones ${refNom}`, documento_referencia: refNom });
-    }
-
-    const fechaContable = new Date(periodo.fecha_fin).toISOString().split('T')[0];
     const asiento = await this.asientosService.create({
       empresa_id: empresaId,
       tipo_comprobante: TipoComprobante.CAU,
@@ -927,7 +1017,16 @@ export class NominaService {
     periodo.estado = EstadoNominaPeriodo.CAUSADA;
     const guardado = await this.periodoRepo.save(periodo);
 
-    // Descontar saldo de libranzas/préstamos activos aplicados al período
+    // Actualizar saldo de libranzas y días de vacaciones disfrutados en contrato
+    for (const det of periodo.detalles) {
+      if (Number(det.dias_vacaciones || 0) > 0 && det.contrato && this.contratoRepo?.save) {
+        det.contrato.dias_vacaciones_disfrutados = Number(
+          (Number(det.contrato.dias_vacaciones_disfrutados || 0) + Number(det.dias_vacaciones)).toFixed(2),
+        );
+        await this.contratoRepo.save(det.contrato);
+      }
+    }
+
     if (this.libranzaRepo) {
       const contratoIds = periodo.detalles.map((d) => d.contrato_id);
       if (contratoIds.length > 0) {
@@ -971,21 +1070,56 @@ export class NominaService {
   }
 
   /**
-   * Paga la nómina causada mediante Comprobante de Egreso (EGR) bancario
+   * Paga la nómina causada mediante Comprobante de Egreso (EGR) bancario con detalle analítico por empleado
    */
   async pagarPeriodo(periodoId: string, dto: PagarNominaDto, usuario?: any) {
     const periodo = await this.periodoRepo.findOne({
       where: { id: periodoId, empresa_id: dto.empresa_id },
+      relations: { detalles: { contrato: { empleado: true } } },
     });
     if (!periodo) throw new NotFoundException(`Período de nómina ${periodoId} no encontrado.`);
     if (periodo.estado !== EstadoNominaPeriodo.CAUSADA) {
       throw new BadRequestException('La nómina debe estar en estado CAUSADA antes de emitir el pago.');
+    }
+    if (this.periodosService) {
+      await this.periodosService.validarPeriodoAbierto(dto.empresa_id, dto.fecha_egreso);
     }
 
     const param = await this.obtenerParametros(dto.empresa_id, periodo.anio);
     const ctaSalariosPagar = await this.resolverCuenta(dto.empresa_id, param.cuenta_salarios_por_pagar_id, ['250505', '2505'], '2505', 'Salarios por Pagar');
     const neto = Number(periodo.total_neto_pagar);
     const refNom = `NOM-${periodo.anio}${String(periodo.mes).padStart(2, '0')}-${periodo.numero_periodo}`;
+
+    const lineasPago: any[] = [];
+    const detallesPositivos = (periodo.detalles || []).filter((d) => Number(d.neto_pagar) > 0);
+    if (detallesPositivos.length > 0) {
+      for (const det of detallesPositivos) {
+        lineasPago.push({
+          cuenta_id: ctaSalariosPagar,
+          tercero_id: det.contrato?.tercero_id || null,
+          centro_costo_id: det.contrato?.centro_costo_id || null,
+          debito: Number(det.neto_pagar),
+          credito: 0,
+          glosa_detalle: `Pago salario ${refNom} - ${det.contrato?.empleado?.nombre_completo || det.contrato?.codigo_contrato || 'Empleado'}`,
+          documento_referencia: refNom,
+        });
+      }
+    } else {
+      lineasPago.push({
+        cuenta_id: ctaSalariosPagar,
+        debito: neto,
+        credito: 0,
+        glosa_detalle: `Cancelación salarios por pagar ${refNom}`,
+        documento_referencia: refNom,
+      });
+    }
+    lineasPago.push({
+      cuenta_id: dto.cuenta_banco_pago_id,
+      debito: 0,
+      credito: neto,
+      glosa_detalle: `Giro bancario pago nómina ${refNom}`,
+      documento_referencia: refNom,
+    });
 
     const asientoPago = await this.asientosService.create({
       empresa_id: dto.empresa_id,
@@ -996,22 +1130,7 @@ export class NominaService {
       origen_documento_tipo: 'PAGO_NOMINA',
       origen_documento_id: `PAGO-${periodo.id}`,
       created_by: usuario?.id || usuario?.sub,
-      lineas: [
-        {
-          cuenta_id: ctaSalariosPagar,
-          debito: neto,
-          credito: 0,
-          glosa_detalle: `Cancelación salarios por pagar ${refNom}`,
-          documento_referencia: refNom,
-        },
-        {
-          cuenta_id: dto.cuenta_banco_pago_id,
-          debito: 0,
-          credito: neto,
-          glosa_detalle: `Giro bancario pago nómina ${refNom}`,
-          documento_referencia: refNom,
-        },
-      ],
+      lineas: lineasPago,
     });
 
     periodo.asiento_pago_id = asientoPago.id;
@@ -1019,6 +1138,131 @@ export class NominaService {
     const guardado = await this.periodoRepo.save(periodo);
 
     return { periodo: guardado, asiento: asientoPago };
+  }
+
+  /**
+   * Reversa el pago (EGR) siguiendo orden LIFO (Pilar 5), devolviendo la nómina a estado CAUSADA
+   */
+  async anularPagoPeriodo(empresaId: string, periodoId: string, motivo: string, usuario?: any) {
+    const periodo = await this.periodoRepo.findOne({
+      where: { id: periodoId, empresa_id: empresaId },
+    });
+    if (!periodo) throw new NotFoundException(`Período de nómina ${periodoId} no encontrado.`);
+    if (periodo.estado !== EstadoNominaPeriodo.PAGADA || !periodo.asiento_pago_id) {
+      throw new BadRequestException('Solo se puede anular el pago de una nómina en estado PAGADA.');
+    }
+
+    await this.asientosService.anular(
+      periodo.asiento_pago_id,
+      `Reversión LIFO pago de nómina: ${motivo}`,
+      usuario?.id || usuario?.sub,
+      true,
+    );
+
+    periodo.asiento_pago_id = null;
+    periodo.estado = EstadoNominaPeriodo.CAUSADA;
+    const guardado = await this.periodoRepo.save(periodo);
+
+    await this.auditoriaService.registrarLog({
+      empresa_id: empresaId,
+      usuario_id: usuario?.id || usuario?.sub || null,
+      usuario_email: usuario?.email || 'sistema@pacyolo.com',
+      metodo_http: 'POST',
+      ruta: `/api/v1/nomina/periodos/${periodoId}/anular-pago`,
+      accion: 'ANULAR_PAGO_NOMINA_LIFO',
+      modulo: 'NOMINA',
+      entidad_id: periodo.id,
+      datos_nuevos: { motivo },
+    });
+
+    return { periodo: guardado };
+  }
+
+  /**
+   * Anulación auditable LIFO de período de nómina (Pilar 5): exige anular el pago previo si fue PAGADA
+   */
+  async anularPeriodo(empresaId: string, periodoId: string, motivo: string, usuario?: any) {
+    const periodo = await this.periodoRepo.findOne({
+      where: { id: periodoId, empresa_id: empresaId },
+      relations: { detalles: { contrato: true } },
+    });
+    if (!periodo) throw new NotFoundException(`Período de nómina ${periodoId} no encontrado.`);
+    if (periodo.estado === EstadoNominaPeriodo.ANULADA) {
+      throw new BadRequestException('El período de nómina ya se encuentra ANULADO.');
+    }
+    if (periodo.estado === EstadoNominaPeriodo.PAGADA) {
+      throw new BadRequestException(
+        'Pilar 5 (Orden LIFO): No se puede anular una nómina PAGADA. Debe anular primero el pago (EGR) para retornarla a CAUSADA.',
+      );
+    }
+
+    if (periodo.estado === EstadoNominaPeriodo.CAUSADA) {
+      if (periodo.asiento_causacion_id) {
+        await this.asientosService.anular(
+          periodo.asiento_causacion_id,
+          `Anulación Nómina ${periodo.anio}-${periodo.mes} (${periodo.numero_periodo}): ${motivo}`,
+          usuario?.id || usuario?.sub,
+          true,
+        );
+      }
+
+      // Revertir días de vacaciones disfrutadas e historial de libranzas descontadas en este período
+      for (const det of periodo.detalles || []) {
+        if (Number(det.dias_vacaciones || 0) > 0 && det.contrato && this.contratoRepo?.save) {
+          det.contrato.dias_vacaciones_disfrutados = Math.max(
+            0,
+            Number((Number(det.contrato.dias_vacaciones_disfrutados || 0) - Number(det.dias_vacaciones)).toFixed(2)),
+          );
+          await this.contratoRepo.save(det.contrato);
+        }
+        if (det.estado_dian && this.detalleRepo?.save) {
+          det.estado_dian = 'ANULADO';
+          await this.detalleRepo.save(det);
+        }
+      }
+
+      if (this.libranzaRepo) {
+        const contratoIds = (periodo.detalles || []).map((d) => d.contrato_id);
+        if (contratoIds.length > 0) {
+          const libs = await this.libranzaRepo.find({
+            where: {
+              empresa_id: empresaId,
+              fecha_inicio: LessThanOrEqual(new Date(periodo.fecha_fin)),
+            },
+          });
+          for (const lib of libs) {
+            if (!contratoIds.includes(lib.contrato_id) || Number(lib.cuotas_pagadas || 0) <= 0) continue;
+            const nuevoSaldo = Math.min(
+              Number(lib.valor_total),
+              Number((Number(lib.saldo_pendiente) + Number(lib.valor_cuota)).toFixed(2)),
+            );
+            lib.saldo_pendiente = nuevoSaldo;
+            lib.cuotas_pagadas = Math.max(0, Number(lib.cuotas_pagadas) - 1);
+            lib.estado = EstadoLibranzaPrestamo.ACTIVO;
+            await this.libranzaRepo.save(lib);
+          }
+        }
+      }
+    }
+
+    periodo.estado = EstadoNominaPeriodo.ANULADA;
+    periodo.motivo_anulacion = motivo;
+    periodo.anulado_at = new Date();
+    const guardado = await this.periodoRepo.save(periodo);
+
+    await this.auditoriaService.registrarLog({
+      empresa_id: empresaId,
+      usuario_id: usuario?.id || usuario?.sub || null,
+      usuario_email: usuario?.email || 'sistema@pacyolo.com',
+      metodo_http: 'POST',
+      ruta: `/api/v1/nomina/periodos/${periodoId}/anular`,
+      accion: 'ANULAR_NOMINA_LIFO',
+      modulo: 'NOMINA',
+      entidad_id: periodo.id,
+      datos_nuevos: { motivo },
+    });
+
+    return { periodo: guardado };
   }
 
   async obtenerXmlDetalle(empresaId: string, detalleId: string) {

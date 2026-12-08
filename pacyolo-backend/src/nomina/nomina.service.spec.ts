@@ -502,4 +502,147 @@ describe('NominaService & Motor de Cálculo UGPP/DIAN (Sprint 13)', () => {
     // Verifica que contabilizó gasto de sueldos del empleado en 5205 por area_contable = VENTAS
     expect(lineas.some((l: any) => l.cuenta_id === 'puc-520506' && l.debito > 0)).toBe(true);
   });
+
+  it('debe liquidar incapacidades EPS (con piso SMMLV), licencias no remuneradas y vacaciones diferenciando días PILA y ARL', () => {
+    const contrato: any = {
+      salario_basico: 3000000, // $100.000 / día
+      es_salario_integral: false,
+      aplica_auxilio_transporte: false,
+      tipo_contrato: TipoContratoLaboral.TERMINO_INDEFINIDO,
+      nivel_riesgo_arl: NivelRiesgoArl.I,
+    };
+
+    const res = liquidarDetalleEmpleado(contrato, param2026, {
+      dias_trabajados: 15,
+      dias_incapacidad_eps: 5,
+      dias_licencia_no_remunerada: 5,
+      dias_vacaciones_disfrutados: 5,
+    });
+
+    // 15 trabajados + 5 incap + 5 lic NR + 5 vac disf = 30 días cotizados PILA
+    expect(res.dias_cotizados_pila).toBe(30);
+    expect(res.dias_incapacidad_eps).toBe(5);
+    expect(res.dias_licencia_no_remunerada).toBe(5);
+    expect(res.dias_vacaciones).toBe(5);
+    // Sueldo básico 15d = 1.500.000; Incap EPS 5d al 66.67% = 333.350 (> SMMLV/30*5 = 237.250)
+    expect(res.sueldo_basico_periodo).toBe(1500000);
+    expect(res.valor_incapacidades_licencias).toBeCloseTo(333350, 0);
+    // Vacaciones disfrutadas 5d = 500.000
+    expect(res.valor_vacaciones).toBe(500000);
+    // ARL solo aplica sobre los 15 días efectivamente trabajados, no sobre incapacidad/vacaciones/licencia NR
+    const ibcActivoEsperado = Number(((res.ibc_seguridad_social - 500000) * (15 / 30)).toFixed(2));
+    expect(res.aporte_arl).toBeCloseTo(ibcActivoEsperado * 0.00522, 1);
+  });
+
+  it('debe exigir orden LIFO al anular período (Pilar 5), contabilizar por tercero_id/centro_costo_id y reversar libranzas', async () => {
+    const contratoMock: any = {
+      id: 'ctr-1',
+      empresa_id: 'emp-1',
+      tercero_id: 'ter-emp-1',
+      centro_costo_id: 'cc-adm-1',
+      codigo_contrato: 'CTR-01',
+      tipo_contrato: 'TERMINO_INDEFINIDO',
+      area_contable: 'ADMIN',
+      salario_basico: 3000000,
+      es_salario_integral: false,
+      aplica_auxilio_transporte: false,
+      dias_vacaciones_disfrutados: 0,
+      nivel_riesgo_arl: NivelRiesgoArl.I,
+      empleado: { nombre_completo: 'Andrés', numero_identificacion: '9010' },
+    };
+    const libranzaRow: any = {
+      id: 'lib-2',
+      empresa_id: 'emp-1',
+      contrato_id: 'ctr-1',
+      valor_total: 400000,
+      valor_cuota: 100000,
+      saldo_pendiente: 300000,
+      cuotas_totales: 4,
+      cuotas_pagadas: 1,
+      fecha_inicio: new Date('2026-01-01'),
+      estado: EstadoLibranzaPrestamo.ACTIVO,
+    };
+    const periodoState: any = {
+      id: 'per-lifo-1',
+      empresa_id: 'emp-1',
+      anio: 2026,
+      mes: 8,
+      numero_periodo: 1,
+      fecha_fin: new Date('2026-08-30'),
+      estado: EstadoNominaPeriodo.CAUSADA,
+      asiento_causacion_id: 'as-cau-1',
+      asiento_pago_id: null,
+      total_devengado: 3000000,
+      total_deducido: 240000,
+      total_neto_pagar: 2760000,
+      total_aportes_patronales: 500000,
+      total_provisiones: 650000,
+      detalles: [
+        {
+          id: 'det-1',
+          contrato_id: 'ctr-1',
+          contrato: contratoMock,
+          dias_vacaciones: 5,
+          auxilio_transporte_periodo: 0,
+          total_devengado: 3000000,
+          deduccion_retefuente: 0,
+          total_deducido: 240000,
+          neto_pagar: 2760000,
+          total_aportes_patronales: 500000,
+          total_provisiones: 650000,
+          estado_dian: 'GENERADO',
+        },
+      ],
+    };
+
+    const mockPeriodoRepo: any = {
+      findOne: vi.fn(async () => ({ ...periodoState })),
+      save: vi.fn(async (d: any) => Object.assign(periodoState, d)),
+    };
+    const mockAsientosService: any = {
+      create: vi.fn(async (d: any) => ({ id: 'as-new', numero_comprobante: 'CAU-10', ...d })),
+      anular: vi.fn(async () => ({ estado: 'ANULADO' })),
+    };
+
+    const service = new NominaService(
+      { findOne: vi.fn().mockResolvedValue({ ...param2026 }), create: vi.fn((d: any) => d) } as any,
+      { save: vi.fn(async (d: any) => d) } as any,
+      mockPeriodoRepo,
+      { save: vi.fn(async (d: any) => d) } as any,
+      { findOne: vi.fn(async ({ where }: any) => ({ id: `puc-${where.codigo}`, codigo: where.codigo })) } as any,
+      { findOne: vi.fn().mockResolvedValue({ nit: '9001', razon_social: 'ACME' }) } as any,
+      mockAsientosService,
+      { registrarLog: vi.fn().mockResolvedValue(null) } as any,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      { find: vi.fn().mockResolvedValue([libranzaRow]), save: vi.fn(async (d: any) => d) } as any,
+    );
+
+    // Causar un borrador debe etiquetar líneas con tercero_id y centro_costo_id por empleado
+    periodoState.estado = EstadoNominaPeriodo.BORRADOR;
+    await service.causarPeriodo('emp-1', 'per-lifo-1');
+    const cauLineas = mockAsientosService.create.mock.calls[0][0].lineas;
+    expect(cauLineas.every((l: any) => l.tercero_id === 'ter-emp-1' && l.centro_costo_id === 'cc-adm-1')).toBe(true);
+    expect(contratoMock.dias_vacaciones_disfrutados).toBe(5);
+    expect(libranzaRow.saldo_pendiente).toBe(200000);
+    expect(libranzaRow.cuotas_pagadas).toBe(2);
+
+    // Si está PAGADA, anularPeriodo directo debe fallar por Pilar 5 (orden LIFO)
+    periodoState.estado = EstadoNominaPeriodo.PAGADA;
+    periodoState.asiento_pago_id = 'as-egr-1';
+    await expect(service.anularPeriodo('emp-1', 'per-lifo-1', 'Error')).rejects.toThrow('LIFO');
+
+    // Reversar pago -> vuelve a CAUSADA; luego anularPeriodo -> revierte CAU, vacaciones y libranza
+    await service.anularPagoPeriodo('emp-1', 'per-lifo-1', 'Reverso cheque');
+    expect(periodoState.estado).toBe(EstadoNominaPeriodo.CAUSADA);
+    expect(periodoState.asiento_pago_id).toBeNull();
+
+    await service.anularPeriodo('emp-1', 'per-lifo-1', 'Corregir novedades');
+    expect(periodoState.estado).toBe(EstadoNominaPeriodo.ANULADA);
+    expect(contratoMock.dias_vacaciones_disfrutados).toBe(0);
+    expect(libranzaRow.saldo_pendiente).toBe(300000);
+    expect(libranzaRow.cuotas_pagadas).toBe(1);
+  });
 });

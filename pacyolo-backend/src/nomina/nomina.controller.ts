@@ -29,6 +29,7 @@ import {
   CreateLibranzaPrestamoDto,
   ImportarContratosMasivoDto,
   CambiarEstadoLibranzaDto,
+  AnularNominaPeriodoDto,
 } from './dto/nomina.dto.js';
 import { EstadoLibranzaPrestamo } from './entities/nomina-novedades-contratos.entity.js';
 
@@ -156,6 +157,28 @@ export class NominaController {
     @Body() dto: PagarNominaDto,
   ) {
     return await this.nominaService.pagarPeriodo(id, dto, req.user);
+  }
+
+  @Post('periodos/:id/anular-pago')
+  @Roles(RolUsuario.SUPER_ADMIN, RolUsuario.ADMIN_EMPRESA, RolUsuario.CONTADOR_LIDER)
+  @ApiOperation({ summary: 'Reversar pago de nómina (EGR) en orden LIFO regresando a CAUSADA' })
+  async anularPago(
+    @Request() req: any,
+    @Param('id', ParseUUIDPipe) id: string,
+    @Body() dto: AnularNominaPeriodoDto,
+  ) {
+    return await this.nominaService.anularPagoPeriodo(dto.empresa_id, id, dto.motivo, req.user);
+  }
+
+  @Post('periodos/:id/anular')
+  @Roles(RolUsuario.SUPER_ADMIN, RolUsuario.ADMIN_EMPRESA, RolUsuario.CONTADOR_LIDER)
+  @ApiOperation({ summary: 'Anular nómina en orden LIFO reversando CAU, libranzas y saldo vacaciones' })
+  async anularPeriodo(
+    @Request() req: any,
+    @Param('id', ParseUUIDPipe) id: string,
+    @Body() dto: AnularNominaPeriodoDto,
+  ) {
+    return await this.nominaService.anularPeriodo(dto.empresa_id, id, dto.motivo, req.user);
   }
 
   @Get('detalles/:id/xml')

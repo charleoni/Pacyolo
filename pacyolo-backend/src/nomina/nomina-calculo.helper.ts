@@ -167,12 +167,58 @@ export function liquidarDetalleEmpleado(
   let rec = 0;
   let comisionesBonosSal = 0;
   let otrosNoSalariales = 0;
+  let valorIncapacidadesLicencias = 0;
+  let valorVacaciones = 0;
   let otrasDed = 0;
   let totalDevengosConstitutivosExtras = 0;
   let totalDevengosBasePrestacionesExtras = 0;
 
-  if (novedad?.novedades_conceptos && novedad.novedades_conceptos.length > 0) {
-    for (const novItem of novedad.novedades_conceptos) {
+  let diasIncapEps = Math.max(0, Number(novedad?.dias_incapacidad_eps || 0));
+  let diasIncapArl = Math.max(0, Number(novedad?.dias_incapacidad_arl || 0));
+  let diasLicRem = Math.max(0, Number(novedad?.dias_licencia_remunerada || 0));
+  let diasLicNoRem = Math.max(0, Number(novedad?.dias_licencia_no_remunerada || 0));
+  let diasVacDisf = Math.max(0, Number(novedad?.dias_vacaciones_disfrutados || 0));
+  let diasVacComp = Math.max(0, Number(novedad?.dias_vacaciones_compensados || 0));
+
+  const listaNovedades: Array<{
+    concepto_id?: string;
+    codigo_concepto: string;
+    cantidad?: number;
+    valor?: number;
+  }> = [...(novedad?.novedades_conceptos || [])];
+
+  const tieneCodigo = (cod: string) =>
+    listaNovedades.some((x) => String(x.codigo_concepto || '').trim().toUpperCase() === cod);
+
+  if (diasIncapEps > 0 && !tieneCodigo('INCAP_EPS')) {
+    listaNovedades.push({ codigo_concepto: 'INCAP_EPS', cantidad: diasIncapEps });
+  }
+  if (diasIncapArl > 0 && !tieneCodigo('INCAP_ARL')) {
+    listaNovedades.push({ codigo_concepto: 'INCAP_ARL', cantidad: diasIncapArl });
+  }
+  if (diasLicRem > 0 && !tieneCodigo('LIC_REMUNERADA')) {
+    listaNovedades.push({ codigo_concepto: 'LIC_REMUNERADA', cantidad: diasLicRem });
+  }
+  if (diasLicNoRem > 0 && !tieneCodigo('LIC_NO_REMUNERADA')) {
+    listaNovedades.push({ codigo_concepto: 'LIC_NO_REMUNERADA', cantidad: diasLicNoRem });
+  }
+  if (diasVacDisf > 0 && !tieneCodigo('VACACIONES_DISF')) {
+    listaNovedades.push({ codigo_concepto: 'VACACIONES_DISF', cantidad: diasVacDisf });
+  }
+  if (diasVacComp > 0 && !tieneCodigo('VACACIONES_COMP')) {
+    listaNovedades.push({ codigo_concepto: 'VACACIONES_COMP', cantidad: diasVacComp });
+  }
+
+  // Resetea contadores desde la lista efectiva para evitar doble suma si venían tanto en campos como en array
+  diasIncapEps = 0;
+  diasIncapArl = 0;
+  diasLicRem = 0;
+  diasLicNoRem = 0;
+  diasVacDisf = 0;
+  diasVacComp = 0;
+
+  if (listaNovedades.length > 0) {
+    for (const novItem of listaNovedades) {
       const code = String(novItem.codigo_concepto || '').trim().toUpperCase();
       const def = (novItem.concepto_id ? porId.get(novItem.concepto_id) : undefined) || porCodigo.get(code);
       const esDeduccionPorCodigo =
@@ -181,9 +227,28 @@ export function liquidarDetalleEmpleado(
       const naturaleza = (
         def?.naturaleza === 'DEDUCCION' || (!def && esDeduccionPorCodigo) ? 'DEDUCCION' : 'DEVENGO'
       ) as 'DEVENGO' | 'DEDUCCION';
+      const catDian =
+        def?.categoria_dian ||
+        (code.startsWith('INCAP_')
+          ? 'INCAPACIDAD'
+          : code.startsWith('LIC_')
+            ? 'LICENCIA'
+            : code.startsWith('VACACIONES')
+              ? 'VACACIONES'
+              : naturaleza === 'DEDUCCION'
+                ? 'OTRA_DEDUCCION'
+                : 'BONIFICACION');
       const modo = def?.modo_calculo || 'VALOR_FIJO';
-      const factor = Number(def?.factor_porcentaje ?? 1);
+      const defaultFactor = code === 'INCAP_EPS' ? 0.6667 : code === 'LIC_NO_REMUNERADA' ? 0 : 1;
+      const factor = Number(def?.factor_porcentaje ?? defaultFactor);
       const cantidad = Number(novItem.cantidad || 0);
+
+      if (code === 'INCAP_EPS' && cantidad > 0) diasIncapEps += cantidad;
+      else if (code === 'INCAP_ARL' && cantidad > 0) diasIncapArl += cantidad;
+      else if (code === 'LIC_REMUNERADA' && cantidad > 0) diasLicRem += cantidad;
+      else if (code === 'LIC_NO_REMUNERADA' && cantidad > 0) diasLicNoRem += cantidad;
+      else if (code === 'VACACIONES_DISF' && cantidad > 0) diasVacDisf += cantidad;
+      else if (code === 'VACACIONES_COMP' && cantidad > 0) diasVacComp += cantidad;
 
       let valorCalculado = r2(Number(novItem.valor || 0));
       let valorBase = valorCalculado;
@@ -193,13 +258,29 @@ export function liquidarDetalleEmpleado(
       } else if (modo === 'PORCENTAJE_SALARIO' && valorCalculado <= 0) {
         valorBase = sueldoBasicoPeriodo;
         valorCalculado = r2(sueldoBasicoPeriodo * (factor / 100));
+      } else if (
+        (modo === 'DIAS_FACTOR' || ['INCAPACIDAD', 'LICENCIA', 'VACACIONES'].includes(catDian)) &&
+        valorCalculado <= 0 &&
+        cantidad > 0
+      ) {
+        const valorDia = salarioBasico / diasComercial;
+        valorBase = r2(valorDia);
+        valorCalculado = r2(valorDia * factor * cantidad);
+        if (code === 'INCAP_EPS') {
+          const pisoSmmlvDia = r2((smmlv / diasComercial) * cantidad);
+          valorCalculado = Math.max(pisoSmmlvDia, valorCalculado);
+        }
       }
       if (valorCalculado <= 0) continue;
 
-      const esConstitutivo = def?.es_constitutivo_salario ?? true;
-      const afectaIbc = def?.afecta_ibc ?? esConstitutivo;
-      const afectaPrestaciones = def?.afecta_prestaciones ?? esConstitutivo;
-      const catDian = def?.categoria_dian || (naturaleza === 'DEDUCCION' ? 'OTRA_DEDUCCION' : 'BONIFICACION');
+      const esConstitutivo =
+        def?.es_constitutivo_salario ??
+        (code !== 'LIC_NO_REMUNERADA' && code !== 'VACACIONES_COMP');
+      const afectaIbc =
+        def?.afecta_ibc ?? (code !== 'VACACIONES_COMP' && esConstitutivo);
+      const afectaPrestaciones =
+        def?.afecta_prestaciones ??
+        (code !== 'VACACIONES_DISF' && code !== 'VACACIONES_COMP' && code !== 'LIC_NO_REMUNERADA' && esConstitutivo);
 
       agregarConceptoItem({
         concepto_id: def?.id ?? novItem.concepto_id ?? null,
@@ -223,7 +304,11 @@ export function liquidarDetalleEmpleado(
         if (code === 'HED' || code === 'HEDDF') hed = r2(hed + valorCalculado);
         else if (code === 'HEN' || code === 'HENDF') hen = r2(hen + valorCalculado);
         else if (catDian === 'RECARGO' || code === 'RN' || code === 'RDF') rec = r2(rec + valorCalculado);
-        else if (esConstitutivo) comisionesBonosSal = r2(comisionesBonosSal + valorCalculado);
+        else if (catDian === 'INCAPACIDAD' || catDian === 'LICENCIA') {
+          valorIncapacidadesLicencias = r2(valorIncapacidadesLicencias + valorCalculado);
+        } else if (catDian === 'VACACIONES') {
+          valorVacaciones = r2(valorVacaciones + valorCalculado);
+        } else if (esConstitutivo) comisionesBonosSal = r2(comisionesBonosSal + valorCalculado);
         else otrosNoSalariales = r2(otrosNoSalariales + valorCalculado);
 
         if (esConstitutivo || afectaIbc) {
@@ -273,8 +358,21 @@ export function liquidarDetalleEmpleado(
     }
   }
 
+  const diasCotizadosPila = Math.min(
+    diasComercial,
+    dias + diasIncapEps + diasIncapArl + diasLicRem + diasLicNoRem + diasVacDisf,
+  );
+
   const totalDevengado = r2(
-    sueldoBasicoPeriodo + auxilioTransportePeriodo + hed + hen + rec + comisionesBonosSal + otrosNoSalariales,
+    sueldoBasicoPeriodo +
+      auxilioTransportePeriodo +
+      hed +
+      hen +
+      rec +
+      comisionesBonosSal +
+      otrosNoSalariales +
+      valorIncapacidadesLicencias +
+      valorVacaciones,
   );
 
   // Regla Ley 1393/2010: pagos no constitutivos de salario que excedan el 40% del total remunerado integran el IBC
@@ -286,10 +384,15 @@ export function liquidarDetalleEmpleado(
       ? r2(Math.max(0, otrosNoSalariales - totalRemuneracionSinAux * pctLimiteNoSal))
       : 0;
 
+  const baseIbcLicNoRem =
+    diasLicNoRem > 0 ? r2((salarioBasico / diasComercial) * diasLicNoRem) : 0;
   const ibcBruto = r2((baseConstitutiva + exceso40Ley1393) * factorIbc);
-  const ibcMinimo = r2((smmlv / diasComercial) * dias);
-  const topeIbcMax = r2(((Number(param.tope_ibc_smmlv ?? 25) * smmlv) / diasComercial) * dias);
-  const ibc = Math.min(Math.max(ibcBruto, ibcMinimo), topeIbcMax);
+  const ibcMinimo = r2((smmlv / diasComercial) * diasCotizadosPila);
+  const topeIbcMax = r2(((Number(param.tope_ibc_smmlv ?? 25) * smmlv) / diasComercial) * diasCotizadosPila);
+  const ibc =
+    diasCotizadosPila <= 0
+      ? 0
+      : Math.min(Math.max(r2(ibcBruto + baseIbcLicNoRem), ibcMinimo), topeIbcMax);
 
   const pctSaludEmp = Number(param.porcentaje_salud_empleado ?? 4) / 100;
   const pctPensionEmp = Number(param.porcentaje_pension_empleado ?? 4) / 100;
@@ -422,10 +525,20 @@ export function liquidarDetalleEmpleado(
       : r2(ibc * pctSaludPatTipo);
   const aportePensionPatronal = cotizaPensionPat ? r2(ibc * pctPensionPat) : 0;
   const tarifaArl = TARIFAS_ARL[contrato.nivel_riesgo_arl || NivelRiesgoArl.I] || 0.00522;
-  const aporteArl = cotizaArl ? r2(ibc * tarifaArl) : 0;
-  const aporteCaja = cotizaParafiscales ? r2(ibc * pctCaja) : 0;
-  const aporteSena = !cotizaParafiscales || exonerado114 ? 0 : r2(ibc * pctSena);
-  const aporteIcbf = !cotizaParafiscales || exonerado114 ? 0 : r2(ibc * pctIcbf);
+  const ibcActivoArl =
+    diasCotizadosPila > 0
+      ? r2(Math.max(0, ibc - baseIbcLicNoRem) * (dias / diasCotizadosPila))
+      : 0;
+  const aporteArl = cotizaArl && dias > 0 ? r2(ibcActivoArl * tarifaArl) : 0;
+
+  const diasParafiscales = Math.max(0, diasCotizadosPila - diasIncapEps - diasIncapArl - diasLicNoRem);
+  const ibcParafiscales =
+    diasCotizadosPila > 0
+      ? r2(Math.max(0, ibc - baseIbcLicNoRem) * (diasParafiscales / diasCotizadosPila))
+      : 0;
+  const aporteCaja = cotizaParafiscales ? r2(ibcParafiscales * pctCaja) : 0;
+  const aporteSena = !cotizaParafiscales || exonerado114 ? 0 : r2(ibcParafiscales * pctSena);
+  const aporteIcbf = !cotizaParafiscales || exonerado114 ? 0 : r2(ibcParafiscales * pctIcbf);
 
   const totalAportesPatronales = r2(
     aporteSaludPatronal +
@@ -451,8 +564,16 @@ export function liquidarDetalleEmpleado(
 
   return {
     dias_trabajados: dias,
+    dias_incapacidad_eps: diasIncapEps,
+    dias_incapacidad_arl: diasIncapArl,
+    dias_licencia_remunerada: diasLicRem,
+    dias_licencia_no_remunerada: diasLicNoRem,
+    dias_vacaciones: diasVacDisf,
+    dias_cotizados_pila: diasCotizadosPila,
     sueldo_basico_periodo: sueldoBasicoPeriodo,
     auxilio_transporte_periodo: auxilioTransportePeriodo,
+    valor_incapacidades_licencias: valorIncapacidadesLicencias,
+    valor_vacaciones: valorVacaciones,
     horas_extras_diurnas_valor: hed,
     horas_extras_nocturnas_valor: hen,
     recargos_nocturnos_festivos_valor: rec,

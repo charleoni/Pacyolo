@@ -97,19 +97,24 @@ import { imprimirElementoAislado } from '../../../core/utils/print.util';
                 <div>
                   <span class="font-bold text-white text-sm">Nómina {{ p.anio }}-{{ p.mes }} (Período {{ p.numero_periodo }})</span>
                   <span class="ml-2 px-2.5 py-0.5 rounded-full text-[10px] font-bold border"
-                    [class]="p.estado === 'PAGADA' ? 'bg-emerald-500/10 text-emerald-400 border-emerald-500/20' : p.estado === 'CAUSADA' ? 'bg-indigo-500/10 text-indigo-300 border-indigo-500/20' : 'bg-amber-500/10 text-amber-300 border-amber-500/20'">
+                    [class]="p.estado === 'PAGADA' ? 'bg-emerald-500/10 text-emerald-400 border-emerald-500/20' : p.estado === 'CAUSADA' ? 'bg-indigo-500/10 text-indigo-300 border-indigo-500/20' : p.estado === 'ANULADA' ? 'bg-rose-500/10 text-rose-400 border-rose-500/20' : 'bg-amber-500/10 text-amber-300 border-amber-500/20'">
                     {{ p.estado }}
                   </span>
                   <div class="text-xs text-slate-400 font-mono mt-1">
                     Devengado: $ {{ Number(p.total_devengado) | number:'1.2-2' }} | Deducido: $ {{ Number(p.total_deducido) | number:'1.2-2' }} | Neto a Pagar: <strong class="text-emerald-400">$ {{ Number(p.total_neto_pagar) | number:'1.2-2' }}</strong> | Aportes Pat.: $ {{ Number(p.total_aportes_patronales) | number:'1.2-2' }} | Provisiones: $ {{ Number(p.total_provisiones) | number:'1.2-2' }}
                   </div>
                 </div>
-                <div class="flex gap-2">
+                <div class="flex flex-wrap gap-2">
                   @if (p.estado === 'BORRADOR') {
                     <button (click)="causar(p)" class="px-4 py-1.5 bg-indigo-600 hover:bg-indigo-500 text-white rounded-xl text-xs font-bold cursor-pointer">✅ Causar CAU & Generar XML DIAN</button>
+                    <button (click)="abrirModalAnularPeriodo(p, 'nomina')" class="px-3 py-1.5 bg-rose-600/20 hover:bg-rose-600/30 text-rose-300 border border-rose-500/30 rounded-xl text-xs font-bold cursor-pointer">🗑️ Anular</button>
                   }
                   @if (p.estado === 'CAUSADA') {
                     <button (click)="abrirModalPago(p)" class="px-4 py-1.5 bg-emerald-600 hover:bg-emerald-500 text-white rounded-xl text-xs font-bold cursor-pointer">💸 Pagar Nómina (EGR)</button>
+                    <button (click)="abrirModalAnularPeriodo(p, 'nomina')" class="px-3 py-1.5 bg-rose-600/20 hover:bg-rose-600/30 text-rose-300 border border-rose-500/30 rounded-xl text-xs font-bold cursor-pointer">↩️ Anular CAU (LIFO)</button>
+                  }
+                  @if (p.estado === 'PAGADA') {
+                    <button (click)="abrirModalAnularPeriodo(p, 'pago')" class="px-3 py-1.5 bg-amber-600/20 hover:bg-amber-600/30 text-amber-300 border border-amber-500/30 rounded-xl text-xs font-bold cursor-pointer">↩️ Reversar Pago EGR (LIFO)</button>
                   }
                 </div>
               </div>
@@ -135,7 +140,12 @@ import { imprimirElementoAislado } from '../../../core/utils/print.util';
                           <div class="font-bold text-white">{{ d.contrato?.empleado?.nombre_completo || d.contrato?.codigo_contrato }}</div>
                           <div class="text-[10px] text-slate-400">{{ d.contrato?.cargo }}</div>
                         </td>
-                        <td class="py-2 px-3 text-right font-mono">{{ d.dias_trabajados }}</td>
+                        <td class="py-2 px-3 text-right font-mono">
+                          <div>{{ d.dias_trabajados }}</div>
+                          @if (d.dias_cotizados_pila && Number(d.dias_cotizados_pila) !== Number(d.dias_trabajados)) {
+                            <div class="text-[10px] text-amber-300">{{ d.dias_cotizados_pila }}d PILA</div>
+                          }
+                        </td>
                         <td class="py-2 px-3 text-right font-mono">$ {{ Number(d.total_devengado) | number:'1.2-2' }}</td>
                         <td class="py-2 px-3 text-right font-mono text-rose-300">$ {{ (Number(d.deduccion_salud) + Number(d.deduccion_pension) + Number(d.deduccion_fsp)) | number:'1.2-2' }}</td>
                         <td class="py-2 px-3 text-right font-mono">$ {{ Number(d.deduccion_retefuente) | number:'1.2-2' }}</td>
@@ -418,7 +428,7 @@ import { imprimirElementoAislado } from '../../../core/utils/print.util';
                         {{ c.codigo }}
                       </div>
                       <div class="text-[9px] text-slate-400 truncate max-w-[115px]">
-                        {{ c.modo_calculo === 'HORAS_FACTOR' ? ('Hrs × ' + c.factor_porcentaje) : c.nombre }}
+                        {{ c.modo_calculo === 'HORAS_FACTOR' ? ('Hrs × ' + c.factor_porcentaje) : esConceptoPorDias(c) ? ('Días × ' + c.factor_porcentaje) : c.nombre }}
                       </div>
                     </th>
                   }
@@ -450,6 +460,21 @@ import { imprimirElementoAislado } from '../../../core/utils/print.util';
                               ≈ $ {{ calcularEstimadoHoras(n.salario_basico, c.factor_porcentaje, n.cantidades[c.codigo]) | number:'1.0-0' }}
                             </div>
                           }
+                        } @else if (esConceptoPorDias(c)) {
+                          <input
+                            type="number"
+                            min="0"
+                            max="30"
+                            step="1"
+                            [(ngModel)]="n.cantidades[c.codigo]"
+                            placeholder="Días"
+                            class="w-20 bg-slate-800 border border-slate-700 text-amber-300 rounded px-2 py-1 font-mono text-right"
+                          />
+                          @if (n.cantidades[c.codigo] > 0) {
+                            <div class="text-[10px] text-slate-400 font-mono mt-0.5 text-right">
+                              ≈ $ {{ calcularEstimadoDias(n.salario_basico, c.factor_porcentaje, n.cantidades[c.codigo]) | number:'1.0-0' }}
+                            </div>
+                          }
                         } @else {
                           <input
                             type="number"
@@ -471,6 +496,30 @@ import { imprimirElementoAislado } from '../../../core/utils/print.util';
           <div class="flex justify-end gap-2 pt-3 border-t border-slate-800">
             <button (click)="modalNovedadesAbierto.set(false)" class="px-4 py-2 bg-slate-800 text-slate-300 rounded-xl font-semibold cursor-pointer">Cancelar</button>
             <button (click)="confirmarLiquidacionConNovedades()" class="px-5 py-2 bg-emerald-600 hover:bg-emerald-500 text-white rounded-xl font-bold cursor-pointer">Calcular & Guardar Liquidación</button>
+          </div>
+        </div>
+      </div>
+    }
+
+    <!-- MODAL ANULACIÓN LIFO DE PERÍODO O PAGO (PILAR 5) -->
+    @if (modalAnularAbierto() && periodoAnular()) {
+      <div class="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/80 backdrop-blur-sm">
+        <div class="bg-slate-900 border border-slate-800 rounded-2xl w-full max-w-md p-6 space-y-4 text-xs">
+          <h3 class="text-base font-bold text-white">
+            {{ anularModo() === 'pago' ? 'Reversar Pago EGR (LIFO)' : 'Anular Nómina del Período' }}
+          </h3>
+          <p class="text-slate-400">
+            Período {{ periodoAnular()!.anio }}-{{ periodoAnular()!.mes }}. Se aplicará reversión contable auditada en orden LIFO (Pilar 5).
+          </p>
+          <div>
+            <label class="block text-slate-300 mb-1">Motivo de Anulación / Reversión *</label>
+            <input type="text" [(ngModel)]="motivoAnulacion" placeholder="Ej: Corrección de novedades de incapacidad" class="w-full bg-slate-800 border border-slate-700 text-white rounded-xl px-3 py-2" />
+          </div>
+          <div class="flex justify-end gap-2">
+            <button (click)="modalAnularAbierto.set(false)" class="px-4 py-2 bg-slate-800 text-slate-300 rounded-xl font-semibold">Cancelar</button>
+            <button (click)="confirmarAnulacionPeriodo()" [disabled]="motivoAnulacion.trim().length < 5" class="px-5 py-2 bg-rose-600 text-white rounded-xl font-bold disabled:opacity-50 cursor-pointer">
+              Confirmar Reversión LIFO
+            </button>
           </div>
         </div>
       </div>
@@ -857,6 +906,10 @@ export class NominaAdminComponent implements OnInit {
   historialItems = signal<any[]>([]);
   modalImportarVisible = signal(false);
   previewPrima = signal<any | null>(null);
+  modalAnularAbierto = signal(false);
+  periodoAnular = signal<any | null>(null);
+  anularModo = signal<'pago' | 'nomina'>('nomina');
+  motivoAnulacion = '';
 
   contratos = signal<any[]>([]);
   busquedaContrato = signal<string>('');
@@ -1200,6 +1253,46 @@ export class NominaAdminComponent implements OnInit {
     return Number((((Number(salarioBasico) || 0) / jor) * (Number(factor) || 1) * (Number(horas) || 0)).toFixed(0));
   }
 
+  esConceptoPorDias(c: ParametroItem): boolean {
+    return (
+      c.modo_calculo === 'DIAS_FACTOR' ||
+      ['INCAPACIDAD', 'LICENCIA', 'VACACIONES'].includes(String(c.categoria_dian || '').toUpperCase())
+    );
+  }
+
+  calcularEstimadoDias(salarioBasico: number, factor: any, dias: number): number {
+    return Number((((Number(salarioBasico) || 0) / 30) * (Number(factor) || 0) * (Number(dias) || 0)).toFixed(0));
+  }
+
+  abrirModalAnularPeriodo(p: any, modo: 'pago' | 'nomina'): void {
+    this.periodoAnular.set(p);
+    this.anularModo.set(modo);
+    this.motivoAnulacion = '';
+    this.modalAnularAbierto.set(true);
+  }
+
+  confirmarAnulacionPeriodo(): void {
+    const p = this.periodoAnular();
+    if (!p || this.motivoAnulacion.trim().length < 5) return;
+    const req$ =
+      this.anularModo() === 'pago'
+        ? this.nominaService.anularPagoPeriodo(p.id, this.motivoAnulacion.trim())
+        : this.nominaService.anularPeriodo(p.id, this.motivoAnulacion.trim());
+
+    req$.subscribe({
+      next: () => {
+        this.notificaciones.success(
+          this.anularModo() === 'pago'
+            ? 'Pago EGR reversado (LIFO). La nómina regresó a estado CAUSADA.'
+            : 'Nómina anulada correctamente en orden LIFO.',
+        );
+        this.modalAnularAbierto.set(false);
+        this.cargarTodo();
+      },
+      error: (err) => this.notificaciones.error('Error al reversar/anular', err.error?.message || err.message),
+    });
+  }
+
   abrirModalNovedades(): void {
     const activos = this.contratos().filter((c) => c.estado === 'ACTIVO');
     if (activos.length === 0) {
@@ -1233,10 +1326,10 @@ export class NominaAdminComponent implements OnInit {
             .map((c) => {
               const cant = Number(n.cantidades[c.codigo] || 0);
               const val = Number(n.valores[c.codigo] || 0);
-              if (c.modo_calculo === 'HORAS_FACTOR' && cant > 0) {
+              if ((c.modo_calculo === 'HORAS_FACTOR' || this.esConceptoPorDias(c)) && cant > 0) {
                 return { concepto_id: c.id, codigo_concepto: c.codigo, cantidad: cant };
               }
-              if (c.modo_calculo !== 'HORAS_FACTOR' && val > 0) {
+              if (c.modo_calculo !== 'HORAS_FACTOR' && !this.esConceptoPorDias(c) && val > 0) {
                 return { concepto_id: c.id, codigo_concepto: c.codigo, valor: val };
               }
               return null;

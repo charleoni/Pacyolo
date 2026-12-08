@@ -518,6 +518,48 @@ export class NovedadEmpleadoDto {
   @ValidateNested({ each: true })
   @Type(() => NovedadConceptoInputDto)
   novedades_conceptos?: NovedadConceptoInputDto[];
+
+  @ApiPropertyOptional({ example: 0 })
+  @IsOptional()
+  @IsInt()
+  @Min(0)
+  @Max(30)
+  dias_incapacidad_eps?: number;
+
+  @ApiPropertyOptional({ example: 0 })
+  @IsOptional()
+  @IsInt()
+  @Min(0)
+  @Max(30)
+  dias_incapacidad_arl?: number;
+
+  @ApiPropertyOptional({ example: 0 })
+  @IsOptional()
+  @IsInt()
+  @Min(0)
+  @Max(30)
+  dias_licencia_remunerada?: number;
+
+  @ApiPropertyOptional({ example: 0 })
+  @IsOptional()
+  @IsInt()
+  @Min(0)
+  @Max(30)
+  dias_licencia_no_remunerada?: number;
+
+  @ApiPropertyOptional({ example: 0 })
+  @IsOptional()
+  @IsInt()
+  @Min(0)
+  @Max(30)
+  dias_vacaciones_disfrutados?: number;
+
+  @ApiPropertyOptional({ example: 0 })
+  @IsOptional()
+  @IsInt()
+  @Min(0)
+  @Max(30)
+  dias_vacaciones_compensados?: number;
 }
 
 export class LiquidarNominaDto {
@@ -728,6 +770,17 @@ export class CambiarEstadoLibranzaDto {
   @IsString()
   @IsNotEmpty()
   estado: string;
+}
+
+export class AnularNominaPeriodoDto {
+  @ApiProperty()
+  @IsUUID()
+  empresa_id: string;
+
+  @ApiProperty({ example: 'Error en captura de novedades del período' })
+  @IsString()
+  @IsNotEmpty()
+  motivo: string;
 }
 
 export class LiquidarPrimaSemestralDto {

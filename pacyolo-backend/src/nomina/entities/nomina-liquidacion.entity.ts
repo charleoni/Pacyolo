@@ -84,6 +84,12 @@ export class NominaPeriodo {
   @Column({ type: 'uuid', nullable: true })
   asiento_pago_id?: string | null;
 
+  @Column({ type: 'text', nullable: true })
+  motivo_anulacion?: string | null;
+
+  @Column({ type: 'timestamptz', nullable: true })
+  anulado_at?: Date | null;
+
   @OneToMany(() => NominaDetalle, (d) => d.periodo, { cascade: true })
   detalles: NominaDetalle[];
 
@@ -121,11 +127,35 @@ export class NominaDetalle {
   @Column({ type: 'int', default: 30 })
   dias_trabajados: number;
 
+  @Column({ type: 'int', default: 0 })
+  dias_incapacidad_eps: number;
+
+  @Column({ type: 'int', default: 0 })
+  dias_incapacidad_arl: number;
+
+  @Column({ type: 'int', default: 0 })
+  dias_licencia_remunerada: number;
+
+  @Column({ type: 'int', default: 0 })
+  dias_licencia_no_remunerada: number;
+
+  @Column({ type: 'int', default: 0 })
+  dias_vacaciones: number;
+
+  @Column({ type: 'int', default: 30 })
+  dias_cotizados_pila: number;
+
   @Column({ type: 'decimal', precision: 16, scale: 2, default: 0 })
   sueldo_basico_periodo: number;
 
   @Column({ type: 'decimal', precision: 16, scale: 2, default: 0 })
   auxilio_transporte_periodo: number;
+
+  @Column({ type: 'decimal', precision: 16, scale: 2, default: 0 })
+  valor_incapacidades_licencias: number;
+
+  @Column({ type: 'decimal', precision: 16, scale: 2, default: 0 })
+  valor_vacaciones: number;
 
   @Column({ type: 'decimal', precision: 16, scale: 2, default: 0 })
   horas_extras_diurnas_valor: number;

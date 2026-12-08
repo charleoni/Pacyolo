@@ -110,6 +110,20 @@ export class NominaService {
     });
   }
 
+  anularPagoPeriodo(periodoId: string, motivo: string): Observable<any> {
+    return this.http.post<any>(`${this.apiUrl}/periodos/${periodoId}/anular-pago`, {
+      empresa_id: this.getEmpresaId(),
+      motivo,
+    });
+  }
+
+  anularPeriodo(periodoId: string, motivo: string): Observable<any> {
+    return this.http.post<any>(`${this.apiUrl}/periodos/${periodoId}/anular`, {
+      empresa_id: this.getEmpresaId(),
+      motivo,
+    });
+  }
+
   obtenerXmlDetalle(detalleId: string): Observable<any> {
     const params = new HttpParams().set('empresa_id', this.getEmpresaId());
     return this.http.get<any>(`${this.apiUrl}/detalles/${detalleId}/xml`, { params });
