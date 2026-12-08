@@ -66,6 +66,12 @@ export interface FacturaVentaItem {
     total: number;
     costo_unitario: number;
     costo_total: number;
+    presentacion_id?: string | null;
+    presentacion_nombre?: string | null;
+    factor_conversion?: number;
+    lote_id?: string | null;
+    numero_lote?: string | null;
+    nota_linea?: string | null;
   }[];
   creado_por?: string;
   created_at: string;
@@ -124,6 +130,12 @@ export interface NotaCreditoVentaItem {
     total: number;
     costo_unitario: number;
     costo_total: number;
+    presentacion_id?: string | null;
+    presentacion_nombre?: string | null;
+    factor_conversion?: number;
+    lote_id?: string | null;
+    numero_lote?: string | null;
+    nota_linea?: string | null;
   }[];
   creado_por?: string;
   created_at: string;
@@ -194,5 +206,21 @@ export class VentasService {
     if (fechaInicio) params = params.set('fecha_inicio', fechaInicio);
     if (fechaFin) params = params.set('fecha_fin', fechaFin);
     return this.http.get<any>(`${this.apiUrl}/reportes/resumen`, { params });
+  }
+
+  listarCuentasEspera(): Observable<any[]> {
+    return this.http.get<any[]>(`${this.apiUrl}/cuentas-espera`);
+  }
+
+  guardarCuentaEspera(dto: any): Observable<any> {
+    return this.http.post<any>(`${this.apiUrl}/cuentas-espera`, dto);
+  }
+
+  cancelarCuentaEspera(id: string): Observable<any> {
+    return this.http.delete<any>(`${this.apiUrl}/cuentas-espera/${id}`);
+  }
+
+  obtenerResumenFiadoCliente(clienteId: string): Observable<any> {
+    return this.http.get<any>(`${this.apiUrl}/clientes/${clienteId}/resumen-fiado`);
   }
 }

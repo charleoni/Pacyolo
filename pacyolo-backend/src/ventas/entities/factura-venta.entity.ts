@@ -227,4 +227,22 @@ export class FacturaVentaLinea {
 
   @Column({ type: 'numeric', precision: 14, scale: 2, default: 0 })
   costo_total: number; // costo_unitario * cantidad
+
+  @Column({ type: 'uuid', nullable: true })
+  presentacion_id: string | null;
+
+  @Column({ type: 'varchar', length: 80, nullable: true })
+  presentacion_nombre: string | null;
+
+  @Column({ type: 'numeric', precision: 12, scale: 4, default: 1 })
+  factor_conversion: number;
+
+  @Column({ type: 'uuid', nullable: true })
+  lote_id: string | null;
+
+  @Column({ type: 'varchar', length: 120, nullable: true })
+  numero_lote: string | null;
+
+  @Column({ type: 'varchar', length: 200, nullable: true })
+  nota_linea: string | null; // Ej: 'Sin cebolla', 'Estilista: Laura', 'Corte 1.5m'
 }

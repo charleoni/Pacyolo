@@ -10,6 +10,9 @@ import { EntradaAlmacen } from './entities/entrada-almacen.entity.js';
 import { EntradaAlmacenLinea } from './entities/entrada-almacen-linea.entity.js';
 import { NotaAjuste } from './entities/nota-ajuste.entity.js';
 import { NotaAjusteLinea } from './entities/nota-ajuste-linea.entity.js';
+import { LoteArticulo } from './entities/lote-articulo.entity.js';
+import { PresentacionArticulo } from './entities/presentacion-articulo.entity.js';
+import { ComboComponente } from './entities/combo-componente.entity.js';
 import { Bodega } from '../parametros/entities/bodega.entity.js';
 import { TipoMovimiento } from '../parametros/entities/tipo-movimiento.entity.js';
 import { CxpService } from '../cxp/cxp.service.js';
@@ -36,6 +39,7 @@ describe('InventariosService', () => {
   });
 
   const mockDataSource = {
+    query: vi.fn().mockResolvedValue([{ total: 0 }]),
     createQueryRunner: vi.fn().mockReturnValue({
       connect: vi.fn(),
       startTransaction: vi.fn(),
@@ -50,18 +54,35 @@ describe('InventariosService', () => {
     }),
   };
 
+  let loteRepoMock: any;
+  let articuloRepoMock: any;
+  let saldoBodegaRepoMock: any;
+  let bodegaRepoMock: any;
+  let presentacionRepoMock: any;
+  let comboRepoMock: any;
+
   beforeEach(async () => {
+    loteRepoMock = mockRepo();
+    articuloRepoMock = mockRepo();
+    saldoBodegaRepoMock = mockRepo();
+    bodegaRepoMock = mockRepo();
+    presentacionRepoMock = mockRepo();
+    comboRepoMock = mockRepo();
+
     const module: TestingModule = await Test.createTestingModule({
       providers: [
         InventariosService,
-        { provide: getRepositoryToken(Articulo), useFactory: mockRepo },
-        { provide: getRepositoryToken(SaldoBodega), useFactory: mockRepo },
+        { provide: getRepositoryToken(Articulo), useValue: articuloRepoMock },
+        { provide: getRepositoryToken(SaldoBodega), useValue: saldoBodegaRepoMock },
         { provide: getRepositoryToken(KardexMovimiento), useFactory: mockRepo },
         { provide: getRepositoryToken(EntradaAlmacen), useFactory: mockRepo },
         { provide: getRepositoryToken(EntradaAlmacenLinea), useFactory: mockRepo },
         { provide: getRepositoryToken(NotaAjuste), useFactory: mockRepo },
         { provide: getRepositoryToken(NotaAjusteLinea), useFactory: mockRepo },
-        { provide: getRepositoryToken(Bodega), useFactory: mockRepo },
+        { provide: getRepositoryToken(LoteArticulo), useValue: loteRepoMock },
+        { provide: getRepositoryToken(PresentacionArticulo), useValue: presentacionRepoMock },
+        { provide: getRepositoryToken(ComboComponente), useValue: comboRepoMock },
+        { provide: getRepositoryToken(Bodega), useValue: bodegaRepoMock },
         { provide: getRepositoryToken(TipoMovimiento), useFactory: mockRepo },
         { provide: getRepositoryToken(PucCuenta), useFactory: mockRepo },
         { provide: CxpService, useValue: { causarFactura: vi.fn() } },
@@ -90,5 +111,29 @@ describe('InventariosService', () => {
       tipo_articulo: 'INVENTARIABLE',
     });
     expect(creado.codigo).toBe('ART-001');
+  });
+
+  it('debe bloquear creación de lote FEFO si excede el stock sin asignar de la bodega', async () => {
+    articuloRepoMock.findOne.mockResolvedValue({ id: 'art-1', codigo: 'PAN-1', maneja_lotes: false, costo_promedio: 1000 });
+    bodegaRepoMock.findOne.mockResolvedValue({ id: 'bod-1', nombre: 'Bodega Principal' });
+    saldoBodegaRepoMock.findOne.mockResolvedValue({ stock_actual: 5 });
+    loteRepoMock.find.mockResolvedValue([{ numero_lote: 'L1', cantidad_disponible: 3 }]);
+
+    await expect(
+      service.crearLote('emp-1', {
+        articulo_id: 'art-1',
+        bodega_id: 'bod-1',
+        numero_lote: 'L2',
+        fecha_ingreso: '2026-12-08',
+        cantidad_inicial: 4,
+      }),
+    ).rejects.toThrow(/sin asignar a lote/i);
+  });
+
+  it('debe bloquear eliminación de presentación en_uso en ventas registradas', async () => {
+    presentacionRepoMock.findOne.mockResolvedValue({ id: 'pres-1', nombre: 'Caja x12', articulo_id: 'art-1' });
+    mockDataSource.query.mockResolvedValueOnce([{ total: 2 }]);
+
+    await expect(service.eliminarPresentacion('emp-1', 'pres-1')).rejects.toThrow(/utilizada en 2 venta/i);
   });
 });

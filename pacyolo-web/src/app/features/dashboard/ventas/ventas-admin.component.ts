@@ -717,13 +717,14 @@ interface LineaNotaCreditoForm {
       <!-- PESTAÑA POS: CAJA RÁPIDA -->
       @if (pestanaActiva() === 'POS') {
         <app-pos-caja-rapida
-          [articulos]="articulosDisponibles()"
+          [articulos]="articulosPos().length ? articulosPos() : articulosDisponibles()"
           [bodegas]="bodegas()"
           [terceros]="tercerosDisponibles()"
           [cajasMayores]="cajasMayores()"
           [turnosAbiertos]="turnosAbiertos()"
           [cuentasPuc]="cuentasPuc()"
           (ventaEmitida)="onVentaPosEmitida($event)"
+          (catalogoActualizado)="cargarCatalogos()"
         />
       }
 
@@ -1343,6 +1344,7 @@ export class VentasAdminComponent implements OnInit {
   // Catálogos
   tercerosDisponibles = signal<TerceroItem[]>([]);
   articulosDisponibles = signal<ArticuloLookupItem[]>([]);
+  articulosPos = signal<any[]>([]);
   bodegas = signal<any[]>([]);
   cajasMayores = signal<any[]>([]);
   turnosAbiertos = signal<any[]>([]);
@@ -1517,6 +1519,10 @@ export class VentasAdminComponent implements OnInit {
 
     this.inventariosService.listarArticulos().subscribe({
       next: (a: any) => this.articulosDisponibles.set(a || []),
+    });
+    this.inventariosService.obtenerCatalogoPos().subscribe({
+      next: (p: any) => this.articulosPos.set(p || []),
+      error: () => this.articulosPos.set([]),
     });
 
     this.http.get<any[]>('http://localhost:3000/api/v1/parametros/bodegas').subscribe({

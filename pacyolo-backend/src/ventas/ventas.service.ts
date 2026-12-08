@@ -2,6 +2,7 @@ import {
   Injectable,
   NotFoundException,
   BadRequestException,
+  Optional,
 } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { Repository, DataSource, Like } from 'typeorm';
@@ -18,9 +19,13 @@ import {
   MotivoNotaCredito,
   TipoReembolsoNotaCredito,
 } from './entities/nota-credito-venta.entity.js';
+import { PosCuentaEspera } from './entities/pos-cuenta-espera.entity.js';
 import { Articulo, TipoArticulo } from '../inventarios/entities/articulo.entity.js';
 import { SaldoBodega } from '../inventarios/entities/saldo-bodega.entity.js';
 import { KardexMovimiento } from '../inventarios/entities/kardex-movimiento.entity.js';
+import { LoteArticulo } from '../inventarios/entities/lote-articulo.entity.js';
+import { PresentacionArticulo } from '../inventarios/entities/presentacion-articulo.entity.js';
+import { ComboComponente } from '../inventarios/entities/combo-componente.entity.js';
 import { Bodega } from '../parametros/entities/bodega.entity.js';
 import { Tercero } from '../terceros/entities/tercero.entity.js';
 import { PucCuenta, ClaseCuenta } from '../puc/entities/puc.entity.js';
@@ -29,7 +34,7 @@ import { RecaudoCxc, MetodoRecaudo } from '../cxc/entities/recaudo-cxc.entity.js
 import { AsientosService } from '../asientos/asientos.service.js';
 import { AuditoriaService } from '../auditoria/auditoria.service.js';
 import { TipoComprobante } from '../asientos/entities/asiento.entity.js';
-import { CreateFacturaVentaDto, CreateNotaCreditoDto } from './dto/ventas.dto.js';
+import { CreateFacturaVentaDto, CreateNotaCreditoDto, UpsertPosCuentaEsperaDto } from './dto/ventas.dto.js';
 
 @Injectable()
 export class VentasService {
@@ -61,6 +66,18 @@ export class VentasService {
     private readonly asientosService: AsientosService,
     private readonly auditoriaService: AuditoriaService,
     private readonly dataSource: DataSource,
+    @Optional()
+    @InjectRepository(PosCuentaEspera)
+    private readonly esperaRepo?: Repository<PosCuentaEspera>,
+    @Optional()
+    @InjectRepository(LoteArticulo)
+    private readonly loteRepo?: Repository<LoteArticulo>,
+    @Optional()
+    @InjectRepository(PresentacionArticulo)
+    private readonly presentacionRepo?: Repository<PresentacionArticulo>,
+    @Optional()
+    @InjectRepository(ComboComponente)
+    private readonly comboRepo?: Repository<ComboComponente>,
   ) {}
 
   async listarFacturas(empresaId: string, search?: string): Promise<FacturaVenta[]> {
@@ -134,6 +151,7 @@ export class VentasService {
 
     const lineasProcesadas: Partial<FacturaVentaLinea>[] = [];
     const movimientosKardex: {
+      lineaIndex: number;
       articulo: Articulo;
       bodegaId: string;
       cantidad: number;
@@ -147,7 +165,26 @@ export class VentasService {
       order: { created_at: 'ASC' },
     });
 
-    for (const item of dto.lineas) {
+    const stockVirtualMap = new Map<string, number>();
+    const obtenerYDescontarStockVirtual = async (artObj: Articulo, targetBodId: string, reqQty: number) => {
+      const kKey = `${artObj.id}::${targetBodId}`;
+      let disp = stockVirtualMap.get(kKey);
+      if (disp === undefined) {
+        const saldoBodega = await this.saldoBodegaRepo.findOne({
+          where: { articulo_id: artObj.id, bodega_id: targetBodId },
+        });
+        disp = Number(saldoBodega?.stock_actual ?? artObj.stock_actual ?? 0);
+      }
+      if (disp < reqQty - 0.0001) {
+        throw new BadRequestException(
+          `Stock insuficiente para el artículo [${artObj.codigo} - ${artObj.nombre}]. Disponible: ${disp}, Requerido: ${reqQty}.`,
+        );
+      }
+      stockVirtualMap.set(kKey, Number((disp - reqQty).toFixed(4)));
+    };
+
+    for (let idxLinea = 0; idxLinea < dto.lineas.length; idxLinea++) {
+      const item = dto.lineas[idxLinea];
       const art = await this.articuloRepo.findOne({
         where: { id: item.articulo_id, empresa_id: empresaId },
       });
@@ -155,7 +192,23 @@ export class VentasService {
         throw new NotFoundException(`Artículo con ID ${item.articulo_id} no encontrado.`);
       }
 
+      let presentacionId: string | null = null;
+      let presentacionNombre: string | null = null;
+      let factorConversion = 1;
+      if (item.presentacion_id && this.presentacionRepo) {
+        const pres = await this.presentacionRepo.findOne({
+          where: { id: item.presentacion_id, empresa_id: empresaId, articulo_id: art.id },
+        });
+        if (!pres) {
+          throw new NotFoundException(`Presentación '${item.presentacion_id}' no encontrada para el artículo.`);
+        }
+        presentacionId = pres.id;
+        presentacionNombre = pres.nombre;
+        factorConversion = Number(pres.factor_conversion || 1);
+      }
+
       const cantidad = Number(item.cantidad);
+      const cantidadInventario = Number((cantidad * factorConversion).toFixed(4));
       const precioUnit = Number(item.precio_unitario);
       const descPorc = Number(item.porcentaje_descuento || 0);
       const subtotalLinea = Number((cantidad * precioUnit).toFixed(2));
@@ -174,8 +227,44 @@ export class VentasService {
       let costoLineaTotal = 0;
       let targetBodegaId: string | null = null;
 
-      // Si es inventariable, validar existencias y capturar costo promedio ponderado NIIF
-      if (art.tipo_articulo === 'INVENTARIABLE') {
+      // Si es combo con componentes definidos, descontar componentes del inventario
+      const componentesCombo =
+        art.es_combo && this.comboRepo
+          ? await this.comboRepo.find({
+              where: { empresa_id: empresaId, combo_articulo_id: art.id },
+              relations: { componente_articulo: true },
+            })
+          : [];
+
+      if (componentesCombo.length > 0) {
+        targetBodegaId = item.bodega_id || (bodegaDefault ? bodegaDefault.id : null);
+        for (const comp of componentesCombo) {
+          const compArt =
+            comp.componente_articulo ||
+            (await this.articuloRepo.findOne({ where: { id: comp.componente_articulo_id, empresa_id: empresaId } }));
+          if (!compArt || compArt.tipo_articulo !== 'INVENTARIABLE') continue;
+          if (!targetBodegaId) {
+            throw new BadRequestException(
+              `El combo [${art.codigo}] contiene componentes inventariables y requiere una bodega válida.`,
+            );
+          }
+          const cantComp = Number((Number(comp.cantidad) * cantidadInventario).toFixed(4));
+          await obtenerYDescontarStockVirtual(compArt, targetBodegaId, cantComp);
+          const cuComp = Number(compArt.costo_promedio || 0);
+          const ctComp = Number((cuComp * cantComp).toFixed(2));
+          costoLineaTotal = Number((costoLineaTotal + ctComp).toFixed(2));
+          movimientosKardex.push({
+            lineaIndex: idxLinea,
+            articulo: compArt,
+            bodegaId: targetBodegaId,
+            cantidad: cantComp,
+            costoUnitario: cuComp,
+            costoTotal: ctComp,
+          });
+        }
+        costoUnitario = cantidad > 0 ? Number((costoLineaTotal / cantidad).toFixed(2)) : 0;
+        costoTotalGeneral = Number((costoTotalGeneral + costoLineaTotal).toFixed(2));
+      } else if (art.tipo_articulo === 'INVENTARIABLE') {
         targetBodegaId = item.bodega_id || (bodegaDefault ? bodegaDefault.id : null);
         if (!targetBodegaId) {
           throw new BadRequestException(
@@ -183,26 +272,19 @@ export class VentasService {
           );
         }
 
-        const saldoBodega = await this.saldoBodegaRepo.findOne({
-          where: { articulo_id: art.id, bodega_id: targetBodegaId },
-        });
+        await obtenerYDescontarStockVirtual(art, targetBodegaId, cantidadInventario);
 
-        const stockDisponible = Number(saldoBodega?.stock_actual || 0);
-        if (stockDisponible < cantidad) {
-          throw new BadRequestException(
-            `Stock insuficiente para el artículo [${art.codigo} - ${art.nombre}]. Disponible: ${stockDisponible}, Requerido: ${cantidad}.`,
-          );
-        }
-
-        costoUnitario = Number(art.costo_promedio || 0);
-        costoLineaTotal = Number((costoUnitario * cantidad).toFixed(2));
-        costoTotalGeneral += costoLineaTotal;
+        const cuBase = Number(art.costo_promedio || 0);
+        costoLineaTotal = Number((cuBase * cantidadInventario).toFixed(2));
+        costoUnitario = cantidad > 0 ? Number((costoLineaTotal / cantidad).toFixed(2)) : cuBase;
+        costoTotalGeneral = Number((costoTotalGeneral + costoLineaTotal).toFixed(2));
 
         movimientosKardex.push({
+          lineaIndex: idxLinea,
           articulo: art,
           bodegaId: targetBodegaId,
-          cantidad,
-          costoUnitario,
+          cantidad: cantidadInventario,
+          costoUnitario: cuBase,
           costoTotal: costoLineaTotal,
         });
       }
@@ -227,6 +309,10 @@ export class VentasService {
         total: totalLinea,
         costo_unitario: costoUnitario,
         costo_total: costoLineaTotal,
+        presentacion_id: presentacionId,
+        presentacion_nombre: presentacionNombre,
+        factor_conversion: factorConversion,
+        nota_linea: item.nota_linea?.trim() || null,
       });
     }
 
@@ -239,6 +325,38 @@ export class VentasService {
     const totalFactura = Number(
       (subtotalGeneral - totalDescuentosGeneral + totalIvaGeneral + totalIncGeneral + propina - totalRetenciones).toFixed(2),
     );
+
+    // 3b. Validar Cupo de Crédito / Fiado Rápido si hay saldo a crédito
+    let porcionCredito = 0;
+    if (dto.pagos_mixtos && dto.pagos_mixtos.length > 0) {
+      porcionCredito = dto.pagos_mixtos
+        .filter((p) => p.medio === 'CREDITO')
+        .reduce((s, p) => s + Number(p.monto || 0), 0);
+    } else if ((dto.condicion_pago || CondicionPagoVenta.CONTADO) === CondicionPagoVenta.CREDITO) {
+      porcionCredito = totalFactura;
+    }
+
+    if (porcionCredito > 0.01 && (cliente as any).aplica_cupo_credito) {
+      const cupoAutorizado = Number((cliente as any).cupo_credito || 0);
+      const rawSaldo = await this.cxcRepo
+        .createQueryBuilder('cxc')
+        .where('cxc.empresa_id = :empresaId AND cxc.tercero_id = :clienteId', {
+          empresaId,
+          clienteId: cliente.id,
+        })
+        .andWhere('cxc.estado != :anulada', { anulada: EstadoCuentaPorCobrar.ANULADA })
+        .select('COALESCE(SUM(cxc.saldo_pendiente), 0)', 'suma')
+        .getRawOne()
+        .catch(() => ({ suma: 0 }));
+
+      const saldoActual = Number(rawSaldo?.suma || 0);
+      const disponible = Math.max(0, Number((cupoAutorizado - saldoActual).toFixed(2)));
+      if (saldoActual + porcionCredito > cupoAutorizado + 0.01) {
+        throw new BadRequestException(
+          `El cliente '${cliente.razon_social || cliente.nombre_completo}' excede su cupo de fiado/crédito. Cupo autorizado: $${cupoAutorizado.toLocaleString('es-CO')}, Cartera actual: $${saldoActual.toLocaleString('es-CO')}, Disponible: $${disponible.toLocaleString('es-CO')}, Solicitado: $${porcionCredito.toLocaleString('es-CO')}.`,
+        );
+      }
+    }
 
     // 4. Iniciar transacción atómica para guardar factura, kardex y asientos contables
     const queryRunner = this.dataSource.createQueryRunner();
@@ -284,8 +402,44 @@ export class VentasService {
         await queryRunner.manager.save(FacturaVentaLinea, lineaEntity);
       }
 
-      // 4.2 Descontar stock y registrar movimientos en Kardex
+      // 4.2 Descontar stock (con FEFO si aplica lotes) y registrar movimientos en Kardex
+      const lotesUsadosPorLinea = new Map<number, { primerLoteId: string | null; lotes: string[] }>();
+
       for (const mov of movimientosKardex) {
+        // Descuento FEFO automático en inv_lotes (primero el lote más próximo a vencer)
+        if (this.loteRepo) {
+          const lotesDisponibles = await this.loteRepo
+            .createQueryBuilder('l')
+            .where('l.empresa_id = :empresaId AND l.articulo_id = :artId AND l.bodega_id = :bodId', {
+              empresaId,
+              artId: mov.articulo.id,
+              bodId: mov.bodegaId,
+            })
+            .andWhere('l.activo = true AND l.cantidad_disponible > 0')
+            .orderBy('l.fecha_vencimiento', 'ASC', 'NULLS LAST')
+            .addOrderBy('l.fecha_ingreso', 'ASC')
+            .getMany()
+            .catch(() => []);
+
+          let restanteFefo = Number(mov.cantidad);
+          const infoLinea = lotesUsadosPorLinea.get(mov.lineaIndex) || { primerLoteId: null, lotes: [] };
+
+          for (const lote of lotesDisponibles) {
+            if (restanteFefo <= 0.0001) break;
+            const dispLote = Number(lote.cantidad_disponible || 0);
+            const tomar = Math.min(dispLote, restanteFefo);
+            lote.cantidad_disponible = Number((dispLote - tomar).toFixed(4));
+            await queryRunner.manager.save(LoteArticulo, lote).catch(() => null);
+            if (!infoLinea.primerLoteId) infoLinea.primerLoteId = lote.id;
+            infoLinea.lotes.push(`${lote.numero_lote} (${tomar})`);
+            restanteFefo = Number((restanteFefo - tomar).toFixed(4));
+          }
+
+          if (infoLinea.lotes.length > 0) {
+            lotesUsadosPorLinea.set(mov.lineaIndex, infoLinea);
+          }
+        }
+
         // Disminuir saldo bodega
         const saldo = await queryRunner.manager.findOne(SaldoBodega, {
           where: { articulo_id: mov.articulo.id, bodega_id: mov.bodegaId },
@@ -323,7 +477,35 @@ export class VentasService {
         await queryRunner.manager.save(KardexMovimiento, kardex);
       }
 
+      // Actualizar referencia de lote FEFO consumido en las líneas ya guardadas si aplica
+      if (lotesUsadosPorLinea.size > 0 && typeof (queryRunner.manager as any).update === 'function') {
+        const lineasSaved = await this.lineaRepo
+          .find({ where: { factura_id: facturaGuardada.id }, order: { id: 'ASC' } })
+          .catch(() => []);
+        for (let i = 0; i < lineasSaved.length; i++) {
+          const infoLote = lotesUsadosPorLinea.get(i);
+          if (infoLote) {
+            await queryRunner.manager
+              .update(FacturaVentaLinea, lineasSaved[i].id, {
+                lote_id: infoLote.primerLoteId,
+                numero_lote: infoLote.lotes.join(', ').slice(0, 120),
+              })
+              .catch(() => null);
+          }
+        }
+      }
+
       await queryRunner.commitTransaction();
+
+      // Marcar cuenta en espera como COBRADA si venía de mesa / orden retenida
+      if (dto.cuenta_espera_id && this.esperaRepo) {
+        await this.esperaRepo
+          .update(
+            { id: dto.cuenta_espera_id, empresa_id: empresaId },
+            { estado: 'COBRADA' },
+          )
+          .catch(() => null);
+      }
 
       // 5. Generar Asiento Contable de Costeo de Ventas (Débito 61 <-> Crédito 14)
       let asientoCostoId: string | null = null;
@@ -658,13 +840,71 @@ export class VentasService {
       );
     }
 
-    // Reingresar stock al inventario en Kardex
+    // Reingresar stock al inventario en Kardex (considerando presentaciones, lotes y combos)
     for (const linea of factura.lineas) {
+      const factor = Number((linea as any).factor_conversion || 1);
+      const qtyBase = Number((Number(linea.cantidad) * factor).toFixed(4));
+
+      if (linea.articulo?.es_combo && this.comboRepo && linea.bodega_id) {
+        const comps = await this.comboRepo
+          .find({
+            where: { empresa_id: empresaId, combo_articulo_id: linea.articulo_id },
+            relations: { componente_articulo: true },
+          })
+          .catch(() => []);
+        for (const comp of comps) {
+          if (comp.componente_articulo?.tipo_articulo !== 'INVENTARIABLE') continue;
+          const reingComp = Number((Number(comp.cantidad) * qtyBase).toFixed(4));
+          const saldo = await this.saldoBodegaRepo.findOne({
+            where: { articulo_id: comp.componente_articulo_id, bodega_id: linea.bodega_id },
+          });
+          if (saldo) {
+            saldo.stock_actual = Number(saldo.stock_actual || 0) + reingComp;
+            await this.saldoBodegaRepo.save(saldo);
+          }
+          const compArt = await this.articuloRepo.findOne({ where: { id: comp.componente_articulo_id } });
+          if (compArt) {
+            compArt.stock_actual = Number(compArt.stock_actual || 0) + reingComp;
+            await this.articuloRepo.save(compArt);
+          }
+          await this.kardexRepo.save(
+            this.kardexRepo.create({
+              empresa_id: empresaId,
+              articulo_id: comp.componente_articulo_id,
+              bodega_id: linea.bodega_id,
+              naturaleza: 'ENTRADA',
+              fecha_movimiento: new Date().toISOString().split('T')[0],
+              documento_referencia: `ANUL-${factura.consecutivo}`,
+              cantidad_entrada: reingComp,
+              costo_unitario_entrada: Number(compArt?.costo_promedio || 0),
+              costo_total_entrada: Number((reingComp * Number(compArt?.costo_promedio || 0)).toFixed(2)),
+              cantidad_salida: 0,
+              costo_unitario_salida: 0,
+              costo_total_salida: 0,
+              saldo_cantidad_resultante: compArt ? compArt.stock_actual : 0,
+              costo_unitario_promedio_resultante: Number(compArt?.costo_promedio || 0),
+              saldo_costo_total_resultante: compArt
+                ? Number((compArt.stock_actual * Number(compArt.costo_promedio || 0)).toFixed(2))
+                : 0,
+              observaciones: `Reingreso componente combo por anulación ${factura.consecutivo}. Motivo: ${motivo}`,
+            }),
+          );
+        }
+        continue;
+      }
+
       if (linea.articulo?.tipo_articulo === 'INVENTARIABLE' && linea.bodega_id) {
+        if ((linea as any).lote_id && this.loteRepo) {
+          const lote = await this.loteRepo.findOne({ where: { id: (linea as any).lote_id } }).catch(() => null);
+          if (lote) {
+            lote.cantidad_disponible = Number((Number(lote.cantidad_disponible || 0) + qtyBase).toFixed(4));
+            await this.loteRepo.save(lote);
+          }
+        }
         const saldo = await this.saldoBodegaRepo.findOne({
           where: { articulo_id: linea.articulo_id, bodega_id: linea.bodega_id },
         });
-        const nuevoStockBodega = Number(saldo?.stock_actual || 0) + Number(linea.cantidad);
+        const nuevoStockBodega = Number(saldo?.stock_actual || 0) + qtyBase;
         if (saldo) {
           saldo.stock_actual = nuevoStockBodega;
           await this.saldoBodegaRepo.save(saldo);
@@ -672,10 +912,11 @@ export class VentasService {
 
         const art = await this.articuloRepo.findOne({ where: { id: linea.articulo_id } });
         if (art) {
-          art.stock_actual = Number(art.stock_actual || 0) + Number(linea.cantidad);
+          art.stock_actual = Number(art.stock_actual || 0) + qtyBase;
           await this.articuloRepo.save(art);
         }
 
+        const costoUnitBase = qtyBase > 0 ? Number((Number(linea.costo_total || 0) / qtyBase).toFixed(2)) : Number(linea.costo_unitario || 0);
         const kardex = this.kardexRepo.create({
           empresa_id: empresaId,
           articulo_id: linea.articulo_id,
@@ -683,15 +924,15 @@ export class VentasService {
           naturaleza: 'ENTRADA',
           fecha_movimiento: new Date().toISOString().split('T')[0],
           documento_referencia: `ANUL-${factura.consecutivo}`,
-          cantidad_entrada: Number(linea.cantidad),
-          costo_unitario_entrada: Number(linea.costo_unitario),
+          cantidad_entrada: qtyBase,
+          costo_unitario_entrada: costoUnitBase,
           costo_total_entrada: Number(linea.costo_total),
           cantidad_salida: 0,
           costo_unitario_salida: 0,
           costo_total_salida: 0,
           saldo_cantidad_resultante: art ? art.stock_actual : 0,
-          costo_unitario_promedio_resultante: Number(linea.costo_unitario),
-          saldo_costo_total_resultante: art ? Number((art.stock_actual * Number(linea.costo_unitario)).toFixed(2)) : 0,
+          costo_unitario_promedio_resultante: costoUnitBase,
+          saldo_costo_total_resultante: art ? Number((art.stock_actual * costoUnitBase).toFixed(2)) : 0,
           observaciones: `Reingreso por anulación de factura ${factura.consecutivo}. Motivo: ${motivo}`,
         });
         await this.kardexRepo.save(kardex);
@@ -1392,5 +1633,137 @@ export class VentasService {
     throw new BadRequestException(
       `No se encontró una cuenta contable auxiliar en el PUC para [${limpios.join(', ')}]. Verifique el catálogo de cuentas.`,
     );
+  }
+
+  // =========================================================================
+  // SPRINT 21: CUENTAS EN ESPERA / MESAS POS & CUPO FIADO RÁPIDO
+  // =========================================================================
+
+  async listarCuentasEspera(empresaId: string): Promise<PosCuentaEspera[]> {
+    if (!this.esperaRepo) return [];
+    return await this.esperaRepo.find({
+      where: { empresa_id: empresaId, estado: 'ABIERTA' },
+      order: { updated_at: 'DESC' },
+    });
+  }
+
+  async guardarCuentaEspera(
+    empresaId: string,
+    dto: UpsertPosCuentaEsperaDto,
+    usuario?: any,
+  ): Promise<PosCuentaEspera> {
+    if (!this.esperaRepo) {
+      throw new BadRequestException('Repositorio de cuentas en espera no disponible.');
+    }
+    let entidad: PosCuentaEspera;
+    if (dto.id) {
+      const existente = await this.esperaRepo.findOne({ where: { id: dto.id, empresa_id: empresaId } });
+      if (!existente) {
+        throw new NotFoundException(`Cuenta en espera '${dto.id}' no encontrada.`);
+      }
+      entidad = existente;
+    } else {
+      entidad = this.esperaRepo.create({
+        empresa_id: empresaId,
+        estado: 'ABIERTA',
+        usuario_id: usuario?.id || null,
+        creado_por: usuario?.email || usuario?.nombre || 'POS',
+      });
+    }
+
+    entidad.etiqueta = dto.etiqueta.trim();
+    entidad.canal = dto.canal || 'MOSTRADOR';
+    entidad.cliente_id = dto.cliente_id || null;
+    entidad.bodega_id = dto.bodega_id || null;
+    entidad.caja_mayor_id = dto.caja_mayor_id || null;
+    entidad.propina = Number(dto.propina || 0);
+    entidad.lineas = dto.lineas || [];
+    entidad.observaciones = dto.observaciones || null;
+    entidad.total_estimado = Number(dto.total_estimado || 0);
+    entidad.estado = 'ABIERTA';
+
+    const guardada = await this.esperaRepo.save(entidad);
+    await this.auditoriaService
+      .registrarLog({
+        empresa_id: empresaId,
+        usuario_id: usuario?.id,
+        usuario_email: usuario?.email || 'pos',
+        accion: dto.id ? 'ACTUALIZAR_CUENTA_ESPERA_POS' : 'CREAR_CUENTA_ESPERA_POS',
+        modulo: 'VENTAS',
+        entidad_id: guardada.id,
+        datos_nuevos: {
+          etiqueta: guardada.etiqueta,
+          canal: guardada.canal,
+          total_estimado: guardada.total_estimado,
+          lineas_count: guardada.lineas?.length || 0,
+        },
+      })
+      .catch(() => null);
+
+    return (
+      (await this.esperaRepo.findOne({ where: { id: guardada.id } })) ||
+      guardada
+    );
+  }
+
+  async cancelarCuentaEspera(empresaId: string, id: string, usuario?: any) {
+    if (!this.esperaRepo) {
+      throw new BadRequestException('Repositorio de cuentas en espera no disponible.');
+    }
+    const cuenta = await this.esperaRepo.findOne({ where: { id, empresa_id: empresaId } });
+    if (!cuenta) {
+      throw new NotFoundException(`Cuenta en espera '${id}' no encontrada.`);
+    }
+    cuenta.estado = 'CANCELADA';
+    await this.esperaRepo.save(cuenta);
+    await this.auditoriaService
+      .registrarLog({
+        empresa_id: empresaId,
+        usuario_id: usuario?.id,
+        usuario_email: usuario?.email || 'pos',
+        accion: 'CANCELAR_CUENTA_ESPERA_POS',
+        modulo: 'VENTAS',
+        entidad_id: id,
+        datos_anteriores: { etiqueta: cuenta.etiqueta, total_estimado: cuenta.total_estimado },
+      })
+      .catch(() => null);
+    return { cancelada: true, id };
+  }
+
+  async obtenerResumenFiadoCliente(empresaId: string, clienteId: string) {
+    const cliente = await this.terceroRepo.findOne({
+      where: { id: clienteId, empresa_id: empresaId },
+    });
+    if (!cliente) {
+      throw new NotFoundException(`Cliente '${clienteId}' no encontrado en la empresa.`);
+    }
+
+    const pendientes = await this.cxcRepo.find({
+      where: { empresa_id: empresaId, tercero_id: clienteId },
+      order: { fecha_vencimiento: 'ASC' },
+    });
+    const activas = pendientes.filter(
+      (c) => c.estado !== EstadoCuentaPorCobrar.ANULADA && Number(c.saldo_pendiente || 0) > 0.01,
+    );
+    const saldoFiadoActual = Number(
+      activas.reduce((s, c) => s + Number(c.saldo_pendiente || 0), 0).toFixed(2),
+    );
+    const aplicaCupo = Boolean((cliente as any).aplica_cupo_credito);
+    const cupoCredito = Number((cliente as any).cupo_credito || 0);
+    const cupoDisponible = aplicaCupo
+      ? Math.max(0, Number((cupoCredito - saldoFiadoActual).toFixed(2)))
+      : null;
+
+    return {
+      cliente_id: cliente.id,
+      nombre_cliente: cliente.razon_social || cliente.nombre_completo,
+      numero_identificacion: cliente.numero_identificacion,
+      aplica_cupo_credito: aplicaCupo,
+      cupo_credito: cupoCredito,
+      dias_credito: Number((cliente as any).dias_credito || 30),
+      saldo_fiado_actual: saldoFiadoActual,
+      cupo_disponible: cupoDisponible,
+      facturas_pendientes: activas,
+    };
   }
 }

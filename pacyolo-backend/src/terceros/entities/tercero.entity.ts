@@ -138,6 +138,15 @@ export class Tercero {
   @Column({ type: 'boolean', default: false })
   es_empleado: boolean;
 
+  @Column({ type: 'boolean', default: false })
+  aplica_cupo_credito: boolean;
+
+  @Column({ type: 'numeric', precision: 14, scale: 2, default: 0 })
+  cupo_credito: number;
+
+  @Column({ type: 'int', default: 30 })
+  dias_credito: number;
+
   @Column({ type: 'boolean', default: true })
   activo: boolean;
 

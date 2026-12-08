@@ -18,13 +18,24 @@ import { TerceroLookupModalComponent } from '../../../shared/components/tercero-
 import { ArticuloLookupModalComponent } from '../../../shared/components/articulo-lookup-modal.component';
 import { OrdenCompraLookupModalComponent } from '../../../shared/components/orden-compra-lookup-modal.component';
 import { TablePaginationComponent } from '../../../shared/components/table-pagination.component';
+import { EtiquetasBarrasModalComponent } from './etiquetas-barras-modal.component';
+import { PresentacionesComboModalComponent } from './presentaciones-combo-modal.component';
 import { imprimirElementoAislado } from '../../../core/utils/print.util';
 import { exportarCsv } from '../../../core/utils/export.util';
 
 @Component({
   selector: 'app-articulos-admin',
   standalone: true,
-  imports: [CommonModule, FormsModule, TerceroLookupModalComponent, ArticuloLookupModalComponent, TablePaginationComponent, OrdenCompraLookupModalComponent],
+  imports: [
+    CommonModule,
+    FormsModule,
+    TerceroLookupModalComponent,
+    ArticuloLookupModalComponent,
+    TablePaginationComponent,
+    OrdenCompraLookupModalComponent,
+    EtiquetasBarrasModalComponent,
+    PresentacionesComboModalComponent,
+  ],
   template: `
     <div class="space-y-6">
       <!-- Encabezado Principal -->
@@ -42,13 +53,35 @@ import { exportarCsv } from '../../../core/utils/export.util';
           </p>
         </div>
 
-        <div class="flex items-center gap-3">
+        <div class="flex flex-wrap items-center gap-2">
           @if (pestanaActiva() === 'articulos') {
+            <button
+              type="button"
+              (click)="mostrarModalEtiquetas.set(true)"
+              class="px-3.5 py-2 bg-slate-800 hover:bg-slate-700 text-cyan-300 border border-cyan-500/30 rounded-xl text-xs font-semibold transition flex items-center gap-1.5 cursor-pointer"
+            >
+              <span>🏷️ Imprimir Etiquetas</span>
+            </button>
+            <button
+              type="button"
+              (click)="abrirModalConteoFisico()"
+              class="px-3.5 py-2 bg-slate-800 hover:bg-slate-700 text-amber-300 border border-amber-500/30 rounded-xl text-xs font-semibold transition flex items-center gap-1.5 cursor-pointer"
+            >
+              <span>📋 Conteo Físico Rápido</span>
+            </button>
             <button
               (click)="abrirModalArticulo()"
               class="px-4 py-2 bg-indigo-600 hover:bg-indigo-500 text-white rounded-xl text-xs font-semibold shadow-lg shadow-indigo-600/20 transition flex items-center gap-2 cursor-pointer"
             >
               <span>+ Nuevo Artículo / Servicio</span>
+            </button>
+          } @else if (pestanaActiva() === 'lotes') {
+            <button
+              type="button"
+              (click)="abrirModalNuevoLote()"
+              class="px-4 py-2 bg-cyan-600 hover:bg-cyan-500 text-white rounded-xl text-xs font-semibold shadow-lg shadow-cyan-600/20 transition flex items-center gap-2 cursor-pointer"
+            >
+              <span>+ Registrar Lote FEFO</span>
             </button>
           } @else if (pestanaActiva() === 'entradas') {
             <button
@@ -135,6 +168,19 @@ import { exportarCsv } from '../../../core/utils/export.util';
           class="px-4 py-2.5 border-b-2 transition flex items-center gap-2 whitespace-nowrap cursor-pointer rounded-t-lg"
         >
           <span>🏢 Existencias por Bodega</span>
+        </button>
+
+        <button
+          (click)="pestanaActiva.set('lotes'); cargarLotes()"
+          [class]="pestanaActiva() === 'lotes' ? 'border-cyan-500 text-white font-bold bg-slate-800/40' : 'border-transparent text-cyan-300 hover:text-white'"
+          class="px-4 py-2.5 border-b-2 transition flex items-center gap-2 whitespace-nowrap cursor-pointer rounded-t-lg"
+        >
+          <span>⏱️ Lotes & Vencimientos FEFO</span>
+          @if (alertasFefo()?.total_alertas > 0) {
+            <span class="px-1.5 py-0.5 rounded-full text-[10px] bg-rose-500/20 text-rose-300 border border-rose-500/40 font-mono">
+              {{ alertasFefo().total_alertas }}
+            </span>
+          }
         </button>
       </div>
 
@@ -243,7 +289,15 @@ import { exportarCsv } from '../../../core/utils/export.util';
                           {{ art.activo ? 'ACTIVO' : 'INACTIVO' }}
                         </button>
                       </td>
-                      <td class="p-3.5 text-right space-x-1">
+                      <td class="p-3.5 text-right space-x-1 whitespace-nowrap">
+                        <button
+                          type="button"
+                          (click)="abrirPresentacionesCombo(art)"
+                          class="px-2 py-1 text-[10px] bg-amber-500/10 hover:bg-amber-500/20 text-amber-300 border border-amber-500/30 rounded-lg transition cursor-pointer"
+                          title="Multi-Presentaciones (Paca/Fracción) y Receta/Combo"
+                        >
+                          📦 Pres/Combo
+                        </button>
                         <button
                           (click)="editarArticulo(art)"
                           class="p-1 text-slate-400 hover:text-indigo-400 transition cursor-pointer"
@@ -966,6 +1020,91 @@ import { exportarCsv } from '../../../core/utils/export.util';
       }
 
       <!-- ========================================================================= -->
+      <!-- PESTAÑA 6: LOTES & VENCIMIENTOS FEFO                                      -->
+      <!-- ========================================================================= -->
+      @if (pestanaActiva() === 'lotes') {
+        <div class="space-y-4">
+          <div class="grid grid-cols-1 sm:grid-cols-4 gap-3 text-xs">
+            <div class="bg-slate-900 border border-slate-800 rounded-xl p-3">
+              <div class="text-slate-400">Lotes Activos FEFO</div>
+              <div class="text-lg font-black text-white font-mono">{{ lotes().length }}</div>
+            </div>
+            <div class="bg-rose-950/30 border border-rose-500/30 rounded-xl p-3">
+              <div class="text-rose-300">Vencidos</div>
+              <div class="text-lg font-black text-rose-400 font-mono">{{ alertasFefo()?.vencidos || 0 }}</div>
+            </div>
+            <div class="bg-amber-950/30 border border-amber-500/30 rounded-xl p-3">
+              <div class="text-amber-300">Críticos (&le; 7 días)</div>
+              <div class="text-lg font-black text-amber-400 font-mono">{{ alertasFefo()?.criticos_7d || 0 }}</div>
+            </div>
+            <div class="bg-cyan-950/30 border border-cyan-500/30 rounded-xl p-3">
+              <div class="text-cyan-300">Próximos (&le; 30 días)</div>
+              <div class="text-lg font-black text-cyan-400 font-mono">{{ alertasFefo()?.proximos || 0 }}</div>
+            </div>
+          </div>
+
+          <div class="bg-slate-900 border border-slate-800 rounded-xl p-3 flex flex-wrap items-center justify-between gap-3 text-xs">
+            <input
+              type="text"
+              [(ngModel)]="busquedaLote"
+              placeholder="Buscar por N° Lote, Artículo o Bodega..."
+              class="w-full sm:w-80 bg-slate-950 border border-slate-800 rounded-xl px-3 py-2 text-white"
+            />
+            <span class="text-slate-400">El POS descuenta automáticamente primero el lote más próximo a vencer (FEFO).</span>
+          </div>
+
+          <div class="bg-slate-900 border border-slate-800 rounded-2xl overflow-hidden shadow-xl">
+            <div class="overflow-x-auto">
+              <table class="w-full text-left text-xs">
+                <thead class="bg-slate-950 text-slate-400 uppercase font-mono text-[10px]">
+                  <tr>
+                    <th class="p-3.5">N° Lote</th>
+                    <th class="p-3.5">Artículo</th>
+                    <th class="p-3.5">Bodega</th>
+                    <th class="p-3.5 text-center">Ingreso</th>
+                    <th class="p-3.5 text-center">Vencimiento</th>
+                    <th class="p-3.5 text-right">Disponible</th>
+                    <th class="p-3.5 text-center">Estado FEFO</th>
+                  </tr>
+                </thead>
+                <tbody class="divide-y divide-slate-800/60 text-slate-300">
+                  @for (lt of lotesFiltrados(); track lt.id) {
+                    <tr class="hover:bg-slate-800/30">
+                      <td class="p-3.5 font-mono font-bold text-cyan-300">{{ lt.numero_lote }}</td>
+                      <td class="p-3.5">
+                        <div class="font-semibold text-white">{{ lt.articulo?.nombre }}</div>
+                        <div class="text-[10px] font-mono text-slate-400">{{ lt.articulo?.codigo }}</div>
+                      </td>
+                      <td class="p-3.5">{{ lt.bodega?.nombre }}</td>
+                      <td class="p-3.5 text-center font-mono">{{ lt.fecha_ingreso }}</td>
+                      <td class="p-3.5 text-center font-mono">{{ lt.fecha_vencimiento || 'Sin vencimiento' }}</td>
+                      <td class="p-3.5 text-right font-mono font-bold text-emerald-400">
+                        {{ Number(lt.cantidad_disponible).toLocaleString('es-CO') }} / {{ Number(lt.cantidad_inicial).toLocaleString('es-CO') }}
+                      </td>
+                      <td class="p-3.5 text-center">
+                        <span
+                          [class]="estadoLoteClase(lt)"
+                          class="px-2 py-0.5 rounded-full text-[10px] font-semibold border"
+                        >
+                          {{ estadoLoteTexto(lt) }}
+                        </span>
+                      </td>
+                    </tr>
+                  } @empty {
+                    <tr>
+                      <td colspan="7" class="p-8 text-center text-slate-500">
+                        No hay lotes FEFO registrados. Puedes crearlos desde aquí o al recibir una Entrada de Almacén.
+                      </td>
+                    </tr>
+                  }
+                </tbody>
+              </table>
+            </div>
+          </div>
+        </div>
+      }
+
+      <!-- ========================================================================= -->
       <!-- MODAL: CREAR / EDITAR ARTÍCULO                                            -->
       <!-- ========================================================================= -->
       @if (mostrarModalArticulo()) {
@@ -1111,6 +1250,21 @@ import { exportarCsv } from '../../../core/utils/export.util';
                   placeholder="Ej: 7701234567890"
                   class="w-full bg-slate-950 border border-slate-800 rounded-xl px-3 py-2 text-white font-mono focus:outline-none focus:border-indigo-500"
                 />
+              </div>
+
+              <div class="sm:col-span-2 grid grid-cols-1 sm:grid-cols-3 gap-2 p-3 bg-slate-950/60 border border-slate-800 rounded-xl">
+                <label class="flex items-center gap-2 cursor-pointer text-slate-300">
+                  <input type="checkbox" [(ngModel)]="articuloForm.maneja_lotes" class="rounded text-cyan-500" />
+                  <span>⏱️ Maneja Lotes / Vencimiento (FEFO)</span>
+                </label>
+                <label class="flex items-center gap-2 cursor-pointer text-slate-300">
+                  <input type="checkbox" [(ngModel)]="articuloForm.permite_fraccion" class="rounded text-indigo-500" />
+                  <span>📏 Permite Fracción (0.5 m / kg)</span>
+                </label>
+                <label class="flex items-center gap-2 cursor-pointer text-slate-300">
+                  <input type="checkbox" [(ngModel)]="articuloForm.es_combo" class="rounded text-amber-500" />
+                  <span>🍱 Es Combo / Receta</span>
+                </label>
               </div>
             </div>
 
@@ -1448,6 +1602,20 @@ import { exportarCsv } from '../../../core/utils/export.util';
                       >
                         ✕
                       </button>
+                    </div>
+                    <div class="col-span-12 grid grid-cols-2 gap-2 pl-2 border-l-2 border-cyan-500/30">
+                      <input
+                        type="text"
+                        [(ngModel)]="lin.numero_lote"
+                        placeholder="Lote opcional (ej: LOTE-001)"
+                        class="bg-slate-900 border border-slate-800 rounded-lg px-2 py-1 text-[11px] text-cyan-200 font-mono"
+                      />
+                      <input
+                        type="date"
+                        [(ngModel)]="lin.fecha_vencimiento"
+                        title="Fecha vencimiento FEFO (opcional)"
+                        class="bg-slate-900 border border-slate-800 rounded-lg px-2 py-1 text-[11px] text-amber-200 font-mono"
+                      />
                     </div>
                   </div>
                 }
@@ -2576,6 +2744,141 @@ import { exportarCsv } from '../../../core/utils/export.util';
         [ordenes]="ordenesCompra()"
         (ordenSeleccionada)="alSeleccionarOrdenCompraDesdeLookup($event)"
       />
+
+      <app-etiquetas-barras-modal
+        [(visible)]="mostrarModalEtiquetas"
+        [articulos]="articulos()"
+      />
+
+      <app-presentaciones-combo-modal
+        [(visible)]="mostrarModalPresCombo"
+        [articulo]="articuloPresCombo()"
+        [articulos]="articulos()"
+        (actualizado)="cargarArticulos()"
+      />
+
+      <!-- MODAL: REGISTRAR LOTE FEFO -->
+      @if (mostrarModalLote()) {
+        <div class="fixed inset-0 bg-slate-950/80 backdrop-blur-sm z-50 flex items-center justify-center p-4" (click)="mostrarModalLote.set(false)">
+          <div class="bg-slate-900 border border-slate-800 rounded-2xl w-full max-w-lg p-6 space-y-4 text-xs" (click)="$event.stopPropagation()">
+            <div class="flex items-center justify-between border-b border-slate-800 pb-3">
+              <h3 class="text-base font-bold text-white">⏱️ Registrar Lote & Vencimiento FEFO</h3>
+              <button type="button" (click)="mostrarModalLote.set(false)" class="text-slate-400 hover:text-white cursor-pointer">✕</button>
+            </div>
+            <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <div class="sm:col-span-2">
+                <label class="block text-slate-300 mb-1">Artículo *</label>
+                <select [(ngModel)]="loteForm.articulo_id" class="w-full bg-slate-950 border border-slate-800 rounded-xl px-3 py-2 text-white">
+                  @for (art of articulos(); track art.id) {
+                    @if (art.tipo_articulo === 'INVENTARIABLE') {
+                      <option [value]="art.id">[{{ art.codigo }}] {{ art.nombre }} (Stk: {{ art.stock_actual }})</option>
+                    }
+                  }
+                </select>
+              </div>
+              <div>
+                <label class="block text-slate-300 mb-1">Bodega *</label>
+                <select [(ngModel)]="loteForm.bodega_id" class="w-full bg-slate-950 border border-slate-800 rounded-xl px-3 py-2 text-white">
+                  @for (b of bodegas(); track b.id) {
+                    <option [value]="b.id">{{ b.codigo }} - {{ b.nombre }}</option>
+                  }
+                </select>
+              </div>
+              <div>
+                <label class="block text-slate-300 mb-1">N° Lote *</label>
+                <input type="text" [(ngModel)]="loteForm.numero_lote" placeholder="LOTE-2026-A" class="w-full bg-slate-950 border border-slate-800 rounded-xl px-3 py-2 text-white font-mono uppercase" />
+              </div>
+              <div>
+                <label class="block text-slate-300 mb-1">Fecha Ingreso *</label>
+                <input type="date" [(ngModel)]="loteForm.fecha_ingreso" class="w-full bg-slate-950 border border-slate-800 rounded-xl px-3 py-2 text-white font-mono" />
+              </div>
+              <div>
+                <label class="block text-slate-300 mb-1">Fecha Vencimiento (FEFO)</label>
+                <input type="date" [(ngModel)]="loteForm.fecha_vencimiento" class="w-full bg-slate-950 border border-slate-800 rounded-xl px-3 py-2 text-amber-300 font-mono" />
+              </div>
+              <div class="sm:col-span-2">
+                <label class="block text-slate-300 mb-1">Cantidad en el Lote (hasta stock disponible en bodega) *</label>
+                <input type="number" step="any" min="0.01" [(ngModel)]="loteForm.cantidad_inicial" class="w-full bg-slate-950 border border-slate-800 rounded-xl px-3 py-2 text-white font-mono text-right" />
+              </div>
+            </div>
+            <div class="flex justify-end gap-2 pt-3 border-t border-slate-800">
+              <button type="button" (click)="mostrarModalLote.set(false)" class="px-4 py-2 bg-slate-800 text-slate-300 rounded-xl cursor-pointer">Cancelar</button>
+              <button type="button" (click)="guardarLote()" [disabled]="guardando()" class="px-4 py-2 bg-cyan-600 hover:bg-cyan-500 text-white font-bold rounded-xl cursor-pointer">Guardar Lote</button>
+            </div>
+          </div>
+        </div>
+      }
+
+      <!-- MODAL: CONTEO FÍSICO RÁPIDO -->
+      @if (mostrarModalConteo()) {
+        <div class="fixed inset-0 bg-slate-950/85 backdrop-blur-sm z-50 flex items-center justify-center p-4" (click)="mostrarModalConteo.set(false)">
+          <div class="bg-slate-900 border border-slate-800 rounded-2xl w-full max-w-3xl max-h-[90vh] overflow-y-auto p-6 space-y-4 text-xs" (click)="$event.stopPropagation()">
+            <div class="flex items-center justify-between border-b border-slate-800 pb-3">
+              <div>
+                <h3 class="text-base font-bold text-white">📋 Conteo Físico Rápido de Inventario</h3>
+                <p class="text-[11px] text-slate-400">Digita la existencia real contada y PACYOLO genera automáticamente las Notas de Ajuste (Sobrante/Merma) con Kardex y Asiento AJU.</p>
+              </div>
+              <button type="button" (click)="mostrarModalConteo.set(false)" class="text-slate-400 hover:text-white cursor-pointer">✕</button>
+            </div>
+
+            <div class="grid grid-cols-1 sm:grid-cols-3 gap-3">
+              <div>
+                <label class="block text-slate-300 mb-1">Bodega Contada *</label>
+                <select [(ngModel)]="conteoForm.bodega_id" (ngModelChange)="prepararLineasConteo()" class="w-full bg-slate-950 border border-slate-800 rounded-xl px-3 py-2 text-white">
+                  @for (b of bodegas(); track b.id) {
+                    <option [value]="b.id">{{ b.codigo }} - {{ b.nombre }}</option>
+                  }
+                </select>
+              </div>
+              <div>
+                <label class="block text-slate-300 mb-1">Fecha Conteo *</label>
+                <input type="date" [(ngModel)]="conteoForm.fecha_conteo" class="w-full bg-slate-950 border border-slate-800 rounded-xl px-3 py-2 text-white font-mono" />
+              </div>
+              <div>
+                <label class="block text-slate-300 mb-1">Observaciones</label>
+                <input type="text" [(ngModel)]="conteoForm.observaciones" placeholder="Ej: Toma física semanal panadería" class="w-full bg-slate-950 border border-slate-800 rounded-xl px-3 py-2 text-white" />
+              </div>
+            </div>
+
+            <div class="border border-slate-800 rounded-xl overflow-x-auto max-h-72 overflow-y-auto">
+              <table class="w-full text-left">
+                <thead class="bg-slate-950 text-slate-400 text-[10px] uppercase sticky top-0">
+                  <tr>
+                    <th class="p-2.5">Artículo</th>
+                    <th class="p-2.5 text-right">Stock Sistema</th>
+                    <th class="p-2.5 text-center w-28">Stock Físico</th>
+                    <th class="p-2.5 text-right">Diferencia</th>
+                  </tr>
+                </thead>
+                <tbody class="divide-y divide-slate-800/70">
+                  @for (c of conteoForm.conteos; track c.articulo_id) {
+                    <tr>
+                      <td class="p-2.5">
+                        <span class="font-mono text-indigo-400 mr-1">{{ c.codigo }}</span>
+                        <span class="text-white">{{ c.nombre }}</span>
+                      </td>
+                      <td class="p-2.5 text-right font-mono text-slate-400">{{ c.stock_sistema }}</td>
+                      <td class="p-2.5">
+                        <input type="number" step="any" min="0" [(ngModel)]="c.stock_fisico" class="w-full bg-slate-950 border border-slate-700 rounded-lg px-2 py-1 text-right font-mono text-white" />
+                      </td>
+                      <td class="p-2.5 text-right font-mono font-bold" [class]="(Number(c.stock_fisico) - c.stock_sistema) > 0 ? 'text-emerald-400' : (Number(c.stock_fisico) - c.stock_sistema) < 0 ? 'text-rose-400' : 'text-slate-500'">
+                        {{ (Number(c.stock_fisico) - c.stock_sistema) > 0 ? '+' : '' }}{{ (Number(c.stock_fisico) - c.stock_sistema).toFixed(2) }}
+                      </td>
+                    </tr>
+                  }
+                </tbody>
+              </table>
+            </div>
+
+            <div class="flex justify-end gap-2 pt-3 border-t border-slate-800">
+              <button type="button" (click)="mostrarModalConteo.set(false)" class="px-4 py-2 bg-slate-800 text-slate-300 rounded-xl cursor-pointer">Cancelar</button>
+              <button type="button" (click)="guardarConteoFisico()" [disabled]="guardando()" class="px-5 py-2 bg-amber-600 hover:bg-amber-500 text-white font-bold rounded-xl cursor-pointer">
+                ⚖️ Aplicar Diferencias & Contabilizar
+              </button>
+            </div>
+          </div>
+        </div>
+      }
     </div>
   `,
 })
@@ -2619,7 +2922,7 @@ export class ArticulosAdminComponent implements OnInit {
   readonly Number = Number;
 
   // Estado reactivo
-  readonly pestanaActiva = signal<'articulos' | 'entradas' | 'traslados' | 'kardex' | 'ajustes' | 'existencias'>('articulos');
+  readonly pestanaActiva = signal<'articulos' | 'entradas' | 'traslados' | 'kardex' | 'ajustes' | 'existencias' | 'lotes'>('articulos');
   readonly articulos = signal<ArticuloItem[]>([]);
   readonly articulosFiltrados = signal<ArticuloItem[]>([]);
   readonly entradas = signal<EntradaAlmacenItem[]>([]);
@@ -2657,6 +2960,28 @@ export class ArticulosAdminComponent implements OnInit {
   readonly mostrarModalEntrada = signal(false);
   readonly mostrarModalTraslado = signal(false);
   readonly mostrarModalAjuste = signal(false);
+  readonly mostrarModalEtiquetas = signal(false);
+  readonly mostrarModalPresCombo = signal(false);
+  readonly articuloPresCombo = signal<ArticuloItem | null>(null);
+  readonly mostrarModalLote = signal(false);
+  readonly mostrarModalConteo = signal(false);
+  readonly lotes = signal<any[]>([]);
+  readonly alertasFefo = signal<any>(null);
+  busquedaLote = '';
+  loteForm: any = {
+    articulo_id: '',
+    bodega_id: '',
+    numero_lote: '',
+    fecha_ingreso: new Date().toISOString().slice(0, 10),
+    fecha_vencimiento: '',
+    cantidad_inicial: 1,
+  };
+  conteoForm: any = {
+    bodega_id: '',
+    fecha_conteo: new Date().toISOString().slice(0, 10),
+    observaciones: '',
+    conteos: [],
+  };
   readonly guardando = signal(false);
   readonly articuloEnEdicion = signal<ArticuloItem | null>(null);
 
@@ -3235,6 +3560,7 @@ export class ArticulosAdminComponent implements OnInit {
     this.cargarAjustes();
     this.cargarTraslados();
     this.cargarExistencias();
+    this.cargarLotes();
 
     // Cargar catálogos
     this.parametrosService.obtenerCategoriasArticulos().subscribe((cats: ParametroItem[]) => this.categorias.set(cats));
@@ -3317,6 +3643,9 @@ export class ArticulosAdminComponent implements OnInit {
       costo_promedio: 0,
       stock_minimo: 5,
       tarifa_iva: 19,
+      maneja_lotes: false,
+      permite_fraccion: true,
+      es_combo: false,
     };
     this.mostrarModalArticulo.set(true);
   }
@@ -3340,6 +3669,9 @@ export class ArticulosAdminComponent implements OnInit {
       cuenta_inventario: art.cuenta_inventario || '',
       cuenta_costo_venta: art.cuenta_costo_venta || '',
       cuenta_gasto: art.cuenta_gasto || '',
+      maneja_lotes: Boolean(art.maneja_lotes),
+      permite_fraccion: art.permite_fraccion !== false,
+      es_combo: Boolean(art.es_combo),
     };
     this.mostrarModalArticulo.set(true);
   }
@@ -3364,6 +3696,9 @@ export class ArticulosAdminComponent implements OnInit {
         cuenta_inventario: (this.articuloForm.cuenta_inventario || '').trim() || undefined,
         cuenta_costo_venta: (this.articuloForm.cuenta_costo_venta || '').trim() || undefined,
         cuenta_gasto: (this.articuloForm.cuenta_gasto || '').trim() || undefined,
+        maneja_lotes: Boolean(this.articuloForm.maneja_lotes),
+        permite_fraccion: this.articuloForm.permite_fraccion !== false,
+        es_combo: Boolean(this.articuloForm.es_combo),
       };
 
       this.inventariosService.actualizarArticulo(edicion.id, updatePayload).subscribe({
@@ -3397,6 +3732,9 @@ export class ArticulosAdminComponent implements OnInit {
         cuenta_inventario: (this.articuloForm.cuenta_inventario || '').trim() || undefined,
         cuenta_costo_venta: (this.articuloForm.cuenta_costo_venta || '').trim() || undefined,
         cuenta_gasto: (this.articuloForm.cuenta_gasto || '').trim() || undefined,
+        maneja_lotes: Boolean(this.articuloForm.maneja_lotes),
+        permite_fraccion: this.articuloForm.permite_fraccion !== false,
+        es_combo: Boolean(this.articuloForm.es_combo),
       };
 
       this.inventariosService.crearArticulo(createPayload).subscribe({
@@ -3528,6 +3866,8 @@ export class ArticulosAdminComponent implements OnInit {
       cantidad: Number(l.cantidad),
       costo_unitario: Number(l.costo_unitario),
       porcentaje_iva: Number(l.porcentaje_iva !== undefined ? l.porcentaje_iva : 19),
+      ...(l.numero_lote?.trim() ? { numero_lote: l.numero_lote.trim() } : {}),
+      ...(l.fecha_vencimiento ? { fecha_vencimiento: l.fecha_vencimiento } : {}),
     }));
 
     const payload: any = {
@@ -3925,6 +4265,142 @@ export class ArticulosAdminComponent implements OnInit {
       error: (err) => {
         this.guardando.set(false);
         this.notificationService.error(err.error?.message || 'Error al procesar traslado de inventario.');
+      },
+    });
+  }
+
+  abrirPresentacionesCombo(art: ArticuloItem): void {
+    this.articuloPresCombo.set(art);
+    this.mostrarModalPresCombo.set(true);
+  }
+
+  cargarLotes(): void {
+    this.inventariosService.listarLotes().subscribe((res) => this.lotes.set(res));
+    this.inventariosService.alertasVencimientoFEFO(30).subscribe((al) => this.alertasFefo.set(al));
+  }
+
+  lotesFiltrados(): any[] {
+    const q = this.busquedaLote.toLowerCase().trim();
+    if (!q) return this.lotes();
+    return this.lotes().filter(
+      (l) =>
+        (l.numero_lote && l.numero_lote.toLowerCase().includes(q)) ||
+        (l.articulo?.nombre && l.articulo.nombre.toLowerCase().includes(q)) ||
+        (l.articulo?.codigo && l.articulo.codigo.toLowerCase().includes(q)) ||
+        (l.bodega?.nombre && l.bodega.nombre.toLowerCase().includes(q)),
+    );
+  }
+
+  estadoLoteClase(lt: any): string {
+    if (Number(lt.cantidad_disponible) <= 0) return 'bg-slate-800 text-slate-400 border-slate-700';
+    if (!lt.fecha_vencimiento) return 'bg-emerald-500/10 text-emerald-400 border-emerald-500/20';
+    const dias = Math.ceil((new Date(`${String(lt.fecha_vencimiento).slice(0, 10)}T00:00:00`).getTime() - new Date().setHours(0, 0, 0, 0)) / 86400000);
+    if (dias < 0) return 'bg-rose-500/20 text-rose-300 border-rose-500/40';
+    if (dias <= 7) return 'bg-amber-500/20 text-amber-300 border-amber-500/40';
+    if (dias <= 30) return 'bg-cyan-500/20 text-cyan-300 border-cyan-500/40';
+    return 'bg-emerald-500/10 text-emerald-400 border-emerald-500/20';
+  }
+
+  estadoLoteTexto(lt: any): string {
+    if (Number(lt.cantidad_disponible) <= 0) return 'AGOTADO';
+    if (!lt.fecha_vencimiento) return 'VIGENTE';
+    const dias = Math.ceil((new Date(`${String(lt.fecha_vencimiento).slice(0, 10)}T00:00:00`).getTime() - new Date().setHours(0, 0, 0, 0)) / 86400000);
+    if (dias < 0) return `VENCIDO (${Math.abs(dias)}d)`;
+    if (dias <= 7) return `CRÍTICO (${dias}d)`;
+    if (dias <= 30) return `PRÓXIMO (${dias}d)`;
+    return 'VIGENTE';
+  }
+
+  abrirModalNuevoLote(): void {
+    const firstInv = this.articulos().find((a) => a.tipo_articulo === 'INVENTARIABLE');
+    this.loteForm = {
+      articulo_id: firstInv?.id || '',
+      bodega_id: this.bodegas()[0]?.id || '',
+      numero_lote: `LT-${new Date().toISOString().slice(0, 10).replace(/-/g, '')}`,
+      fecha_ingreso: new Date().toISOString().slice(0, 10),
+      fecha_vencimiento: '',
+      cantidad_inicial: 1,
+    };
+    this.mostrarModalLote.set(true);
+  }
+
+  guardarLote(): void {
+    if (!this.loteForm.articulo_id || !this.loteForm.bodega_id || !this.loteForm.numero_lote?.trim()) {
+      this.notificationService.warning('Completa artículo, bodega y número de lote.');
+      return;
+    }
+    this.guardando.set(true);
+    this.inventariosService.crearLote({
+      ...this.loteForm,
+      cantidad_inicial: Number(this.loteForm.cantidad_inicial || 1),
+      fecha_vencimiento: this.loteForm.fecha_vencimiento || undefined,
+    }).subscribe({
+      next: () => {
+        this.guardando.set(false);
+        this.mostrarModalLote.set(false);
+        this.notificationService.success('Lote FEFO registrado correctamente.');
+        this.cargarLotes();
+        this.cargarArticulos();
+      },
+      error: (err) => {
+        this.guardando.set(false);
+        this.notificationService.error(err.error?.message || 'Error al registrar lote');
+      },
+    });
+  }
+
+  abrirModalConteoFisico(): void {
+    this.cargarExistencias();
+    this.conteoForm = {
+      bodega_id: this.bodegas()[0]?.id || '',
+      fecha_conteo: new Date().toISOString().slice(0, 10),
+      observaciones: '',
+      conteos: [],
+    };
+    this.prepararLineasConteo();
+    this.mostrarModalConteo.set(true);
+  }
+
+  prepararLineasConteo(): void {
+    const bodId = this.conteoForm.bodega_id;
+    const invs = this.articulos().filter((a) => a.tipo_articulo === 'INVENTARIABLE' && a.activo !== false);
+    this.conteoForm.conteos = invs.slice(0, 80).map((a) => {
+      const sis = this.obtenerStockBodegaParaAjuste(a.id, bodId);
+      return {
+        articulo_id: a.id,
+        codigo: a.codigo,
+        nombre: a.nombre,
+        stock_sistema: sis,
+        stock_fisico: sis,
+      };
+    });
+  }
+
+  guardarConteoFisico(): void {
+    if (!this.conteoForm.bodega_id) return;
+    this.guardando.set(true);
+    this.inventariosService.registrarConteoFisico({
+      bodega_id: this.conteoForm.bodega_id,
+      fecha_conteo: this.conteoForm.fecha_conteo,
+      observaciones: this.conteoForm.observaciones || undefined,
+      conteos: (this.conteoForm.conteos || []).map((c: any) => ({
+        articulo_id: c.articulo_id,
+        stock_fisico: Number(c.stock_fisico || 0),
+      })),
+    }).subscribe({
+      next: (res) => {
+        this.guardando.set(false);
+        this.mostrarModalConteo.set(false);
+        this.notificationService.success(
+          `Conteo aplicado: ${res.diferencias_positivas} sobrantes y ${res.diferencias_negativas} faltantes ajustados contablemente.`,
+        );
+        this.cargarArticulos();
+        this.cargarExistencias();
+        this.cargarAjustes();
+      },
+      error: (err) => {
+        this.guardando.set(false);
+        this.notificationService.error(err.error?.message || 'Error al aplicar conteo físico');
       },
     });
   }

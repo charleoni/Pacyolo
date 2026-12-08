@@ -2,6 +2,7 @@ import {
   Controller,
   Get,
   Post,
+  Delete,
   Body,
   Param,
   Query,
@@ -9,7 +10,7 @@ import {
   Request,
 } from '@nestjs/common';
 import { VentasService } from './ventas.service.js';
-import { CreateFacturaVentaDto, CreateNotaCreditoDto } from './dto/ventas.dto.js';
+import { CreateFacturaVentaDto, CreateNotaCreditoDto, UpsertPosCuentaEsperaDto } from './dto/ventas.dto.js';
 import { JwtAuthGuard } from '../auth/jwt-auth.guard.js';
 import { RolesGuard } from '../auth/roles.guard.js';
 import { Roles } from '../auth/decorators/roles.decorator.js';
@@ -47,6 +48,32 @@ export class VentasController {
   ) {
     const empresaId = req.headers['x-empresa-id'] || req.user?.empresa_activa_id;
     return await this.ventasService.obtenerReporteComercial(empresaId, fechaInicio, fechaFin);
+  }
+
+  @Get('cuentas-espera')
+  async listarCuentasEspera(@Request() req: any) {
+    const empresaId = req.headers['x-empresa-id'] || req.user?.empresa_activa_id;
+    return await this.ventasService.listarCuentasEspera(empresaId);
+  }
+
+  @Post('cuentas-espera')
+  @Roles(RolUsuario.SUPER_ADMIN, RolUsuario.ADMIN_EMPRESA, RolUsuario.CONTADOR_LIDER, RolUsuario.AUXILIAR_CONTABLE, RolUsuario.CAJERO_POS, RolUsuario.VENDEDOR)
+  async guardarCuentaEspera(@Request() req: any, @Body() dto: UpsertPosCuentaEsperaDto) {
+    const empresaId = req.headers['x-empresa-id'] || req.user?.empresa_activa_id;
+    return await this.ventasService.guardarCuentaEspera(empresaId, dto, req.user);
+  }
+
+  @Delete('cuentas-espera/:id')
+  @Roles(RolUsuario.SUPER_ADMIN, RolUsuario.ADMIN_EMPRESA, RolUsuario.CONTADOR_LIDER, RolUsuario.AUXILIAR_CONTABLE, RolUsuario.CAJERO_POS, RolUsuario.VENDEDOR)
+  async cancelarCuentaEspera(@Request() req: any, @Param('id') id: string) {
+    const empresaId = req.headers['x-empresa-id'] || req.user?.empresa_activa_id;
+    return await this.ventasService.cancelarCuentaEspera(empresaId, id, req.user);
+  }
+
+  @Get('clientes/:clienteId/resumen-fiado')
+  async obtenerResumenFiado(@Request() req: any, @Param('clienteId') clienteId: string) {
+    const empresaId = req.headers['x-empresa-id'] || req.user?.empresa_activa_id;
+    return await this.ventasService.obtenerResumenFiadoCliente(empresaId, clienteId);
   }
 
   @Get()

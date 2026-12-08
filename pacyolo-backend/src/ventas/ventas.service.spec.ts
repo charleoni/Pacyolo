@@ -7,9 +7,13 @@ import { FacturaVenta, EstadoFacturaVenta } from './entities/factura-venta.entit
 import { FacturaVentaLinea } from './entities/factura-venta-linea.entity.js';
 import { NotaCreditoVenta, MotivoNotaCredito, TipoReembolsoNotaCredito } from './entities/nota-credito-venta.entity.js';
 import { NotaCreditoVentaLinea } from './entities/nota-credito-venta.entity.js';
+import { PosCuentaEspera } from './entities/pos-cuenta-espera.entity.js';
 import { Articulo } from '../inventarios/entities/articulo.entity.js';
 import { SaldoBodega } from '../inventarios/entities/saldo-bodega.entity.js';
 import { KardexMovimiento } from '../inventarios/entities/kardex-movimiento.entity.js';
+import { LoteArticulo } from '../inventarios/entities/lote-articulo.entity.js';
+import { PresentacionArticulo } from '../inventarios/entities/presentacion-articulo.entity.js';
+import { ComboComponente } from '../inventarios/entities/combo-componente.entity.js';
 import { Bodega } from '../parametros/entities/bodega.entity.js';
 import { Tercero } from '../terceros/entities/tercero.entity.js';
 import { PucCuenta } from '../puc/entities/puc.entity.js';
@@ -48,7 +52,21 @@ describe('VentasService', () => {
     registrarLog: vi.fn().mockResolvedValue(true),
   };
 
+  let terceroRepoMock: any;
+  let articuloRepoMock: any;
+  let saldoBodegaRepoMock: any;
+  let cxcRepoMock: any;
+  let presentacionRepoMock: any;
+  let esperaRepoMock: any;
+
   beforeEach(async () => {
+    terceroRepoMock = mockRepo();
+    articuloRepoMock = mockRepo();
+    saldoBodegaRepoMock = mockRepo();
+    cxcRepoMock = mockRepo();
+    presentacionRepoMock = mockRepo();
+    esperaRepoMock = mockRepo();
+
     const module: TestingModule = await Test.createTestingModule({
       providers: [
         VentasService,
@@ -56,13 +74,17 @@ describe('VentasService', () => {
         { provide: getRepositoryToken(FacturaVentaLinea), useFactory: mockRepo },
         { provide: getRepositoryToken(NotaCreditoVenta), useFactory: mockRepo },
         { provide: getRepositoryToken(NotaCreditoVentaLinea), useFactory: mockRepo },
-        { provide: getRepositoryToken(Articulo), useFactory: mockRepo },
-        { provide: getRepositoryToken(SaldoBodega), useFactory: mockRepo },
+        { provide: getRepositoryToken(PosCuentaEspera), useValue: esperaRepoMock },
+        { provide: getRepositoryToken(Articulo), useValue: articuloRepoMock },
+        { provide: getRepositoryToken(SaldoBodega), useValue: saldoBodegaRepoMock },
         { provide: getRepositoryToken(KardexMovimiento), useFactory: mockRepo },
+        { provide: getRepositoryToken(LoteArticulo), useFactory: mockRepo },
+        { provide: getRepositoryToken(PresentacionArticulo), useValue: presentacionRepoMock },
+        { provide: getRepositoryToken(ComboComponente), useFactory: mockRepo },
         { provide: getRepositoryToken(Bodega), useFactory: mockRepo },
-        { provide: getRepositoryToken(Tercero), useFactory: mockRepo },
+        { provide: getRepositoryToken(Tercero), useValue: terceroRepoMock },
         { provide: getRepositoryToken(PucCuenta), useFactory: mockRepo },
-        { provide: getRepositoryToken(CuentaPorCobrar), useFactory: mockRepo },
+        { provide: getRepositoryToken(CuentaPorCobrar), useValue: cxcRepoMock },
         { provide: getRepositoryToken(RecaudoCxc), useFactory: mockRepo },
         { provide: AsientosService, useValue: mockAsientosService },
         { provide: AuditoriaService, useValue: mockAuditoriaService },
@@ -101,5 +123,81 @@ describe('VentasService', () => {
   it('debe listar notas crédito de venta', async () => {
     const resultado = await service.listarNotasCredito('empresa-id');
     expect(Array.isArray(resultado)).toBe(true);
+  });
+
+  it('debe bloquear venta fiada cuando supera el cupo_credito del cliente', async () => {
+    terceroRepoMock.findOne.mockResolvedValue({
+      id: 'cli-1',
+      nombre_completo: 'Panadería Vecina',
+      aplica_cupo_credito: true,
+      cupo_credito: 100000,
+    });
+    articuloRepoMock.findOne.mockResolvedValue({
+      id: 'art-1',
+      codigo: 'HAR-1',
+      nombre: 'Harina',
+      tipo_articulo: 'INVENTARIABLE',
+      tarifa_iva: 0,
+      tarifa_inc: 0,
+      costo_promedio: 2000,
+    });
+    saldoBodegaRepoMock.findOne.mockResolvedValue({ stock_actual: 50 });
+    cxcRepoMock.createQueryBuilder.mockReturnValue({
+      where: vi.fn().mockReturnThis(),
+      andWhere: vi.fn().mockReturnThis(),
+      select: vi.fn().mockReturnThis(),
+      getRawOne: vi.fn().mockResolvedValue({ suma: 80000 }),
+    });
+
+    await expect(
+      service.emitirFactura('emp-1', {
+        cliente_id: 'cli-1',
+        fecha_emision: '2026-12-08',
+        fecha_vencimiento: '2026-12-20',
+        condicion_pago: 'CREDITO' as any,
+        lineas: [{ articulo_id: 'art-1', cantidad: 1, precio_unitario: 35000 }],
+      }),
+    ).rejects.toThrow(/excede su cupo de fiado/i);
+  });
+
+  it('debe validar stock multiplicado por factor_conversion al vender una presentación', async () => {
+    terceroRepoMock.findOne.mockResolvedValue({ id: 'cli-1', aplica_cupo_credito: false });
+    articuloRepoMock.findOne.mockResolvedValue({
+      id: 'art-1',
+      codigo: 'CER-1',
+      nombre: 'Gaseosa',
+      tipo_articulo: 'INVENTARIABLE',
+      tarifa_iva: 19,
+      tarifa_inc: 0,
+      costo_promedio: 1800,
+    });
+    presentacionRepoMock.findOne.mockResolvedValue({
+      id: 'pres-six',
+      nombre: 'Six-Pack x6',
+      factor_conversion: 6,
+      precio_venta: 15000,
+    });
+    saldoBodegaRepoMock.findOne.mockResolvedValue({ stock_actual: 10 });
+
+    await expect(
+      service.emitirFactura('emp-1', {
+        cliente_id: 'cli-1',
+        fecha_emision: '2026-12-08',
+        fecha_vencimiento: '2026-12-08',
+        lineas: [{ articulo_id: 'art-1', presentacion_id: 'pres-six', cantidad: 2, precio_unitario: 15000 }],
+      }),
+    ).rejects.toThrow(/Requerido: 12/i);
+  });
+
+  it('debe guardar cuenta en espera / mesa en POS', async () => {
+    esperaRepoMock.findOne.mockResolvedValue({ id: 'esp-1', etiqueta: 'Mesa 4', total_estimado: 45000 });
+    const guardada = await service.guardarCuentaEspera('emp-1', {
+      etiqueta: 'Mesa 4',
+      canal: 'MESA',
+      lineas: [{ articulo_id: 'art-1', cantidad: 2 }],
+      total_estimado: 45000,
+    });
+    expect(guardada.etiqueta).toBe('Mesa 4');
+    expect(esperaRepoMock.save).toHaveBeenCalled();
   });
 });

@@ -98,6 +98,15 @@ export class Articulo {
   @Column({ type: 'varchar', length: 20, nullable: true })
   cuenta_gasto: string | null; // e.g. 513505
 
+  @Column({ type: 'boolean', default: false })
+  maneja_lotes: boolean;
+
+  @Column({ type: 'boolean', default: true })
+  permite_fraccion: boolean;
+
+  @Column({ type: 'boolean', default: false })
+  es_combo: boolean;
+
   @Column({ type: 'boolean', default: true })
   activo: boolean;
 

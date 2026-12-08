@@ -7,6 +7,9 @@ import { EntradaAlmacen } from './entities/entrada-almacen.entity.js';
 import { EntradaAlmacenLinea } from './entities/entrada-almacen-linea.entity.js';
 import { NotaAjuste } from './entities/nota-ajuste.entity.js';
 import { NotaAjusteLinea } from './entities/nota-ajuste-linea.entity.js';
+import { LoteArticulo } from './entities/lote-articulo.entity.js';
+import { PresentacionArticulo } from './entities/presentacion-articulo.entity.js';
+import { ComboComponente } from './entities/combo-componente.entity.js';
 import { Bodega } from '../parametros/entities/bodega.entity.js';
 import { TipoMovimiento } from '../parametros/entities/tipo-movimiento.entity.js';
 import { PucCuenta } from '../puc/entities/puc.entity.js';
@@ -26,6 +29,9 @@ import { InventariosController } from './inventarios.controller.js';
       EntradaAlmacenLinea,
       NotaAjuste,
       NotaAjusteLinea,
+      LoteArticulo,
+      PresentacionArticulo,
+      ComboComponente,
       Bodega,
       TipoMovimiento,
       PucCuenta,

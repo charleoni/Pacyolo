@@ -165,4 +165,10 @@ export class EntradaAlmacenLinea {
 
   @Column({ type: 'numeric', precision: 14, scale: 2, default: 0 })
   total_con_iva: number;
+
+  @Column({ type: 'varchar', length: 60, nullable: true })
+  numero_lote: string | null;
+
+  @Column({ type: 'date', nullable: true })
+  fecha_vencimiento: string | null;
 }

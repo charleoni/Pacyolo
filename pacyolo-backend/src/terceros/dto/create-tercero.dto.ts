@@ -8,7 +8,10 @@ import {
   IsEmail,
   IsBoolean,
   IsUUID,
+  IsNumber,
+  Min,
 } from 'class-validator';
+import { Type } from 'class-transformer';
 export class CreateTerceroDto {
   @ApiProperty({ description: 'ID de la empresa (Tenant) al que pertenece el tercero' })
   @IsUUID()
@@ -166,4 +169,23 @@ export class CreateTerceroDto {
   @IsBoolean()
   @IsOptional()
   es_empleado?: boolean;
+
+  @ApiPropertyOptional({ default: false })
+  @IsBoolean()
+  @IsOptional()
+  aplica_cupo_credito?: boolean;
+
+  @ApiPropertyOptional({ example: 500000 })
+  @IsOptional()
+  @Type(() => Number)
+  @IsNumber()
+  @Min(0)
+  cupo_credito?: number;
+
+  @ApiPropertyOptional({ example: 30 })
+  @IsOptional()
+  @Type(() => Number)
+  @IsNumber()
+  @Min(0)
+  dias_credito?: number;
 }

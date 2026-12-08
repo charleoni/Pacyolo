@@ -58,6 +58,14 @@ export class CreateFacturaVentaLineaDto {
   @IsOptional()
   @Min(0)
   tarifa_inc?: number;
+
+  @IsUUID()
+  @IsOptional()
+  presentacion_id?: string;
+
+  @IsString()
+  @IsOptional()
+  nota_linea?: string;
 }
 
 export class CreateFacturaVentaDto {
@@ -126,6 +134,10 @@ export class CreateFacturaVentaDto {
   @Min(0)
   monto_recibido?: number;
 
+  @IsUUID()
+  @IsOptional()
+  cuenta_espera_id?: string;
+
   @IsArray()
   @ValidateNested({ each: true })
   @Type(() => CreateFacturaVentaLineaDto)
@@ -164,6 +176,14 @@ export class CreateNotaCreditoLineaDto {
   @IsOptional()
   @Min(0)
   tarifa_inc?: number;
+
+  @IsUUID()
+  @IsOptional()
+  presentacion_id?: string;
+
+  @IsString()
+  @IsOptional()
+  nota_linea?: string;
 }
 
 export class CreateNotaCreditoDto {
@@ -206,8 +226,57 @@ export class CreateNotaCreditoDto {
   @Min(0)
   monto_recibido?: number;
 
+  @IsUUID()
+  @IsOptional()
+  cuenta_espera_id?: string;
+
   @IsArray()
   @ValidateNested({ each: true })
   @Type(() => CreateNotaCreditoLineaDto)
   lineas: CreateNotaCreditoLineaDto[];
+}
+
+export class UpsertPosCuentaEsperaDto {
+  @IsUUID()
+  @IsOptional()
+  id?: string;
+
+  @IsString()
+  @IsNotEmpty()
+  etiqueta: string;
+
+  @IsString()
+  @IsOptional()
+  canal?: string;
+
+  @IsUUID()
+  @IsOptional()
+  cliente_id?: string;
+
+  @IsUUID()
+  @IsOptional()
+  bodega_id?: string;
+
+  @IsUUID()
+  @IsOptional()
+  caja_mayor_id?: string;
+
+  @Type(() => Number)
+  @IsNumber()
+  @IsOptional()
+  @Min(0)
+  propina?: number;
+
+  @IsArray()
+  lineas: any[];
+
+  @IsString()
+  @IsOptional()
+  observaciones?: string;
+
+  @Type(() => Number)
+  @IsNumber()
+  @IsOptional()
+  @Min(0)
+  total_estimado?: number;
 }

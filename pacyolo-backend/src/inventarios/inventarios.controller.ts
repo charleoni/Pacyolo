@@ -3,6 +3,8 @@ import {
   Get,
   Post,
   Patch,
+  Put,
+  Delete,
   Body,
   Param,
   Query,
@@ -13,6 +15,8 @@ import {
 import { ApiTags, ApiOperation, ApiBearerAuth, ApiHeader } from '@nestjs/swagger';
 import { JwtAuthGuard } from '../auth/jwt-auth.guard.js';
 import { RolesGuard } from '../auth/roles.guard.js';
+import { Roles } from '../auth/decorators/roles.decorator.js';
+import { RolUsuario } from '../usuarios/enums/rol-usuario.enum.js';
 import { InventariosService } from './inventarios.service.js';
 import {
   CreateArticuloDto,
@@ -20,6 +24,11 @@ import {
   CreateEntradaAlmacenDto,
   CreateNotaAjusteDto,
   CreateTrasladoDto,
+  CreateLoteArticuloDto,
+  CreatePresentacionDto,
+  UpdatePresentacionDto,
+  SetComboComponentesDto,
+  RegistrarConteoFisicoDto,
 } from './dto/inventarios.dto.js';
 
 @ApiTags('Inventarios')
@@ -201,5 +210,141 @@ export class InventariosController {
       ...dto,
       empresa_id: dto.empresa_id || empresaId,
     });
+  }
+
+  // ==========================================
+  // SPRINT 21: LOTES FEFO, CONTEO FÍSICO, PRESENTACIONES & COMBOS
+  // ==========================================
+
+  @Get('pos-catalogo')
+  @ApiOperation({ summary: 'Catálogo enriquecido para POS (artículos activos, presentaciones y combos)' })
+  @ApiHeader({ name: 'x-empresa-id', required: false })
+  async obtenerCatalogoPos(@Headers('x-empresa-id') empresaId?: string, @Req() req?: any) {
+    const emp = empresaId || req?.user?.empresa_activa_id;
+    return await this.inventariosService.obtenerCatalogoPos(emp);
+  }
+
+  @Get('lotes')
+  @ApiOperation({ summary: 'Listar lotes y fechas de vencimiento (orden FEFO)' })
+  async listarLotes(
+    @Headers('x-empresa-id') empresaId?: string,
+    @Query('articulo_id') articuloId?: string,
+    @Query('bodega_id') bodegaId?: string,
+    @Query('solo_con_saldo') soloConSaldo?: string,
+    @Req() req?: any,
+  ) {
+    const emp = empresaId || req?.user?.empresa_activa_id;
+    return await this.inventariosService.listarLotes(emp, {
+      articuloId,
+      bodegaId,
+      soloConSaldo: soloConSaldo === 'true',
+    });
+  }
+
+  @Get('lotes/alertas-vencimiento')
+  @ApiOperation({ summary: 'Alertas FEFO de lotes vencidos o próximos a vencer' })
+  async alertasVencimientoFEFO(
+    @Headers('x-empresa-id') empresaId?: string,
+    @Query('dias') dias?: string,
+    @Req() req?: any,
+  ) {
+    const emp = empresaId || req?.user?.empresa_activa_id;
+    return await this.inventariosService.consultarAlertasVencimientoFEFO(emp, dias ? Number(dias) : 30);
+  }
+
+  @Post('lotes')
+  @Roles(RolUsuario.SUPER_ADMIN, RolUsuario.ADMIN_EMPRESA, RolUsuario.CONTADOR_LIDER, RolUsuario.AUXILIAR_CONTABLE, RolUsuario.ALMACENISTA)
+  @ApiOperation({ summary: 'Registrar lote FEFO para existencias disponibles en bodega' })
+  async crearLote(
+    @Body() dto: CreateLoteArticuloDto,
+    @Headers('x-empresa-id') empresaId?: string,
+    @Req() req?: any,
+  ) {
+    const emp = dto.empresa_id || empresaId || req?.user?.empresa_activa_id;
+    return await this.inventariosService.crearLote(emp, dto);
+  }
+
+  @Post('conteo-fisico')
+  @Roles(RolUsuario.SUPER_ADMIN, RolUsuario.ADMIN_EMPRESA, RolUsuario.CONTADOR_LIDER, RolUsuario.AUXILIAR_CONTABLE, RolUsuario.ALMACENISTA)
+  @ApiOperation({ summary: 'Registrar conteo físico rápido y generar ajustes automáticos contabilizados' })
+  async conteoFisico(
+    @Body() dto: RegistrarConteoFisicoDto,
+    @Headers('x-empresa-id') empresaId?: string,
+    @Req() req?: any,
+  ) {
+    const emp = dto.empresa_id || empresaId || req?.user?.empresa_activa_id;
+    return await this.inventariosService.registrarConteoFisico(emp, dto, req?.user);
+  }
+
+  @Get('presentaciones')
+  @ApiOperation({ summary: 'Listar presentaciones / unidades de venta por artículo' })
+  async listarPresentaciones(
+    @Headers('x-empresa-id') empresaId?: string,
+    @Query('articulo_id') articuloId?: string,
+    @Req() req?: any,
+  ) {
+    const emp = empresaId || req?.user?.empresa_activa_id;
+    return await this.inventariosService.listarPresentaciones(emp, articuloId);
+  }
+
+  @Post('presentaciones')
+  @Roles(RolUsuario.SUPER_ADMIN, RolUsuario.ADMIN_EMPRESA, RolUsuario.CONTADOR_LIDER, RolUsuario.AUXILIAR_CONTABLE, RolUsuario.ALMACENISTA)
+  @ApiOperation({ summary: 'Crear presentación multi-empaque/fracción para un artículo' })
+  async crearPresentacion(
+    @Body() dto: CreatePresentacionDto,
+    @Headers('x-empresa-id') empresaId?: string,
+    @Req() req?: any,
+  ) {
+    const emp = dto.empresa_id || empresaId || req?.user?.empresa_activa_id;
+    return await this.inventariosService.crearPresentacion(emp, dto);
+  }
+
+  @Patch('presentaciones/:id')
+  @Roles(RolUsuario.SUPER_ADMIN, RolUsuario.ADMIN_EMPRESA, RolUsuario.CONTADOR_LIDER, RolUsuario.AUXILIAR_CONTABLE, RolUsuario.ALMACENISTA)
+  @ApiOperation({ summary: 'Actualizar presentación de artículo' })
+  async actualizarPresentacion(
+    @Param('id') id: string,
+    @Body() dto: UpdatePresentacionDto,
+    @Headers('x-empresa-id') empresaId?: string,
+    @Req() req?: any,
+  ) {
+    const emp = empresaId || req?.user?.empresa_activa_id;
+    return await this.inventariosService.actualizarPresentacion(emp, id, dto);
+  }
+
+  @Delete('presentaciones/:id')
+  @Roles(RolUsuario.SUPER_ADMIN, RolUsuario.ADMIN_EMPRESA, RolUsuario.CONTADOR_LIDER)
+  @ApiOperation({ summary: 'Eliminar presentación de artículo (protegida por en_uso)' })
+  async eliminarPresentacion(
+    @Param('id') id: string,
+    @Headers('x-empresa-id') empresaId?: string,
+    @Req() req?: any,
+  ) {
+    const emp = empresaId || req?.user?.empresa_activa_id;
+    return await this.inventariosService.eliminarPresentacion(emp, id);
+  }
+
+  @Get('combos/:articuloId')
+  @ApiOperation({ summary: 'Consultar componentes/receta de un artículo combo' })
+  async obtenerComponentesCombo(
+    @Param('articuloId') articuloId: string,
+    @Headers('x-empresa-id') empresaId?: string,
+    @Req() req?: any,
+  ) {
+    const emp = empresaId || req?.user?.empresa_activa_id;
+    return await this.inventariosService.obtenerComponentesCombo(emp, articuloId);
+  }
+
+  @Put('combos/:articuloId')
+  @Roles(RolUsuario.SUPER_ADMIN, RolUsuario.ADMIN_EMPRESA, RolUsuario.CONTADOR_LIDER, RolUsuario.AUXILIAR_CONTABLE, RolUsuario.ALMACENISTA)
+  @ApiOperation({ summary: 'Configurar componentes/receta de un artículo combo' })
+  async guardarComponentesCombo(
+    @Param('articuloId') articuloId: string,
+    @Body() dto: SetComboComponentesDto,
+    @Headers('x-empresa-id') empresaId?: string,
+    @Req() req?: any,
+  ) {
+    const emp = dto.empresa_id || empresaId || req?.user?.empresa_activa_id;
+    return await this.inventariosService.guardarComponentesCombo(emp, articuloId, dto);
   }
 }

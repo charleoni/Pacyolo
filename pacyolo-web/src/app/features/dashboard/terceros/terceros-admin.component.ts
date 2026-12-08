@@ -44,6 +44,9 @@ export interface Tercero {
   es_cliente: boolean;
   es_proveedor: boolean;
   es_empleado: boolean;
+  aplica_cupo_credito?: boolean;
+  cupo_credito?: number;
+  dias_credito?: number;
   activo: boolean;
   created_at: string;
 }
@@ -673,6 +676,32 @@ export interface Tercero {
                     <span>Es Empleado</span>
                   </label>
                 </div>
+
+                <div class="mt-3 pt-3 border-t border-slate-800 grid grid-cols-1 sm:grid-cols-3 gap-3 items-center">
+                  <label class="flex items-center gap-2 cursor-pointer text-amber-300 font-semibold">
+                    <input type="checkbox" [(ngModel)]="fichaTercero.aplica_cupo_credito" class="rounded text-amber-500" />
+                    <span>💳 Controlar Cupo Crédito / Fiado</span>
+                  </label>
+                  <div>
+                    <label class="block text-[10px] text-slate-400 mb-0.5">Cupo Autorizado (COP)</label>
+                    <input
+                      type="number"
+                      min="0"
+                      [(ngModel)]="fichaTercero.cupo_credito"
+                      [disabled]="!fichaTercero.aplica_cupo_credito"
+                      class="w-full bg-slate-900 border border-slate-700 rounded-lg px-2.5 py-1.5 font-mono text-white disabled:opacity-40"
+                    />
+                  </div>
+                  <div>
+                    <label class="block text-[10px] text-slate-400 mb-0.5">Plazo Crédito (Días)</label>
+                    <input
+                      type="number"
+                      min="0"
+                      [(ngModel)]="fichaTercero.dias_credito"
+                      class="w-full bg-slate-900 border border-slate-700 rounded-lg px-2.5 py-1.5 font-mono text-white"
+                    />
+                  </div>
+                </div>
               </div>
             </div>
 
@@ -1266,6 +1295,9 @@ export class TercerosAdminComponent implements OnInit {
       banco_nombre: limpiarVacio(datosTercero.banco_nombre),
       tipo_cuenta_bancaria: limpiarVacio(datosTercero.tipo_cuenta_bancaria),
       numero_cuenta_bancaria: limpiarVacio(datosTercero.numero_cuenta_bancaria),
+      aplica_cupo_credito: Boolean(datosTercero.aplica_cupo_credito),
+      cupo_credito: Number(datosTercero.cupo_credito || 0),
+      dias_credito: Number(datosTercero.dias_credito ?? 30),
     };
 
     const esEdit = this.esEdicion();

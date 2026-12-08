@@ -115,6 +115,21 @@ export class CreateArticuloDto {
   @IsString()
   cuenta_gasto?: string;
 
+  @ApiPropertyOptional({ default: false })
+  @IsOptional()
+  @IsBoolean()
+  maneja_lotes?: boolean;
+
+  @ApiPropertyOptional({ default: true })
+  @IsOptional()
+  @IsBoolean()
+  permite_fraccion?: boolean;
+
+  @ApiPropertyOptional({ default: false })
+  @IsOptional()
+  @IsBoolean()
+  es_combo?: boolean;
+
   @ApiPropertyOptional({ default: true })
   @IsOptional()
   @IsBoolean()
@@ -154,6 +169,16 @@ export class EntradaLineaDto {
   @IsNumber()
   @Min(0)
   porcentaje_iva?: number;
+
+  @ApiPropertyOptional({ example: 'LOTE-2026-12' })
+  @IsOptional()
+  @IsString()
+  numero_lote?: string;
+
+  @ApiPropertyOptional({ example: '2026-12-31' })
+  @IsOptional()
+  @IsString()
+  fecha_vencimiento?: string;
 }
 
 export class CreateEntradaAlmacenDto {
@@ -357,4 +382,145 @@ export class CreateTrasladoDto {
   @ValidateNested({ each: true })
   @Type(() => TrasladoLineaDto)
   lineas: TrasladoLineaDto[];
+}
+
+export class CreateLoteArticuloDto {
+  @IsOptional()
+  @IsUUID()
+  empresa_id?: string;
+
+  @IsUUID()
+  @IsNotEmpty()
+  articulo_id: string;
+
+  @IsUUID()
+  @IsNotEmpty()
+  bodega_id: string;
+
+  @IsString()
+  @IsNotEmpty()
+  @MaxLength(60)
+  numero_lote: string;
+
+  @IsString()
+  @IsNotEmpty()
+  fecha_ingreso: string;
+
+  @IsOptional()
+  @IsString()
+  fecha_vencimiento?: string;
+
+  @Type(() => Number)
+  @IsNumber()
+  @Min(0.0001)
+  cantidad_inicial: number;
+
+  @IsOptional()
+  @Type(() => Number)
+  @IsNumber()
+  @Min(0)
+  costo_unitario?: number;
+
+  @IsOptional()
+  @IsString()
+  observaciones?: string;
+}
+
+export class CreatePresentacionDto {
+  @IsOptional()
+  @IsUUID()
+  empresa_id?: string;
+
+  @IsUUID()
+  @IsNotEmpty()
+  articulo_id: string;
+
+  @IsString()
+  @IsNotEmpty()
+  @MaxLength(80)
+  nombre: string;
+
+  @IsOptional()
+  @IsString()
+  @MaxLength(100)
+  codigo_barras?: string;
+
+  @Type(() => Number)
+  @IsNumber()
+  @Min(0.0001)
+  factor_conversion: number;
+
+  @Type(() => Number)
+  @IsNumber()
+  @Min(0)
+  precio_venta: number;
+
+  @IsOptional()
+  @Type(() => Number)
+  @IsNumber()
+  orden?: number;
+
+  @IsOptional()
+  @IsBoolean()
+  activo?: boolean;
+}
+
+export class UpdatePresentacionDto extends PartialType(
+  OmitType(CreatePresentacionDto, ['empresa_id', 'articulo_id'] as const),
+) {}
+
+export class ComboComponenteItemDto {
+  @IsUUID()
+  @IsNotEmpty()
+  componente_articulo_id: string;
+
+  @Type(() => Number)
+  @IsNumber()
+  @Min(0.0001)
+  cantidad: number;
+}
+
+export class SetComboComponentesDto {
+  @IsOptional()
+  @IsUUID()
+  empresa_id?: string;
+
+  @IsArray()
+  @ValidateNested({ each: true })
+  @Type(() => ComboComponenteItemDto)
+  componentes: ComboComponenteItemDto[];
+}
+
+export class ConteoFisicoLineaDto {
+  @IsUUID()
+  @IsNotEmpty()
+  articulo_id: string;
+
+  @Type(() => Number)
+  @IsNumber()
+  @Min(0)
+  stock_fisico: number;
+}
+
+export class RegistrarConteoFisicoDto {
+  @IsOptional()
+  @IsUUID()
+  empresa_id?: string;
+
+  @IsUUID()
+  @IsNotEmpty()
+  bodega_id: string;
+
+  @IsString()
+  @IsNotEmpty()
+  fecha_conteo: string;
+
+  @IsOptional()
+  @IsString()
+  observaciones?: string;
+
+  @IsArray()
+  @ValidateNested({ each: true })
+  @Type(() => ConteoFisicoLineaDto)
+  conteos: ConteoFisicoLineaDto[];
 }

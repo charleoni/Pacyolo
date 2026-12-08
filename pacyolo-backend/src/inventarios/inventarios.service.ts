@@ -3,6 +3,7 @@ import {
   NotFoundException,
   ConflictException,
   BadRequestException,
+  Optional,
 } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { Repository, DataSource, IsNull, Like } from 'typeorm';
@@ -13,6 +14,9 @@ import { EntradaAlmacen } from './entities/entrada-almacen.entity.js';
 import { EntradaAlmacenLinea } from './entities/entrada-almacen-linea.entity.js';
 import { NotaAjuste } from './entities/nota-ajuste.entity.js';
 import { NotaAjusteLinea } from './entities/nota-ajuste-linea.entity.js';
+import { LoteArticulo } from './entities/lote-articulo.entity.js';
+import { PresentacionArticulo } from './entities/presentacion-articulo.entity.js';
+import { ComboComponente } from './entities/combo-componente.entity.js';
 import { Bodega } from '../parametros/entities/bodega.entity.js';
 import { TipoMovimiento } from '../parametros/entities/tipo-movimiento.entity.js';
 import { OrdenCompra, OrdenCompraLinea } from '../compras/entities/orden-compra.entity.js';
@@ -31,6 +35,11 @@ import {
   CreateEntradaAlmacenDto,
   CreateNotaAjusteDto,
   CreateTrasladoDto,
+  CreateLoteArticuloDto,
+  CreatePresentacionDto,
+  UpdatePresentacionDto,
+  SetComboComponentesDto,
+  RegistrarConteoFisicoDto,
 } from './dto/inventarios.dto.js';
 
 @Injectable()
@@ -60,6 +69,15 @@ export class InventariosService {
     private readonly asientosService: AsientosService,
     private readonly auditoriaService: AuditoriaService,
     private readonly dataSource: DataSource,
+    @Optional()
+    @InjectRepository(LoteArticulo)
+    private readonly loteRepo?: Repository<LoteArticulo>,
+    @Optional()
+    @InjectRepository(PresentacionArticulo)
+    private readonly presentacionRepo?: Repository<PresentacionArticulo>,
+    @Optional()
+    @InjectRepository(ComboComponente)
+    private readonly comboRepo?: Repository<ComboComponente>,
   ) {}
 
   // =========================================================================
@@ -283,6 +301,9 @@ export class InventariosService {
         totalConIva += totalLineaConIva;
 
         // 1. Crear línea de entrada
+        const loteNum =
+          lin.numero_lote?.trim() ||
+          (lin.fecha_vencimiento || articulo.maneja_lotes ? `L-${numeroEntrada}-${articulo.codigo}` : null);
         const nuevaLinea = queryRunner.manager.create(EntradaAlmacenLinea, {
           articulo_id: articulo.id,
           cantidad,
@@ -291,8 +312,41 @@ export class InventariosService {
           porcentaje_iva: porcentajeIva,
           valor_iva: valorIva,
           total_con_iva: totalLineaConIva,
+          numero_lote: loteNum,
+          fecha_vencimiento: lin.fecha_vencimiento || null,
         });
         lineasEntrada.push(nuevaLinea);
+
+        if (loteNum) {
+          let lote = await queryRunner.manager.findOne(LoteArticulo, {
+            where: {
+              empresa_id: empresaIdVal,
+              articulo_id: articulo.id,
+              bodega_id: dto.bodega_id,
+              numero_lote: loteNum,
+            },
+          });
+          if (!lote) {
+            lote = queryRunner.manager.create(LoteArticulo, {
+              empresa_id: empresaIdVal,
+              articulo_id: articulo.id,
+              bodega_id: dto.bodega_id,
+              numero_lote: loteNum,
+              fecha_ingreso: dto.fecha_entrada,
+              fecha_vencimiento: lin.fecha_vencimiento || null,
+              cantidad_inicial: cantidad,
+              cantidad_disponible: cantidad,
+              costo_unitario: costoUnitario,
+              activo: true,
+            });
+          } else {
+            lote.cantidad_inicial = Number((Number(lote.cantidad_inicial) + cantidad).toFixed(4));
+            lote.cantidad_disponible = Number((Number(lote.cantidad_disponible) + cantidad).toFixed(4));
+            if (lin.fecha_vencimiento) lote.fecha_vencimiento = lin.fecha_vencimiento;
+            lote.costo_unitario = costoUnitario;
+          }
+          await queryRunner.manager.save(LoteArticulo, lote).catch(() => null);
+        }
 
         // 2. Actualizar saldo por bodega
         let saldoBodega = await queryRunner.manager.findOne(SaldoBodega, {
@@ -1563,5 +1617,462 @@ export class InventariosService {
     }
 
     return await qb.orderBy('k.created_at', 'DESC').getMany();
+  }
+
+  // =========================================================================
+  // SPRINT 21: LOTES FEFO, CONTEO FÍSICO, MULTI-PRESENTACIÓN & COMBOS
+  // =========================================================================
+
+  async listarLotes(
+    empresaId: string,
+    filtro?: { articuloId?: string; bodegaId?: string; soloConSaldo?: boolean },
+  ): Promise<LoteArticulo[]> {
+    if (!this.loteRepo) return [];
+    const qb = this.loteRepo
+      .createQueryBuilder('l')
+      .leftJoinAndSelect('l.articulo', 'a')
+      .leftJoinAndSelect('l.bodega', 'b')
+      .where('l.empresa_id = :empresaId', { empresaId });
+
+    if (filtro?.articuloId) {
+      qb.andWhere('l.articulo_id = :articuloId', { articuloId: filtro.articuloId });
+    }
+    if (filtro?.bodegaId) {
+      qb.andWhere('l.bodega_id = :bodegaId', { bodegaId: filtro.bodegaId });
+    }
+    if (filtro?.soloConSaldo) {
+      qb.andWhere('l.cantidad_disponible > 0');
+    }
+
+    return await qb
+      .orderBy('l.fecha_vencimiento', 'ASC', 'NULLS LAST')
+      .addOrderBy('l.fecha_ingreso', 'ASC')
+      .getMany();
+  }
+
+  async crearLote(empresaId: string, dto: CreateLoteArticuloDto): Promise<LoteArticulo> {
+    if (!this.loteRepo) {
+      throw new BadRequestException('Repositorio de lotes no inicializado.');
+    }
+    const art = await this.articuloRepo.findOne({ where: { id: dto.articulo_id, empresa_id: empresaId } });
+    if (!art) {
+      throw new NotFoundException(`Artículo '${dto.articulo_id}' no encontrado en la empresa.`);
+    }
+    const bodega = await this.bodegaRepo.findOne({ where: { id: dto.bodega_id, empresa_id: empresaId } });
+    if (!bodega) {
+      throw new NotFoundException(`Bodega '${dto.bodega_id}' no encontrada.`);
+    }
+
+    const saldoBodega = await this.saldoBodegaRepo.findOne({
+      where: { empresa_id: empresaId, articulo_id: dto.articulo_id, bodega_id: dto.bodega_id },
+    });
+    const stockBodega = Number(saldoBodega?.stock_actual || 0);
+    const lotesExistentes = await this.loteRepo.find({
+      where: { empresa_id: empresaId, articulo_id: dto.articulo_id, bodega_id: dto.bodega_id, activo: true },
+    });
+    const totalEnLotes = lotesExistentes.reduce((s, l) => s + Number(l.cantidad_disponible || 0), 0);
+
+    if (stockBodega <= 0 || totalEnLotes + Number(dto.cantidad_inicial) > stockBodega + 0.0001) {
+      const disponibleSinLote = Math.max(0, Number((stockBodega - totalEnLotes).toFixed(4)));
+      throw new BadRequestException(
+        `El stock sin asignar a lote en '${bodega.nombre}' es ${disponibleSinLote} (stock total bodega: ${stockBodega}). Registre una Entrada de Almacén o Ajuste Sobrante primero para respaldar nuevas existencias en Kardex.`,
+      );
+    }
+
+    const numeroLote = dto.numero_lote.trim().toUpperCase();
+    const duplicado = lotesExistentes.find((l) => l.numero_lote === numeroLote);
+    if (duplicado) {
+      throw new ConflictException(`Ya existe el lote '${numeroLote}' para este artículo en la bodega.`);
+    }
+
+    const lote = this.loteRepo.create({
+      empresa_id: empresaId,
+      articulo_id: dto.articulo_id,
+      bodega_id: dto.bodega_id,
+      numero_lote: numeroLote,
+      fecha_ingreso: dto.fecha_ingreso,
+      fecha_vencimiento: dto.fecha_vencimiento || null,
+      cantidad_inicial: Number(dto.cantidad_inicial),
+      cantidad_disponible: Number(dto.cantidad_inicial),
+      costo_unitario: Number(dto.costo_unitario ?? art.costo_promedio ?? 0),
+      observaciones: dto.observaciones || null,
+      activo: true,
+    });
+    const guardado = await this.loteRepo.save(lote);
+
+    if (!art.maneja_lotes) {
+      art.maneja_lotes = true;
+      await this.articuloRepo.save(art);
+    }
+
+    await this.auditoriaService
+      ?.registrarLog({
+        empresa_id: empresaId,
+        accion: 'CREAR_LOTE_FEFO',
+        modulo: 'INVENTARIOS',
+        entidad_id: guardado.id,
+        datos_nuevos: {
+          numero_lote: guardado.numero_lote,
+          articulo_id: guardado.articulo_id,
+          bodega_id: guardado.bodega_id,
+          cantidad: guardado.cantidad_disponible,
+          fecha_vencimiento: guardado.fecha_vencimiento,
+        },
+      })
+      .catch(() => null);
+
+    return guardado;
+  }
+
+  async consultarAlertasVencimientoFEFO(empresaId: string, dias = 30) {
+    const lotes = await this.listarLotes(empresaId, { soloConSaldo: true });
+    const hoyMs = new Date().setHours(0, 0, 0, 0);
+    const alertas: Array<any> = [];
+
+    for (const l of lotes) {
+      if (!l.fecha_vencimiento) continue;
+      const vencMs = new Date(`${String(l.fecha_vencimiento).slice(0, 10)}T00:00:00`).getTime();
+      const diasRestantes = Math.ceil((vencMs - hoyMs) / (1000 * 60 * 60 * 24));
+      if (diasRestantes <= dias) {
+        let severidad: 'VENCIDO' | 'CRITICO_7D' | 'PROXIMO_30D' = 'PROXIMO_30D';
+        if (diasRestantes < 0) severidad = 'VENCIDO';
+        else if (diasRestantes <= 7) severidad = 'CRITICO_7D';
+        alertas.push({
+          ...l,
+          dias_restantes: diasRestantes,
+          severidad,
+        });
+      }
+    }
+
+    return {
+      dias_ventana: dias,
+      total_alertas: alertas.length,
+      vencidos: alertas.filter((a) => a.severidad === 'VENCIDO').length,
+      criticos_7d: alertas.filter((a) => a.severidad === 'CRITICO_7D').length,
+      proximos: alertas.filter((a) => a.severidad === 'PROXIMO_30D').length,
+      items: alertas,
+    };
+  }
+
+  async registrarConteoFisico(empresaId: string, dto: RegistrarConteoFisicoDto, usuario?: any) {
+    if (!dto.conteos || dto.conteos.length === 0) {
+      throw new BadRequestException('Debe incluir al menos un artículo contado.');
+    }
+
+    const lineasSobrante: Array<{ articulo_id: string; cantidad: number; costo_unitario: number }> = [];
+    const lineasFaltante: Array<{ articulo_id: string; cantidad: number; costo_unitario: number }> = [];
+    let sinDiferencia = 0;
+
+    for (const c of dto.conteos) {
+      const articulo = await this.articuloRepo.findOne({ where: { id: c.articulo_id, empresa_id: empresaId } });
+      if (!articulo) {
+        throw new NotFoundException(`Artículo '${c.articulo_id}' no encontrado en la empresa.`);
+      }
+      const saldo = await this.saldoBodegaRepo.findOne({
+        where: { empresa_id: empresaId, bodega_id: dto.bodega_id, articulo_id: articulo.id },
+      });
+      const stockSistema = Number(saldo?.stock_actual || 0);
+      const stockFisico = Number(c.stock_fisico || 0);
+      const diff = Number((stockFisico - stockSistema).toFixed(4));
+
+      if (Math.abs(diff) <= 0.0001) {
+        sinDiferencia += 1;
+        continue;
+      }
+
+      const costo = Number(saldo?.costo_promedio || articulo.costo_promedio || articulo.ultimo_costo_compra || 0);
+      if (diff > 0) {
+        lineasSobrante.push({ articulo_id: articulo.id, cantidad: diff, costo_unitario: costo });
+      } else {
+        lineasFaltante.push({ articulo_id: articulo.id, cantidad: Math.abs(diff), costo_unitario: costo });
+      }
+    }
+
+    const ajustesCreados: NotaAjuste[] = [];
+    const baseJust = `Conteo físico rápido ${dto.fecha_conteo}${dto.observaciones ? ': ' + dto.observaciones : ''}`;
+
+    if (lineasSobrante.length > 0) {
+      const ajSob = await this.registrarNotaAjuste({
+        empresa_id: empresaId,
+        bodega_id: dto.bodega_id,
+        tipo_ajuste: 'SOBRANTE',
+        fecha_ajuste: dto.fecha_conteo,
+        justificacion: `${baseJust} (Diferencias positivas / sobrantes)`,
+        usuario_id: usuario?.id,
+        creado_por: usuario?.email,
+        lineas: lineasSobrante.map((l) => ({ ...l, tipo_movimiento: 'ENTRADA' as const })),
+      });
+      ajustesCreados.push(ajSob);
+    }
+
+    if (lineasFaltante.length > 0) {
+      const ajFal = await this.registrarNotaAjuste({
+        empresa_id: empresaId,
+        bodega_id: dto.bodega_id,
+        tipo_ajuste: 'FALTANTE_MERMA',
+        fecha_ajuste: dto.fecha_conteo,
+        justificacion: `${baseJust} (Diferencias negativas / faltantes)`,
+        usuario_id: usuario?.id,
+        creado_por: usuario?.email,
+        lineas: lineasFaltante.map((l) => ({ ...l, tipo_movimiento: 'SALIDA' as const })),
+      });
+      ajustesCreados.push(ajFal);
+    }
+
+    return {
+      total_contados: dto.conteos.length,
+      sin_diferencia: sinDiferencia,
+      diferencias_positivas: lineasSobrante.length,
+      diferencias_negativas: lineasFaltante.length,
+      ajustes_creados: ajustesCreados,
+    };
+  }
+
+  async listarPresentaciones(empresaId: string, articuloId?: string) {
+    if (!this.presentacionRepo) return [];
+    const where: any = { empresa_id: empresaId };
+    if (articuloId) where.articulo_id = articuloId;
+    const lista = await this.presentacionRepo.find({
+      where,
+      relations: { articulo: true },
+      order: { orden: 'ASC', nombre: 'ASC' },
+    });
+
+    const ids = lista.map((p) => p.id);
+    const usoMap = new Map<string, number>();
+    if (ids.length > 0) {
+      const rows: any[] = await this.dataSource
+        .query(
+          `SELECT presentacion_id, COUNT(1)::int AS total FROM contabilidad.ventas_facturas_lineas WHERE presentacion_id = ANY($1) GROUP BY presentacion_id`,
+          [ids],
+        )
+        .catch(() => []);
+      for (const r of rows || []) {
+        usoMap.set(r.presentacion_id, Number(r.total || 0));
+      }
+    }
+
+    return lista.map((p) => ({
+      ...p,
+      en_uso: (usoMap.get(p.id) || 0) > 0,
+      usos_count: usoMap.get(p.id) || 0,
+    }));
+  }
+
+  async crearPresentacion(empresaId: string, dto: CreatePresentacionDto) {
+    if (!this.presentacionRepo) {
+      throw new BadRequestException('Repositorio de presentaciones no inicializado.');
+    }
+    const art = await this.articuloRepo.findOne({ where: { id: dto.articulo_id, empresa_id: empresaId } });
+    if (!art) {
+      throw new NotFoundException(`Artículo '${dto.articulo_id}' no encontrado en la empresa.`);
+    }
+    const nombreLimpio = dto.nombre.trim();
+    const existente = await this.presentacionRepo.findOne({
+      where: { empresa_id: empresaId, articulo_id: dto.articulo_id, nombre: nombreLimpio },
+    });
+    if (existente) {
+      throw new ConflictException(`Ya existe la presentación '${nombreLimpio}' para este artículo.`);
+    }
+
+    const creada = await this.presentacionRepo.save(
+      this.presentacionRepo.create({
+        empresa_id: empresaId,
+        articulo_id: dto.articulo_id,
+        nombre: nombreLimpio,
+        codigo_barras: dto.codigo_barras?.trim() || null,
+        factor_conversion: Number(dto.factor_conversion),
+        precio_venta: Number(dto.precio_venta),
+        orden: dto.orden ?? 1,
+        activo: dto.activo ?? true,
+      }),
+    );
+
+    await this.auditoriaService
+      ?.registrarLog({
+        empresa_id: empresaId,
+        accion: 'CREAR_PRESENTACION_ARTICULO',
+        modulo: 'INVENTARIOS',
+        entidad_id: creada.id,
+        datos_nuevos: {
+          articulo_id: creada.articulo_id,
+          nombre: creada.nombre,
+          factor_conversion: creada.factor_conversion,
+          precio_venta: creada.precio_venta,
+        },
+      })
+      .catch(() => null);
+
+    return creada;
+  }
+
+  async actualizarPresentacion(empresaId: string, id: string, dto: UpdatePresentacionDto) {
+    if (!this.presentacionRepo) {
+      throw new BadRequestException('Repositorio de presentaciones no inicializado.');
+    }
+    const pres = await this.presentacionRepo.findOne({ where: { id, empresa_id: empresaId } });
+    if (!pres) {
+      throw new NotFoundException(`Presentación '${id}' no encontrada.`);
+    }
+    const anterior = {
+      nombre: pres.nombre,
+      factor_conversion: pres.factor_conversion,
+      precio_venta: pres.precio_venta,
+      activo: pres.activo,
+    };
+    Object.assign(pres, {
+      ...(dto.nombre !== undefined ? { nombre: dto.nombre.trim() } : {}),
+      ...(dto.codigo_barras !== undefined ? { codigo_barras: dto.codigo_barras?.trim() || null } : {}),
+      ...(dto.factor_conversion !== undefined ? { factor_conversion: Number(dto.factor_conversion) } : {}),
+      ...(dto.precio_venta !== undefined ? { precio_venta: Number(dto.precio_venta) } : {}),
+      ...(dto.orden !== undefined ? { orden: Number(dto.orden) } : {}),
+      ...(dto.activo !== undefined ? { activo: dto.activo } : {}),
+    });
+    const actualizada = await this.presentacionRepo.save(pres);
+    await this.auditoriaService
+      ?.registrarLog({
+        empresa_id: empresaId,
+        accion: 'ACTUALIZAR_PRESENTACION_ARTICULO',
+        modulo: 'INVENTARIOS',
+        entidad_id: actualizada.id,
+        datos_anteriores: anterior,
+        datos_nuevos: {
+          nombre: actualizada.nombre,
+          factor_conversion: actualizada.factor_conversion,
+          precio_venta: actualizada.precio_venta,
+          activo: actualizada.activo,
+        },
+      })
+      .catch(() => null);
+    return actualizada;
+  }
+
+  async eliminarPresentacion(empresaId: string, id: string) {
+    if (!this.presentacionRepo) {
+      throw new BadRequestException('Repositorio de presentaciones no inicializado.');
+    }
+    const pres = await this.presentacionRepo.findOne({ where: { id, empresa_id: empresaId } });
+    if (!pres) {
+      throw new NotFoundException(`Presentación '${id}' no encontrada.`);
+    }
+    const rows: any[] = await this.dataSource
+      .query(`SELECT COUNT(1)::int AS total FROM contabilidad.ventas_facturas_lineas WHERE presentacion_id = $1`, [id])
+      .catch(() => [{ total: 0 }]);
+    if (Number(rows?.[0]?.total || 0) > 0) {
+      throw new BadRequestException(
+        `La presentación '${pres.nombre}' ya fue utilizada en ${rows[0].total} venta(s). Inactívela en lugar de eliminarla.`,
+      );
+    }
+    await this.presentacionRepo.delete(id);
+    await this.auditoriaService
+      ?.registrarLog({
+        empresa_id: empresaId,
+        accion: 'ELIMINAR_PRESENTACION_ARTICULO',
+        modulo: 'INVENTARIOS',
+        entidad_id: id,
+        datos_anteriores: { nombre: pres.nombre, articulo_id: pres.articulo_id },
+      })
+      .catch(() => null);
+    return { eliminada: true, id };
+  }
+
+  async obtenerComponentesCombo(empresaId: string, comboArticuloId: string): Promise<ComboComponente[]> {
+    if (!this.comboRepo) return [];
+    return await this.comboRepo.find({
+      where: { empresa_id: empresaId, combo_articulo_id: comboArticuloId },
+      relations: { componente_articulo: true },
+    });
+  }
+
+  async guardarComponentesCombo(
+    empresaId: string,
+    comboArticuloId: string,
+    dto: SetComboComponentesDto,
+  ): Promise<ComboComponente[]> {
+    if (!this.comboRepo) {
+      throw new BadRequestException('Repositorio de combos no inicializado.');
+    }
+    const comboArt = await this.articuloRepo.findOne({ where: { id: comboArticuloId, empresa_id: empresaId } });
+    if (!comboArt) {
+      throw new NotFoundException(`Artículo combo '${comboArticuloId}' no encontrado.`);
+    }
+
+    for (const c of dto.componentes || []) {
+      if (c.componente_articulo_id === comboArticuloId) {
+        throw new BadRequestException('Un artículo combo no puede incluirse a sí mismo como componente.');
+      }
+      const compArt = await this.articuloRepo.findOne({
+        where: { id: c.componente_articulo_id, empresa_id: empresaId },
+      });
+      if (!compArt) {
+        throw new NotFoundException(`Componente '${c.componente_articulo_id}' no encontrado en la empresa.`);
+      }
+    }
+
+    await this.comboRepo.delete({ empresa_id: empresaId, combo_articulo_id: comboArticuloId });
+    const creados: ComboComponente[] = [];
+    for (const c of dto.componentes || []) {
+      const saved = await this.comboRepo.save(
+        this.comboRepo.create({
+          empresa_id: empresaId,
+          combo_articulo_id: comboArticuloId,
+          componente_articulo_id: c.componente_articulo_id,
+          cantidad: Number(c.cantidad),
+        }),
+      );
+      creados.push(saved);
+    }
+
+    comboArt.es_combo = creados.length > 0;
+    await this.articuloRepo.save(comboArt);
+
+    await this.auditoriaService
+      ?.registrarLog({
+        empresa_id: empresaId,
+        accion: 'CONFIGURAR_COMBO_RECETA',
+        modulo: 'INVENTARIOS',
+        entidad_id: comboArticuloId,
+        datos_nuevos: {
+          combo: comboArt.nombre,
+          componentes_count: creados.length,
+        },
+      })
+      .catch(() => null);
+
+    return await this.obtenerComponentesCombo(empresaId, comboArticuloId);
+  }
+
+  async obtenerCatalogoPos(empresaId: string) {
+    const articulos = await this.listarArticulos(empresaId);
+    const presentaciones = await this.listarPresentaciones(empresaId);
+    const combos = this.comboRepo
+      ? await this.comboRepo.find({
+          where: { empresa_id: empresaId },
+          relations: { componente_articulo: true },
+        })
+      : [];
+
+    const presPorArt = new Map<string, any[]>();
+    for (const p of presentaciones.filter((x) => x.activo !== false)) {
+      const list = presPorArt.get(p.articulo_id) || [];
+      list.push(p);
+      presPorArt.set(p.articulo_id, list);
+    }
+
+    const comboPorArt = new Map<string, any[]>();
+    for (const c of combos) {
+      const list = comboPorArt.get(c.combo_articulo_id) || [];
+      list.push(c);
+      comboPorArt.set(c.combo_articulo_id, list);
+    }
+
+    return articulos
+      .filter((a) => a.activo !== false)
+      .map((a) => ({
+        ...a,
+        presentaciones: presPorArt.get(a.id) || [],
+        componentes_combo: comboPorArt.get(a.id) || [],
+      }));
   }
 }

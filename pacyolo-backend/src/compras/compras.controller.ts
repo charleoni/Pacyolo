@@ -20,6 +20,7 @@ import {
   CreateOrdenCompraDto,
   UpdateEstadoOrdenCompraDto,
   CausarOrdenCompraDto,
+  CreateGastoExpressDto,
 } from './dto/compras.dto.js';
 
 @ApiTags('Compras')
@@ -93,5 +94,33 @@ export class ComprasController {
     @Body() dto: CausarOrdenCompraDto,
   ) {
     return await this.comprasService.causarOrden(id, dto);
+  }
+
+  @Get('gasto-express')
+  @ApiOperation({ summary: 'Listar compras y gastos express de mostrador' })
+  @ApiHeader({ name: 'x-empresa-id', required: false })
+  async listarGastosExpress(@Request() req: any, @Headers('x-empresa-id') empresaId?: string) {
+    const emp = empresaId || req.user?.empresa_activa_id;
+    return await this.comprasService.listarGastosExpress(emp);
+  }
+
+  @Post('gasto-express')
+  @Roles(
+    RolUsuario.SUPER_ADMIN,
+    RolUsuario.ADMIN_EMPRESA,
+    RolUsuario.CONTADOR_LIDER,
+    RolUsuario.AUXILIAR_CONTABLE,
+    RolUsuario.CAJERO_POS,
+    RolUsuario.ALMACENISTA,
+  )
+  @ApiOperation({ summary: 'Registrar compra o gasto express de mostrador con pago inmediato y EGR contable' })
+  @ApiHeader({ name: 'x-empresa-id', required: false })
+  async registrarGastoExpress(
+    @Request() req: any,
+    @Body() dto: CreateGastoExpressDto,
+    @Headers('x-empresa-id') empresaId?: string,
+  ) {
+    const emp = dto.empresa_id || empresaId || req.user?.empresa_activa_id;
+    return await this.comprasService.registrarGastoExpress(emp, dto, req.user);
   }
 }

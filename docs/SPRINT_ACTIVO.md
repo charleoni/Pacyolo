@@ -11,10 +11,24 @@
 
 ## 🗺️ HOJA DE RUTA ESTRUCTURADA (SPRINTS 20 – 23)
 Planificación paso a paso para consolidar PACYOLO al 100% de rigor contable, auditoría inmutable WORM y operatividad dual (**Tienda de Barrio / Microempresa Ágil** ↔ **Empresa Corporativa Full**):
-- **Sprint 20 `[EN EJECUCIÓN]`:** Auditoría Inmutable WORM (anti-SuperAdmin) + SHA-256 Full-Payload + Cobertura 100% Transaccional, Centros de Costos (`core_centros_costo`), Seguridad RBAC Operativa (`CAJERO_POS`, `VENDEDOR`, `ALMACENISTA`, `NOMINA_OPERADOR`), Modo Dual (`TIENDA_PYME` vs `EMPRESA_FULL`) y Tablero Gerencial Vivo.
-- **Sprint 21 `[PLANIFICADO]`:** POS Retail & Tienda 2.0 + Inventario Perecedero (Fiado Rápido con Cupo, Cuentas en Espera, Atajos Teclado, Multi-Presentación/Combos, Lotes y Fechas de Vencimiento FEFO, Conteo Físico, Etiquetas Código de Barras y Compra/Gasto Express de Mostrador).
+- **Sprint 20 `[COMPLETADO — 2026-12-08]`:** Auditoría Inmutable WORM (anti-SuperAdmin) + SHA-256 Full-Payload + Cobertura 100% Transaccional, Centros de Costos (`core_centros_costo`), Seguridad RBAC Operativa (`CAJERO_POS`, `VENDEDOR`, `ALMACENISTA`, `NOMINA_OPERADOR`), Modo Dual (`TIENDA_PYME` vs `EMPRESA_FULL`) y Tablero Gerencial Vivo.
+- **Sprint 21 `[COMPLETADO — 2026-12-08]`:** POS Retail & Tienda 2.0 Multisector (Panadería, Tienda de Barrio, Peluquería, Ferretería y Restaurante) + Inventario Perecedero FEFO (Fiado Rápido con Cupo + Abono `RC`, Cuentas en Espera/Mesas/Pre-Cuenta, Atajos Teclado, Multi-Presentación/Fracciones/Combos, Lotes FEFO, Conteo Físico Rápido, Etiquetas Código de Barras y Compra/Gasto Express de Mostrador).
 - **Sprint 22 `[PLANIFICADO]`:** Facturación Electrónica DIAN Ventas (UBL 2.1, CUFE, QR, Resoluciones DIAN con Vigencia) + Ciclo B2B (`Cotización → Pedido → Remisión → Factura`), Listas de Precios por Canal/Volumen y Recaudo Multi-Factura en 1 `RC-XXXX`.
 - **Sprint 23 `[PLANIFICADO]`:** Control Corporativo Avanzado (Presupuestos Contables vs Ejecución por Centro de Costos, Amortización Automática de Diferidos Grupo 17, Asientos Recurrentes, Exportación Nativa `.xlsx` Multi-Hoja, Régimen Simple `RST` y Envío Masivo por Email de Certificados/Desprendibles).
+
+---
+
+## 🎯 SPRINT 21: POS Retail & Tienda 2.0 Multisector + Inventario Perecedero FEFO `[COMPLETADO — 2026-12-08]`
+- **Objetivo del Sprint:** Llevar el modo Tienda/PyME (`TIENDA_PYME`) y el punto de venta (`POS 2.0`) al estándar operativo completo para **Panaderías, Tiendas de Barrio, Peluquerías/Salones, Ferreterías y Restaurantes/Cafeterías** sin código quemado: multi-presentación, ventas fraccionadas, combos/recetas descontables, notas por línea, propina voluntaria, cuentas en espera/mesas con pre-cuenta, fiado rápido con cupo y abono en caja, lotes FEFO, conteo físico rápido, etiquetas con código de barras y compra/gasto express de mostrador.
+
+### 📋 Desglose de Micro-Tareas Sprint 21 (Estimación: Bloques de ~2 Horas)
+
+| # | Bloque | Tarea / Entregable Técnico | Estimado | Estado | Fecha Realización |
+| :-: | :--- | :--- | :-: | :-: | :-: |
+| **21.1** | Lotes Perecederos FEFO, Conteo Físico & Etiquetas SVG | Entidad `LoteArticulo` (`inv_lotes`), descuento automático FEFO (`fecha_vencimiento ASC`) en `VentasService` + reingreso en anulación, captura de lote en `EntradaAlmacen`, alertas semaforizadas (`/inventarios/lotes/alertas-vencimiento`), Conteo Físico Rápido (`POST /inventarios/conteo-fisico` generando `SOBRANTE`/`FALTANTE_MERMA` con Kardex y `AJU`) y modal `EtiquetasBarrasModalComponent` imprimible. | 2h | `[X]` Completado | 2026-12-08 |
+| **21.2** | Multi-Presentación, Fracciones & Recetas/Combos | Entidades `PresentacionArticulo` (`inv_presentaciones`, con código de barras, factor de conversión, precio y protección `en_uso`) y `ComboComponente` (`inv_combos_componentes`); flags `maneja_lotes`, `permite_fraccion` y `es_combo` en `Articulo`; descarga proporcional de componentes e ingredientes en `VentasService` y modal `PresentacionesComboModalComponent`. | 2h | `[X]` Completado | 2026-12-08 |
+| **21.3** | POS 2.0 Multisector, Espera/Mesas, Cupo Fiado & Atajos | Entidad `PosCuentaEspera` (`pos_cuentas_espera`) con pre-cuenta/comanda 80mm; campos `aplica_cupo_credito`/`cupo_credito`/`dias_credito` en `Tercero` con validación estricta y botón **Recibir Abono Fiado (RC)** en POS; atajos `F2`/`F4`/`F8`/`F9`/`F10`/`Esc`, selector inline de presentación, fracciones (`+0.25`/`+0.5`), nota por línea, propina voluntaria y **+ Cliente Rápido**. | 2h | `[X]` Completado | 2026-12-08 |
+| **21.4** | Compra / Gasto Express de Mostrador & Pruebas Unitarias | Endpoint `POST /compras/gasto-express` (`GX-XXXX` en `EGR` con ingreso directo a Kardex en modo `COMPRA_INVENTARIO` o imputación PUC 51/52 en `GASTO_OPERATIVO`, auditable WORM) + `GastoExpressModalComponent` imprimible desde POS y pruebas unitarias Vitest en `InventariosService` y `VentasService`. | 2h | `[X]` Completado | 2026-12-08 |
 
 ---
 

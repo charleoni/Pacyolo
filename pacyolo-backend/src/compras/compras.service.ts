@@ -6,15 +6,21 @@ import {
   Optional,
 } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
-import { Repository, DataSource, IsNull } from 'typeorm';
+import { Repository, DataSource, IsNull, Like } from 'typeorm';
 import { OrdenCompra, EstadoOrdenCompra } from './entities/orden-compra.entity.js';
 import { OrdenCompraLinea } from './entities/orden-compra-linea.entity.js';
 import { Tercero } from '../terceros/entities/tercero.entity.js';
 import { Articulo } from '../inventarios/entities/articulo.entity.js';
 import { EntradaAlmacen } from '../inventarios/entities/entrada-almacen.entity.js';
+import { SaldoBodega } from '../inventarios/entities/saldo-bodega.entity.js';
+import { KardexMovimiento } from '../inventarios/entities/kardex-movimiento.entity.js';
+import { Bodega } from '../parametros/entities/bodega.entity.js';
+import { PucCuenta, ClaseCuenta } from '../puc/entities/puc.entity.js';
 import { ReglaAprobacionCompra } from '../parametros/entities/regla-aprobacion-compra.entity.js';
+import { AsientosService } from '../asientos/asientos.service.js';
+import { TipoComprobante, EstadoAsiento, Asiento } from '../asientos/entities/asiento.entity.js';
 import { AuditoriaService } from '../auditoria/auditoria.service.js';
-import { CreateOrdenCompraDto, CausarOrdenCompraDto } from './dto/compras.dto.js';
+import { CreateOrdenCompraDto, CausarOrdenCompraDto, CreateGastoExpressDto } from './dto/compras.dto.js';
 import { CxpService } from '../cxp/cxp.service.js';
 
 const JERARQUIA_ROLES: Record<string, number> = {
@@ -47,6 +53,20 @@ export class ComprasService {
     private readonly reglaAprobacionRepo?: Repository<ReglaAprobacionCompra>,
     @Optional()
     private readonly auditoriaService?: AuditoriaService,
+    @Optional()
+    private readonly asientosService?: AsientosService,
+    @Optional()
+    @InjectRepository(PucCuenta)
+    private readonly pucRepo?: Repository<PucCuenta>,
+    @Optional()
+    @InjectRepository(Bodega)
+    private readonly bodegaRepo?: Repository<Bodega>,
+    @Optional()
+    @InjectRepository(SaldoBodega)
+    private readonly saldoBodegaRepo?: Repository<SaldoBodega>,
+    @Optional()
+    @InjectRepository(KardexMovimiento)
+    private readonly kardexRepo?: Repository<KardexMovimiento>,
   ) {}
 
   async listarOrdenes(empresaId?: string, estado?: string): Promise<OrdenCompra[]> {
@@ -496,5 +516,302 @@ export class ComprasService {
     }
 
     return { orden: ordenActualizada, cxp };
+  }
+
+  // =========================================================================
+  // SPRINT 21: COMPRA / GASTO EXPRESS DE MOSTRADOR (CAJA / BANCO INMEDIATO)
+  // =========================================================================
+
+  private async buscarCuentaPucExpress(
+    empresaId: string,
+    codigosPrioritarios: string[],
+    clasePreferida: ClaseCuenta,
+  ): Promise<PucCuenta> {
+    if (!this.pucRepo) {
+      throw new BadRequestException('Repositorio PUC no disponible.');
+    }
+    for (const cod of codigosPrioritarios) {
+      const exacta = await this.pucRepo.findOne({
+        where: { empresa_id: empresaId, codigo: cod, permite_movimiento: true },
+      });
+      if (exacta) return exacta;
+
+      const prefijo = await this.pucRepo.findOne({
+        where: { empresa_id: empresaId, codigo: Like(`${cod}%`), permite_movimiento: true },
+        order: { codigo: 'ASC' },
+      });
+      if (prefijo) return prefijo;
+    }
+
+    const porClase = await this.pucRepo.findOne({
+      where: { empresa_id: empresaId, clase: clasePreferida, permite_movimiento: true },
+      order: { codigo: 'ASC' },
+    });
+    if (porClase) return porClase;
+
+    throw new BadRequestException(
+      `No existe una cuenta PUC de movimiento para [${codigosPrioritarios.join(', ')}].`,
+    );
+  }
+
+  async listarGastosExpress(empresaId: string) {
+    const asientoRepo = this.dataSource.getRepository(Asiento);
+    return await asientoRepo.find({
+      where: { empresa_id: empresaId, origen_sistema: 'GASTO_EXPRESS' },
+      relations: { lineas: { cuenta: true, tercero: true } },
+      order: { created_at: 'DESC' },
+      take: 50,
+    });
+  }
+
+  async registrarGastoExpress(empresaId: string, dto: CreateGastoExpressDto, usuario?: any) {
+    if (!dto.lineas || dto.lineas.length === 0) {
+      throw new BadRequestException('Debe incluir al menos una línea en la compra o gasto express.');
+    }
+    if (!this.asientosService) {
+      throw new BadRequestException('Servicio de asientos contables no disponible.');
+    }
+
+    let proveedor: Tercero | null = null;
+    if (dto.proveedor_id) {
+      proveedor = await this.terceroRepo.findOne({ where: { id: dto.proveedor_id, empresa_id: empresaId } });
+      if (!proveedor) {
+        throw new NotFoundException(`Proveedor '${dto.proveedor_id}' no encontrado en la empresa.`);
+      }
+    } else {
+      proveedor = await this.terceroRepo.findOne({
+        where: { empresa_id: empresaId, numero_identificacion: '222222222000' },
+      });
+      if (!proveedor) {
+        proveedor = await this.terceroRepo.save(
+          this.terceroRepo.create({
+            empresa_id: empresaId,
+            tipo_persona: 'NATURAL',
+            tipo_identificacion: 'CC',
+            numero_identificacion: '222222222000',
+            nombre_completo: 'PROVEEDORES VARIOS MOSTRADOR',
+            razon_social: 'PROVEEDORES VARIOS MOSTRADOR',
+            regimen_iva: 'NO_RESPONSABLE_IVA',
+            es_cliente: false,
+            es_proveedor: true,
+            es_empleado: false,
+            activo: true,
+          }),
+        );
+      }
+    }
+
+    const asientoRepo = this.dataSource.getRepository(Asiento);
+    const totalPrevios = await asientoRepo.count({
+      where: { empresa_id: empresaId, origen_sistema: 'GASTO_EXPRESS' },
+    });
+    const numeroExpress = `GX-${String(totalPrevios + 1).padStart(4, '0')}`;
+
+    let subtotal = 0;
+    let totalIva = 0;
+    let bodegaDestino: Bodega | null = null;
+
+    if (dto.modo === 'COMPRA_INVENTARIO') {
+      if (dto.bodega_id && this.bodegaRepo) {
+        bodegaDestino = await this.bodegaRepo.findOne({ where: { id: dto.bodega_id, empresa_id: empresaId } });
+      } else if (this.bodegaRepo) {
+        bodegaDestino = await this.bodegaRepo.findOne({
+          where: { empresa_id: empresaId, activo: true },
+          order: { created_at: 'ASC' },
+        });
+      }
+    }
+
+    const detalleLineas: Array<any> = [];
+    for (const lin of dto.lineas) {
+      const cant = Number(lin.cantidad);
+      const unit = Number(lin.valor_unitario);
+      const subLin = Number((cant * unit).toFixed(2));
+      const pctIva = Number(lin.porcentaje_iva || 0);
+      const ivaLin = Number(((subLin * pctIva) / 100).toFixed(2));
+      subtotal = Number((subtotal + subLin).toFixed(2));
+      totalIva = Number((totalIva + ivaLin).toFixed(2));
+      detalleLineas.push({
+        articulo_id: lin.articulo_id || null,
+        descripcion: lin.descripcion,
+        cantidad: cant,
+        valor_unitario: unit,
+        subtotal: subLin,
+        porcentaje_iva: pctIva,
+        valor_iva: ivaLin,
+      });
+
+      if (dto.modo === 'COMPRA_INVENTARIO' && lin.articulo_id && bodegaDestino) {
+        const art = await this.articuloRepo.findOne({ where: { id: lin.articulo_id, empresa_id: empresaId } });
+        if (!art) {
+          throw new NotFoundException(`Artículo '${lin.articulo_id}' no encontrado.`);
+        }
+        if (art.tipo_articulo === 'INVENTARIABLE' && this.saldoBodegaRepo && this.kardexRepo) {
+          let saldo = await this.saldoBodegaRepo.findOne({
+            where: { empresa_id: empresaId, bodega_id: bodegaDestino.id, articulo_id: art.id },
+          });
+          const prevBod = Number(saldo?.stock_actual || 0);
+          const prevCostBod = Number(saldo?.costo_promedio ?? art.costo_promedio ?? 0);
+          const nuevoBod = Number((prevBod + cant).toFixed(4));
+          const nuevoCostBod = nuevoBod > 0
+            ? Number(((prevBod * prevCostBod + subLin) / nuevoBod).toFixed(2))
+            : unit;
+
+          if (!saldo) {
+            saldo = this.saldoBodegaRepo.create({
+              empresa_id: empresaId,
+              bodega_id: bodegaDestino.id,
+              articulo_id: art.id,
+              stock_actual: nuevoBod,
+              costo_promedio: nuevoCostBod,
+            });
+          } else {
+            saldo.stock_actual = nuevoBod;
+            saldo.costo_promedio = nuevoCostBod;
+          }
+          await this.saldoBodegaRepo.save(saldo);
+
+          const prevGlobal = Number(art.stock_actual || 0);
+          const nuevoGlobal = Number((prevGlobal + cant).toFixed(4));
+          const nuevoCostGlobal = nuevoGlobal > 0
+            ? Number(((prevGlobal * Number(art.costo_promedio || 0) + subLin) / nuevoGlobal).toFixed(2))
+            : unit;
+          art.stock_actual = nuevoGlobal;
+          art.costo_promedio = nuevoCostGlobal;
+          art.ultimo_costo_compra = unit;
+          await this.articuloRepo.save(art);
+
+          await this.kardexRepo.save(
+            this.kardexRepo.create({
+              empresa_id: empresaId,
+              articulo_id: art.id,
+              bodega_id: bodegaDestino.id,
+              naturaleza: 'ENTRADA',
+              fecha_movimiento: dto.fecha,
+              documento_referencia: numeroExpress,
+              cantidad_entrada: cant,
+              costo_unitario_entrada: unit,
+              costo_total_entrada: subLin,
+              cantidad_salida: 0,
+              costo_unitario_salida: 0,
+              costo_total_salida: 0,
+              saldo_cantidad_resultante: nuevoBod,
+              costo_unitario_promedio_resultante: nuevoCostBod,
+              saldo_costo_total_resultante: Number((nuevoBod * nuevoCostBod).toFixed(2)),
+              observaciones: `Compra Express ${numeroExpress}: ${dto.concepto}`,
+            }),
+          );
+        }
+      }
+    }
+
+    const totalPagado = Number((subtotal + totalIva).toFixed(2));
+
+    const cuentaDebitoPrincipal =
+      dto.modo === 'COMPRA_INVENTARIO'
+        ? await this.buscarCuentaPucExpress(empresaId, ['143505', '1435', '14'], ClaseCuenta.ACTIVO)
+        : dto.cuenta_gasto_id && this.pucRepo
+          ? (await this.pucRepo.findOne({ where: { id: dto.cuenta_gasto_id, empresa_id: empresaId } })) ||
+            (await this.buscarCuentaPucExpress(empresaId, ['519595', '5195', '5135', '5295', '51'], ClaseCuenta.GASTO))
+          : await this.buscarCuentaPucExpress(empresaId, ['519595', '5195', '5135', '5295', '51'], ClaseCuenta.GASTO);
+
+    const medioUpper = (dto.medio_pago || 'EFECTIVO').toUpperCase();
+    const codigosPago = medioUpper === 'EFECTIVO' ? ['110505', '1105', '111005'] : ['111005', '1110', '110505'];
+    const cuentaPago =
+      dto.cuenta_pago_id && this.pucRepo
+        ? (await this.pucRepo.findOne({ where: { id: dto.cuenta_pago_id, empresa_id: empresaId } })) ||
+          (await this.buscarCuentaPucExpress(empresaId, codigosPago, ClaseCuenta.ACTIVO))
+        : await this.buscarCuentaPucExpress(empresaId, codigosPago, ClaseCuenta.ACTIVO);
+
+    const lineasAsiento: any[] = [
+      {
+        cuenta_id: cuentaDebitoPrincipal.id,
+        tercero_id: proveedor.id,
+        debito: subtotal,
+        credito: 0,
+        base_impuesto: subtotal,
+        documento_referencia: dto.numero_soporte || numeroExpress,
+        glosa_detalle: `${dto.concepto} (${numeroExpress})`,
+      },
+    ];
+
+    if (totalIva > 0) {
+      const cuentaIva = await this.buscarCuentaPucExpress(empresaId, ['240801', '240805', '2408'], ClaseCuenta.PASIVO);
+      lineasAsiento.push({
+        cuenta_id: cuentaIva.id,
+        tercero_id: proveedor.id,
+        debito: totalIva,
+        credito: 0,
+        base_impuesto: subtotal,
+        documento_referencia: dto.numero_soporte || numeroExpress,
+        glosa_detalle: `IVA descontable ${numeroExpress}`,
+      });
+    }
+
+    lineasAsiento.push({
+      cuenta_id: cuentaPago.id,
+      tercero_id: proveedor.id,
+      debito: 0,
+      credito: totalPagado,
+      documento_referencia: dto.numero_soporte || numeroExpress,
+      glosa_detalle: `Pago mostrador (${medioUpper}) ${numeroExpress}`,
+    });
+
+    const asiento = await this.asientosService.create({
+      empresa_id: empresaId,
+      tipo_comprobante: TipoComprobante.EGR,
+      fecha_contable: dto.fecha,
+      glosa_general: `${dto.modo === 'COMPRA_INVENTARIO' ? 'Compra Express' : 'Gasto Express'} ${numeroExpress}: ${dto.concepto}`,
+      estado: EstadoAsiento.CONTABILIZADO,
+      origen_sistema: 'GASTO_EXPRESS',
+      origen_documento_tipo: dto.modo,
+      lineas: lineasAsiento,
+      created_by: usuario?.id,
+    });
+
+    if (this.auditoriaService) {
+      await this.auditoriaService
+        .registrarLog({
+          empresa_id: empresaId,
+          usuario_id: usuario?.id,
+          usuario_email: usuario?.email || 'mostrador',
+          accion: 'REGISTRAR_GASTO_EXPRESS',
+          modulo: 'COMPRAS',
+          entidad_id: asiento.id,
+          ruta: '/api/v1/compras/gasto-express',
+          datos_nuevos: {
+            numero_documento: numeroExpress,
+            modo: dto.modo,
+            concepto: dto.concepto,
+            proveedor: proveedor.nombre_completo,
+            subtotal,
+            total_iva: totalIva,
+            total: totalPagado,
+            asiento_id: asiento.id,
+            numero_comprobante: asiento.numero_comprobante,
+          },
+        })
+        .catch(() => null);
+    }
+
+    return {
+      numero_documento: numeroExpress,
+      modo: dto.modo,
+      fecha: dto.fecha,
+      concepto: dto.concepto,
+      numero_soporte: dto.numero_soporte || numeroExpress,
+      proveedor: {
+        id: proveedor.id,
+        numero_identificacion: proveedor.numero_identificacion,
+        nombre_completo: proveedor.nombre_completo,
+      },
+      cuenta_pago: `${cuentaPago.codigo} - ${cuentaPago.nombre}`,
+      asiento_id: asiento.id,
+      numero_comprobante: asiento.numero_comprobante,
+      subtotal,
+      total_iva: totalIva,
+      total: totalPagado,
+      lineas: detalleLineas,
+    };
   }
 }

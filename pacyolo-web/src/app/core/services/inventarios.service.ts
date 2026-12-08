@@ -37,8 +37,49 @@ export interface ArticuloItem {
   cuenta_inventario?: string;
   cuenta_costo_venta?: string;
   cuenta_gasto?: string;
+  maneja_lotes?: boolean;
+  permite_fraccion?: boolean;
+  es_combo?: boolean;
   activo: boolean;
   created_at: string;
+}
+
+export interface LoteArticuloItem {
+  id: string;
+  articulo_id: string;
+  articulo?: ArticuloItem;
+  bodega_id: string;
+  bodega?: { id: string; codigo: string; nombre: string };
+  numero_lote: string;
+  fecha_ingreso: string;
+  fecha_vencimiento?: string | null;
+  cantidad_inicial: number;
+  cantidad_disponible: number;
+  costo_unitario: number;
+  observaciones?: string | null;
+  activo: boolean;
+}
+
+export interface PresentacionArticuloItem {
+  id: string;
+  articulo_id: string;
+  articulo?: ArticuloItem;
+  nombre: string;
+  codigo_barras?: string | null;
+  factor_conversion: number;
+  precio_venta: number;
+  orden: number;
+  activo: boolean;
+  en_uso?: boolean;
+  usos_count?: number;
+}
+
+export interface ComboComponenteItem {
+  id?: string;
+  combo_articulo_id?: string;
+  componente_articulo_id: string;
+  componente_articulo?: ArticuloItem;
+  cantidad: number;
 }
 
 export interface EntradaAlmacenItem {
@@ -292,5 +333,56 @@ export class InventariosService {
 
   registrarTraslado(traslado: any): Observable<any> {
     return this.http.post<any>(`${this.apiUrl}/traslados`, traslado);
+  }
+
+  // Sprint 21: POS Catálogo, Lotes FEFO, Conteo Físico, Presentaciones & Combos
+  obtenerCatalogoPos(): Observable<any[]> {
+    return this.http.get<any[]>(`${this.apiUrl}/pos-catalogo`);
+  }
+
+  listarLotes(filtro?: { articulo_id?: string; bodega_id?: string; solo_con_saldo?: boolean }): Observable<LoteArticuloItem[]> {
+    let params = new HttpParams();
+    if (filtro?.articulo_id) params = params.set('articulo_id', filtro.articulo_id);
+    if (filtro?.bodega_id) params = params.set('bodega_id', filtro.bodega_id);
+    if (filtro?.solo_con_saldo) params = params.set('solo_con_saldo', 'true');
+    return this.http.get<LoteArticuloItem[]>(`${this.apiUrl}/lotes`, { params });
+  }
+
+  alertasVencimientoFEFO(dias = 30): Observable<any> {
+    return this.http.get<any>(`${this.apiUrl}/lotes/alertas-vencimiento`, { params: new HttpParams().set('dias', String(dias)) });
+  }
+
+  crearLote(dto: any): Observable<LoteArticuloItem> {
+    return this.http.post<LoteArticuloItem>(`${this.apiUrl}/lotes`, dto);
+  }
+
+  registrarConteoFisico(dto: any): Observable<any> {
+    return this.http.post<any>(`${this.apiUrl}/conteo-fisico`, dto);
+  }
+
+  listarPresentaciones(articulo_id?: string): Observable<PresentacionArticuloItem[]> {
+    let params = new HttpParams();
+    if (articulo_id) params = params.set('articulo_id', articulo_id);
+    return this.http.get<PresentacionArticuloItem[]>(`${this.apiUrl}/presentaciones`, { params });
+  }
+
+  crearPresentacion(dto: any): Observable<PresentacionArticuloItem> {
+    return this.http.post<PresentacionArticuloItem>(`${this.apiUrl}/presentaciones`, dto);
+  }
+
+  actualizarPresentacion(id: string, dto: any): Observable<PresentacionArticuloItem> {
+    return this.http.patch<PresentacionArticuloItem>(`${this.apiUrl}/presentaciones/${id}`, dto);
+  }
+
+  eliminarPresentacion(id: string): Observable<any> {
+    return this.http.delete<any>(`${this.apiUrl}/presentaciones/${id}`);
+  }
+
+  obtenerComponentesCombo(articuloId: string): Observable<ComboComponenteItem[]> {
+    return this.http.get<ComboComponenteItem[]>(`${this.apiUrl}/combos/${articuloId}`);
+  }
+
+  guardarComponentesCombo(articuloId: string, componentes: { componente_articulo_id: string; cantidad: number }[]): Observable<ComboComponenteItem[]> {
+    return this.http.put<ComboComponenteItem[]>(`${this.apiUrl}/combos/${articuloId}`, { componentes });
   }
 }

@@ -158,3 +158,75 @@ export class CausarOrdenCompraDto {
   @IsString()
   glosa?: string;
 }
+
+export class GastoExpressLineaDto {
+  @IsOptional()
+  @IsUUID()
+  articulo_id?: string;
+
+  @IsString()
+  @IsNotEmpty()
+  descripcion: string;
+
+  @Type(() => Number)
+  @IsNumber()
+  @Min(0.01)
+  cantidad: number;
+
+  @Type(() => Number)
+  @IsNumber()
+  @Min(0.01)
+  valor_unitario: number;
+
+  @IsOptional()
+  @Type(() => Number)
+  @IsNumber()
+  @Min(0)
+  porcentaje_iva?: number;
+}
+
+export class CreateGastoExpressDto {
+  @IsOptional()
+  @IsUUID()
+  empresa_id?: string;
+
+  @IsEnum(['COMPRA_INVENTARIO', 'GASTO_OPERATIVO'])
+  modo: 'COMPRA_INVENTARIO' | 'GASTO_OPERATIVO';
+
+  @IsOptional()
+  @IsUUID()
+  proveedor_id?: string;
+
+  @IsOptional()
+  @IsUUID()
+  bodega_id?: string;
+
+  @IsOptional()
+  @IsUUID()
+  cuenta_gasto_id?: string;
+
+  @IsOptional()
+  @IsUUID()
+  cuenta_pago_id?: string;
+
+  @IsString()
+  @IsOptional()
+  medio_pago?: string;
+
+  @IsString()
+  @IsNotEmpty()
+  fecha: string;
+
+  @IsString()
+  @IsNotEmpty()
+  concepto: string;
+
+  @IsOptional()
+  @IsString()
+  numero_soporte?: string;
+
+  @IsArray()
+  @ValidateNested({ each: true })
+  @Type(() => GastoExpressLineaDto)
+  lineas: GastoExpressLineaDto[];
+}
