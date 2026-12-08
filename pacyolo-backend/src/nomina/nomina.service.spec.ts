@@ -13,6 +13,13 @@ import {
   generarArchivoPilaRes2388,
   generarArchivoDispersionAch,
 } from './nomina-export.helper.js';
+import {
+  consolidarDetallesMensualesDian,
+  generarXmlNominaIndividual102,
+  generarXmlNominaAjuste103,
+  construirZipArchivosDian,
+  construirSobreSoapDian,
+} from './nomina-dian.helper.js';
 import { EstadoLibranzaPrestamo } from './entities/nomina-novedades-contratos.entity.js';
 import {
   NivelRiesgoArl,
@@ -795,5 +802,91 @@ describe('NominaService & Motor de Cálculo UGPP/DIAN (Sprint 13)', () => {
     expect(res.contratos_emparejados).toBe(1);
     expect(res.advertencias_no_encontrados).toEqual([{ fila: 2, referencia: '9999' }]);
     expect(res.periodo.detalles[0].comisiones_bonificaciones).toBe(350000);
+  });
+
+  it('debe consolidar Q1+Q2 mensual, generar XML DIAN Tipo 102/103 completos con CUNE oficial, ZIP PKZIP y SOAP', async () => {
+    const empresa: any = { nit: '900555111', dv: '3', razon_social: 'TECNOLOGIA SAS', codigo_municipio: '11001' };
+    const contratoMock: any = {
+      id: 'ctr-q',
+      codigo_contrato: 'CTR-Q1',
+      tipo_contrato: 'TERMINO_INDEFINIDO',
+      salario_basico: 3000000,
+      fecha_ingreso: new Date('2025-01-01'),
+      empleado: { numero_identificacion: '80901020', nombre_completo: 'Camila Torres Duarte' },
+    };
+    const q1: any = {
+      contrato_id: 'ctr-q',
+      contrato: contratoMock,
+      dias_trabajados: 15,
+      sueldo_basico_periodo: 1500000,
+      auxilio_transporte_periodo: 0,
+      total_devengado: 1500000,
+      deduccion_salud: 60000,
+      deduccion_pension: 60000,
+      total_deducido: 120000,
+      neto_pagar: 1380000,
+    };
+    const q2: any = { ...q1, comisiones_bonificaciones: 200000, total_devengado: 1700000, neto_pagar: 1580000 };
+
+    const consolidados = consolidarDetallesMensualesDian([q1, q2]);
+    expect(consolidados.length).toBe(1);
+    expect(consolidados[0].dias_trabajados).toBe(30);
+    expect(consolidados[0].total_devengado).toBe(3200000);
+
+    const xml102 = generarXmlNominaIndividual102({
+      empresa,
+      periodo: {
+        anio: 2026,
+        mes: 12,
+        fecha_inicio: new Date('2026-12-01'),
+        fecha_fin: new Date('2026-12-30'),
+        fecha_pago: new Date('2026-12-30'),
+        frecuencia: 'MENSUAL' as any,
+      },
+      detalle: consolidados[0],
+      consecutivo: '2026120001',
+      config: { ambiente: '2', prefijoNe: 'NE', softwareId: 'soft-1', softwarePin: '99887' },
+    });
+
+    expect(xml102.cune).toHaveLength(96);
+    expect(xml102.xml).toContain('<NominaIndividual ');
+    expect(xml102.xml).toContain('TipoXML="102"');
+    expect(xml102.xml).toContain('<ProveedorXML ');
+    expect(xml102.xml).toContain('<CodigoQR>');
+    expect(xml102.xml).toContain('<ds:Signature ');
+
+    const zip = construirZipArchivosDian([{ nombre: `${xml102.numeroDocumento}.xml`, contenido: xml102.xml }]);
+    expect(zip.subarray(0, 2).toString('utf8')).toBe('PK');
+
+    const soap = construirSobreSoapDian({
+      zipBase64: zip.toString('base64'),
+      nombreZip: 'NOMINA.zip',
+      ambiente: '2',
+      testsetId: 'test-set-123',
+    });
+    expect(soap.accion).toBe('SendTestSetAsync');
+    expect(soap.soapEnvelope).toContain('test-set-123');
+
+    const xml103 = generarXmlNominaAjuste103({
+      empresa,
+      periodo: {
+        anio: 2026,
+        mes: 12,
+        fecha_inicio: new Date('2026-12-01'),
+        fecha_fin: new Date('2026-12-30'),
+        fecha_pago: new Date('2026-12-30'),
+        frecuencia: 'MENSUAL' as any,
+      },
+      detalle: consolidados[0],
+      tipoNota: 2,
+      numeroPred: xml102.numeroDocumento,
+      cunePred: xml102.cune,
+      fechaGenPred: '2026-12-30',
+      consecutivo: '2026120001',
+    });
+    expect(xml103.cune).toHaveLength(96);
+    expect(xml103.xml).toContain('<NominaIndividualDeAjuste ');
+    expect(xml103.xml).toContain('<TipoNota>2</TipoNota>');
+    expect(xml103.xml).toContain(`CUNEPred="${xml102.cune}"`);
   });
 });

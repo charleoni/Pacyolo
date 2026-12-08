@@ -162,6 +162,36 @@ export class UpsertParametroNominaDto {
   @IsOptional()
   @IsUUID()
   cuenta_provisiones_pasivo_id?: string;
+
+  @ApiPropertyOptional({ example: '2', description: '1 = Producción, 2 = Pruebas/Habilitación' })
+  @IsOptional()
+  @IsString()
+  dian_ambiente?: string;
+
+  @ApiPropertyOptional({ example: 'NE' })
+  @IsOptional()
+  @IsString()
+  dian_prefijo_ne?: string;
+
+  @ApiPropertyOptional({ example: 'NA' })
+  @IsOptional()
+  @IsString()
+  dian_prefijo_na?: string;
+
+  @ApiPropertyOptional()
+  @IsOptional()
+  @IsString()
+  dian_software_id?: string;
+
+  @ApiPropertyOptional()
+  @IsOptional()
+  @IsString()
+  dian_software_pin?: string;
+
+  @ApiPropertyOptional()
+  @IsOptional()
+  @IsString()
+  dian_testset_id?: string;
 }
 
 export class CreateNominaContratoDto {
@@ -956,6 +986,51 @@ export class AnularNominaPeriodoDto {
   @IsString()
   @IsNotEmpty()
   motivo: string;
+}
+
+export class NotaAjusteDianDto {
+  @ApiProperty()
+  @IsUUID()
+  empresa_id: string;
+
+  @ApiProperty({ example: 1, description: '1 = Reemplazar, 2 = Eliminar' })
+  @IsInt()
+  @Min(1)
+  @Max(2)
+  tipo_nota: number;
+
+  @ApiPropertyOptional({ example: 'Corrección de comisiones reportadas en período' })
+  @IsOptional()
+  @IsString()
+  motivo?: string;
+
+  @ApiPropertyOptional()
+  @IsOptional()
+  @IsNumber()
+  @Min(0)
+  devengado_nuevo?: number;
+
+  @ApiPropertyOptional()
+  @IsOptional()
+  @IsNumber()
+  @Min(0)
+  deducido_nuevo?: number;
+}
+
+export class TransmitirNominaDianDto {
+  @ApiProperty()
+  @IsUUID()
+  empresa_id: string;
+
+  @ApiPropertyOptional({ example: 'SIMULADO', description: 'SIMULADO | DIAN_REAL' })
+  @IsOptional()
+  @IsString()
+  modo_transmision?: string;
+
+  @ApiPropertyOptional({ description: 'Certificado PEM clave privada para firma real RSA-SHA256 XMLDSig (opcional)' })
+  @IsOptional()
+  @IsString()
+  private_key_pem?: string;
 }
 
 export class LiquidarPrimaSemestralDto {

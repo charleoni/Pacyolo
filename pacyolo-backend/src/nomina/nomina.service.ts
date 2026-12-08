@@ -6,7 +6,7 @@ import {
   Optional,
 } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
-import { Repository, Like, IsNull, LessThanOrEqual, MoreThanOrEqual } from 'typeorm';
+import { Repository, Like, IsNull, LessThanOrEqual, Not } from 'typeorm';
 import {
   NominaParametroAnual,
   NominaContrato,
@@ -44,6 +44,8 @@ import {
   ImportarContratosMasivoDto,
   ImportarNovedadesMasivoDto,
   NovedadConceptoInputDto,
+  NotaAjusteDianDto,
+  TransmitirNominaDianDto,
 } from './dto/nomina.dto.js';
 import {
   liquidarDetalleEmpleado,
@@ -59,6 +61,14 @@ import {
   generarArchivoDispersionAch,
   FormatoDispersionAch,
 } from './nomina-export.helper.js';
+import {
+  consolidarDetallesMensualesDian,
+  generarXmlNominaIndividual102,
+  generarXmlNominaAjuste103,
+  construirZipArchivosDian,
+  construirSobreSoapDian,
+  DianSoftwareConfig,
+} from './nomina-dian.helper.js';
 
 @Injectable()
 export class NominaService {
@@ -1004,21 +1014,49 @@ export class NominaService {
       lineas,
     });
 
-    // Generar XML DIAN + CUNE para cada detalle
+    // Generar XML DIAN <NominaIndividual TipoXML="102"> completo + CUNE oficial Res. 000013 para cada empleado
+    const dianCfg: DianSoftwareConfig = {
+      ambiente: param.dian_ambiente || '2',
+      prefijoNe: param.dian_prefijo_ne || 'NE',
+      prefijoNa: param.dian_prefijo_na || 'NA',
+      softwareId: param.dian_software_id || null,
+      softwarePin: param.dian_software_pin || '12345',
+      testsetId: param.dian_testset_id || null,
+    };
+    let seqIndex = 1;
     for (const det of periodo.detalles) {
-      const { cune, xml } = generarXmlYCuneNominaDian({
-        empresaNit: empresa?.nit || '900000000',
-        empresaRazonSocial: empresa?.razon_social || 'EMPRESA',
-        numeroDocumento: `${refNom}-${det.contrato?.codigo_contrato || det.id.slice(0, 6)}`,
+      const consecutivo = `${periodo.anio}${String(periodo.mes).padStart(2, '0')}${periodo.numero_periodo}${String(seqIndex++).padStart(4, '0')}`;
+      const { cune, xml } = generarXmlNominaIndividual102({
+        empresa,
+        periodo,
+        detalle: {
+          contrato: det.contrato,
+          dias_trabajados: Number(det.dias_trabajados || 30),
+          sueldo_basico_periodo: Number(det.sueldo_basico_periodo || 0),
+          auxilio_transporte_periodo: Number(det.auxilio_transporte_periodo || 0),
+          horas_extras_diurnas_valor: Number(det.horas_extras_diurnas_valor || 0),
+          horas_extras_nocturnas_valor: Number(det.horas_extras_nocturnas_valor || 0),
+          recargos_nocturnos_festivos_valor: Number(det.recargos_nocturnos_festivos_valor || 0),
+          comisiones_bonificaciones: Number(det.comisiones_bonificaciones || 0),
+          otros_devengos_no_salariales: Number(det.otros_devengos_no_salariales || 0),
+          valor_incapacidades_licencias: Number(det.valor_incapacidades_licencias || 0),
+          valor_vacaciones: Number(det.valor_vacaciones || 0),
+          total_devengado: Number(det.total_devengado || 0),
+          deduccion_salud: Number(det.deduccion_salud || 0),
+          deduccion_pension: Number(det.deduccion_pension || 0),
+          deduccion_fsp: Number(det.deduccion_fsp || 0),
+          deduccion_retefuente: Number(det.deduccion_retefuente || 0),
+          otras_deducciones: Number(det.otras_deducciones || 0),
+          total_deducido: Number(det.total_deducido || 0),
+          neto_pagar: Number(det.neto_pagar || 0),
+        },
+        consecutivo,
         fechaGen: fechaContable,
-        empleadoDocumento: det.contrato?.empleado?.numero_identificacion || '0',
-        empleadoNombre: det.contrato?.empleado?.nombre_completo || 'EMPLEADO',
-        devengadoTotal: Number(det.total_devengado),
-        deducidoTotal: Number(det.total_deducido),
-        comprobanteTotal: Number(det.neto_pagar),
+        config: dianCfg,
       });
       det.cune = cune;
       det.xml_dian = xml;
+      det.tipo_xml_dian = '102';
       det.estado_dian = 'GENERADO';
       await this.detalleRepo.save(det);
     }
@@ -1406,8 +1444,308 @@ export class NominaService {
     return {
       id: det.id,
       cune: det.cune,
+      tipo_xml_dian: det.tipo_xml_dian || '102',
+      tipo_nota_ajuste: det.tipo_nota_ajuste ?? null,
+      cune_predecesor: det.cune_predecesor ?? null,
+      dian_track_id: det.dian_track_id ?? null,
+      dian_application_response: det.dian_application_response ?? null,
+      dian_enviado_at: det.dian_enviado_at ?? null,
       estado_dian: det.estado_dian,
       xml_dian: det.xml_dian,
+    };
+  }
+
+  /**
+   * Consolida todas las quincenas/períodos del mismo mes (Q1+Q2) generando XML <NominaIndividual TipoXML="102"> + ZIP DIAN
+   */
+  async consolidarDianMensual(empresaId: string, periodoId: string, privateKeyPem?: string) {
+    const refPeriodo = await this.periodoRepo.findOne({
+      where: { id: periodoId, empresa_id: empresaId },
+    });
+    if (!refPeriodo) throw new NotFoundException(`Período de nómina ${periodoId} no encontrado.`);
+
+    const periodosMes = await this.periodoRepo.find({
+      where: {
+        empresa_id: empresaId,
+        anio: refPeriodo.anio,
+        mes: refPeriodo.mes,
+        estado: Not(EstadoNominaPeriodo.ANULADA),
+      },
+      relations: { detalles: { contrato: { empleado: true } } },
+      order: { numero_periodo: 'ASC' },
+    });
+
+    const todosDetalles = periodosMes.flatMap((p) => p.detalles || []);
+    const consolidados = consolidarDetallesMensualesDian(todosDetalles);
+    if (consolidados.length === 0) {
+      throw new BadRequestException('No hay detalles de nómina activos para consolidar en el mes.');
+    }
+
+    const [param, empresa] = await Promise.all([
+      this.obtenerParametros(empresaId, refPeriodo.anio),
+      this.empresaRepo?.findOne ? this.empresaRepo.findOne({ where: { id: empresaId } }) : Promise.resolve(null),
+    ]);
+
+    const dianCfg: DianSoftwareConfig = {
+      ambiente: param.dian_ambiente || '2',
+      prefijoNe: param.dian_prefijo_ne || 'NE',
+      prefijoNa: param.dian_prefijo_na || 'NA',
+      softwareId: param.dian_software_id || null,
+      softwarePin: param.dian_software_pin || '12345',
+      testsetId: param.dian_testset_id || null,
+      privateKeyPem: privateKeyPem || null,
+    };
+
+    const documentos = consolidados.map((item, idx) => {
+      const consecutivo = `${refPeriodo.anio}${String(refPeriodo.mes).padStart(2, '0')}${String(idx + 1).padStart(4, '0')}`;
+      const gen = generarXmlNominaIndividual102({
+        empresa,
+        periodo: {
+          anio: refPeriodo.anio,
+          mes: refPeriodo.mes,
+          fecha_inicio: periodosMes[0].fecha_inicio,
+          fecha_fin: periodosMes[periodosMes.length - 1].fecha_fin,
+          fecha_pago: periodosMes[periodosMes.length - 1].fecha_pago,
+          frecuencia: refPeriodo.frecuencia,
+        },
+        detalle: item,
+        consecutivo,
+        config: dianCfg,
+      });
+      return {
+        codigo_contrato: item.contrato?.codigo_contrato || '',
+        empleado_nombre: item.contrato?.empleado?.nombre_completo || 'Empleado',
+        empleado_identificacion: item.contrato?.empleado?.numero_identificacion || '',
+        numero_documento: gen.numeroDocumento,
+        cune: gen.cune,
+        qr_url: gen.qrUrl,
+        modo_firma: gen.modoFirma,
+        total_devengado: item.total_devengado,
+        total_deducido: item.total_deducido,
+        neto_pagar: item.neto_pagar,
+        xml: gen.xml,
+      };
+    });
+
+    const nombreZip = `NOMINA_${empresa?.nit || '900000000'}_${refPeriodo.anio}${String(refPeriodo.mes).padStart(2, '0')}.zip`;
+    const zipBuffer = construirZipArchivosDian(
+      documentos.map((d) => ({ nombre: `${d.numero_documento}.xml`, contenido: d.xml })),
+    );
+
+    return {
+      anio: refPeriodo.anio,
+      mes: refPeriodo.mes,
+      periodos_consolidados: periodosMes.length,
+      empleados_consolidados: documentos.length,
+      nombre_zip: nombreZip,
+      zip_base64: zipBuffer.toString('base64'),
+      documentos,
+      dian_config: {
+        ambiente: dianCfg.ambiente,
+        software_id_configurado: Boolean(dianCfg.softwareId),
+        testset_id_configurado: Boolean(dianCfg.testsetId),
+      },
+    };
+  }
+
+  /**
+   * Genera Nota de Ajuste <NominaIndividualDeAjuste TipoXML="103"> (1 = Reemplazar, 2 = Eliminar)
+   */
+  async generarNotaAjusteDian(empresaId: string, detalleId: string, dto: NotaAjusteDianDto, usuario?: any) {
+    const det = await this.detalleRepo.findOne({
+      where: { id: detalleId },
+      relations: { periodo: true, contrato: { empleado: true } },
+    });
+    if (!det || det.periodo?.empresa_id !== empresaId) {
+      throw new NotFoundException(`Detalle de nómina ${detalleId} no encontrado.`);
+    }
+    if (!det.cune) {
+      throw new BadRequestException('El documento predecesor aún no posee CUNE generado.');
+    }
+
+    const [param, empresa] = await Promise.all([
+      this.obtenerParametros(empresaId, det.periodo.anio),
+      this.empresaRepo?.findOne ? this.empresaRepo.findOne({ where: { id: empresaId } }) : Promise.resolve(null),
+    ]);
+
+    const cunePredecesor = det.cune;
+    const numeroPred = `${param.dian_prefijo_ne || 'NE'}${det.periodo.anio}${String(det.periodo.mes).padStart(2, '0')}0001`;
+    const fechaGenPred = new Date(det.periodo.fecha_fin).toISOString().split('T')[0];
+
+    const nuevoDev = dto.devengado_nuevo !== undefined ? Number(dto.devengado_nuevo) : Number(det.total_devengado);
+    const nuevoDed = dto.deducido_nuevo !== undefined ? Number(dto.deducido_nuevo) : Number(det.total_deducido);
+    const nuevoNeto = Number(Math.max(0, nuevoDev - nuevoDed).toFixed(2));
+
+    const consecutivo = `${det.periodo.anio}${String(det.periodo.mes).padStart(2, '0')}${Math.floor(1000 + Math.random() * 8999)}`;
+    const ajuste = generarXmlNominaAjuste103({
+      empresa,
+      periodo: det.periodo,
+      detalle: {
+        contrato: det.contrato,
+        dias_trabajados: Number(det.dias_trabajados || 30),
+        sueldo_basico_periodo: Number(det.sueldo_basico_periodo || 0),
+        auxilio_transporte_periodo: Number(det.auxilio_transporte_periodo || 0),
+        horas_extras_diurnas_valor: Number(det.horas_extras_diurnas_valor || 0),
+        horas_extras_nocturnas_valor: Number(det.horas_extras_nocturnas_valor || 0),
+        recargos_nocturnos_festivos_valor: Number(det.recargos_nocturnos_festivos_valor || 0),
+        comisiones_bonificaciones: Number(det.comisiones_bonificaciones || 0),
+        otros_devengos_no_salariales: Number(det.otros_devengos_no_salariales || 0),
+        valor_incapacidades_licencias: Number(det.valor_incapacidades_licencias || 0),
+        valor_vacaciones: Number(det.valor_vacaciones || 0),
+        total_devengado: nuevoDev,
+        deduccion_salud: Number(det.deduccion_salud || 0),
+        deduccion_pension: Number(det.deduccion_pension || 0),
+        deduccion_fsp: Number(det.deduccion_fsp || 0),
+        deduccion_retefuente: Number(det.deduccion_retefuente || 0),
+        otras_deducciones: Number(det.otras_deducciones || 0),
+        total_deducido: nuevoDed,
+        neto_pagar: nuevoNeto,
+      },
+      tipoNota: dto.tipo_nota === 2 ? 2 : 1,
+      numeroPred,
+      cunePred: cunePredecesor,
+      fechaGenPred,
+      consecutivo,
+      motivo: dto.motivo,
+      config: {
+        ambiente: param.dian_ambiente || '2',
+        prefijoNe: param.dian_prefijo_ne || 'NE',
+        prefijoNa: param.dian_prefijo_na || 'NA',
+        softwareId: param.dian_software_id || null,
+        softwarePin: param.dian_software_pin || '12345',
+      },
+    });
+
+    det.cune_predecesor = cunePredecesor;
+    det.cune = ajuste.cune;
+    det.xml_dian = ajuste.xml;
+    det.tipo_xml_dian = '103';
+    det.tipo_nota_ajuste = dto.tipo_nota === 2 ? 2 : 1;
+    det.estado_dian = dto.tipo_nota === 2 ? 'AJUSTE_ELIMINACION' : 'AJUSTE_REEMPLAZO';
+    await this.detalleRepo.save(det);
+
+    await this.auditoriaService.registrarLog({
+      empresa_id: empresaId,
+      usuario_id: usuario?.id || usuario?.sub || null,
+      usuario_email: usuario?.email || 'sistema@pacyolo.com',
+      metodo_http: 'POST',
+      ruta: `/api/v1/nomina/detalles/${detalleId}/nota-ajuste-dian`,
+      accion: 'NOTA_AJUSTE_NOMINA_DIAN_103',
+      modulo: 'NOMINA',
+      entidad_id: det.id,
+      datos_nuevos: {
+        tipo_nota: det.tipo_nota_ajuste,
+        cune_nuevo: det.cune,
+        cune_predecesor: cunePredecesor,
+        motivo: dto.motivo || null,
+      },
+    });
+
+    return {
+      id: det.id,
+      tipo_xml_dian: '103',
+      tipo_nota_ajuste: det.tipo_nota_ajuste,
+      cune: det.cune,
+      cune_predecesor: cunePredecesor,
+      estado_dian: det.estado_dian,
+      xml_dian: det.xml_dian,
+    };
+  }
+
+  /**
+   * Empaqueta ZIP + Sobre SOAP (SendTestSetAsync / SendNominaSync) y transmite o valida respuesta DIAN
+   */
+  async transmitirDianPeriodo(
+    empresaId: string,
+    periodoId: string,
+    dto: TransmitirNominaDianDto,
+    usuario?: any,
+  ) {
+    const consolidado = await this.consolidarDianMensual(empresaId, periodoId, dto.private_key_pem);
+    const param = await this.obtenerParametros(empresaId, consolidado.anio);
+    const ambiente = param.dian_ambiente || '2';
+
+    const soap = construirSobreSoapDian({
+      zipBase64: consolidado.zip_base64,
+      nombreZip: consolidado.nombre_zip,
+      ambiente,
+      testsetId: param.dian_testset_id,
+    });
+
+    const esReal = dto.modo_transmision === 'DIAN_REAL';
+    let trackId = `HAB-${consolidado.anio}${String(consolidado.mes).padStart(2, '0')}-${Date.now().toString(36).toUpperCase()}`;
+    let estadoFinal = 'VALIDADO_LOCAL_PRUEBAS';
+    let appResponse = `<ApplicationResponse><Status>Simulacion Habilitacion PACYOLO (${soap.accion}) - Configure certificado .p12 y TestSetId para transmisión productiva DIAN</Status></ApplicationResponse>`;
+    let respuestaHttpStatus: number | null = null;
+
+    if (esReal) {
+      if (!param.dian_software_id || (ambiente === '2' && !param.dian_testset_id)) {
+        throw new BadRequestException(
+          'Para transmisión DIAN_REAL debe configurar SoftwareID y TestSetId (en pruebas) dentro de Parámetros de Nómina.',
+        );
+      }
+      try {
+        const resp = await fetch(soap.endpoint, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/soap+xml;charset=UTF-8' },
+          body: soap.soapEnvelope,
+          signal: AbortSignal.timeout(15000),
+        });
+        respuestaHttpStatus = resp.status;
+        appResponse = await resp.text();
+        const matchZipKey = appResponse.match(/<[^>]*ZipKey[^>]*>([^<]+)</i);
+        const matchTrack = appResponse.match(/<[^>]*TrackId[^>]*>([^<]+)</i);
+        trackId = matchZipKey?.[1] || matchTrack?.[1] || trackId;
+        estadoFinal = resp.ok ? 'TRANSMITIDO_DIAN' : 'RECHAZADO_DIAN';
+      } catch (err: any) {
+        estadoFinal = 'ERROR_CONEXION_DIAN';
+        appResponse = `<ApplicationResponse><Error>${err?.message || 'Error de red/WS-Security al conectar con WebService DIAN'}</Error></ApplicationResponse>`;
+      }
+    }
+
+    const periodo = await this.periodoRepo.findOne({
+      where: { id: periodoId, empresa_id: empresaId },
+      relations: { detalles: true },
+    });
+    if (periodo) {
+      for (const det of periodo.detalles || []) {
+        det.dian_track_id = trackId;
+        det.dian_application_response = appResponse;
+        det.dian_enviado_at = new Date();
+        det.estado_dian = estadoFinal;
+        await this.detalleRepo.save(det);
+      }
+    }
+
+    await this.auditoriaService.registrarLog({
+      empresa_id: empresaId,
+      usuario_id: usuario?.id || usuario?.sub || null,
+      usuario_email: usuario?.email || 'sistema@pacyolo.com',
+      metodo_http: 'POST',
+      ruta: `/api/v1/nomina/periodos/${periodoId}/transmitir-dian`,
+      accion: 'TRANSMITIR_NOMINA_DIAN',
+      modulo: 'NOMINA',
+      entidad_id: periodoId,
+      datos_nuevos: {
+        modo: dto.modo_transmision || 'SIMULADO',
+        soap_accion: soap.accion,
+        track_id: trackId,
+        estado_final: estadoFinal,
+      },
+    });
+
+    return {
+      modo: dto.modo_transmision || 'SIMULADO',
+      ambiente,
+      soap_accion: soap.accion,
+      soap_endpoint: soap.endpoint,
+      respuesta_http_status: respuestaHttpStatus,
+      track_id: trackId,
+      estado_dian: estadoFinal,
+      nombre_zip: consolidado.nombre_zip,
+      zip_base64: consolidado.zip_base64,
+      empleados_consolidados: consolidado.empleados_consolidados,
+      application_response: appResponse,
     };
   }
 

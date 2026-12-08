@@ -31,6 +31,8 @@ import {
   CambiarEstadoLibranzaDto,
   AnularNominaPeriodoDto,
   ImportarNovedadesMasivoDto,
+  NotaAjusteDianDto,
+  TransmitirNominaDianDto,
 } from './dto/nomina.dto.js';
 import type { FormatoDispersionAch } from './nomina-export.helper.js';
 import { EstadoLibranzaPrestamo } from './entities/nomina-novedades-contratos.entity.js';
@@ -224,6 +226,39 @@ export class NominaController {
   ) {
     const empresaId = this.resolverEmpresaId(req, empresaIdQuery);
     return await this.nominaService.obtenerXmlDetalle(empresaId, id);
+  }
+
+  @Get('periodos/:id/dian-consolidado-mensual')
+  @ApiOperation({ summary: 'Consolidar nóminas quincenales Q1+Q2 del mes en XML 102 y ZIP DIAN' })
+  async consolidarDianMensual(
+    @Request() req: any,
+    @Param('id', ParseUUIDPipe) id: string,
+    @Query('empresa_id') empresaIdQuery?: string,
+  ) {
+    const empresaId = this.resolverEmpresaId(req, empresaIdQuery);
+    return await this.nominaService.consolidarDianMensual(empresaId, id);
+  }
+
+  @Post('periodos/:id/transmitir-dian')
+  @Roles(RolUsuario.SUPER_ADMIN, RolUsuario.ADMIN_EMPRESA, RolUsuario.CONTADOR_LIDER)
+  @ApiOperation({ summary: 'Empaquetar ZIP + SOAP SendTestSetAsync/SendNominaSync y registrar TrackId DIAN' })
+  async transmitirDian(
+    @Request() req: any,
+    @Param('id', ParseUUIDPipe) id: string,
+    @Body() dto: TransmitirNominaDianDto,
+  ) {
+    return await this.nominaService.transmitirDianPeriodo(dto.empresa_id, id, dto, req.user);
+  }
+
+  @Post('detalles/:id/nota-ajuste-dian')
+  @Roles(RolUsuario.SUPER_ADMIN, RolUsuario.ADMIN_EMPRESA, RolUsuario.CONTADOR_LIDER)
+  @ApiOperation({ summary: 'Generar Nota de Ajuste <NominaIndividualDeAjuste TipoXML="103"> (Reemplazo/Eliminación)' })
+  async notaAjusteDian(
+    @Request() req: any,
+    @Param('id', ParseUUIDPipe) id: string,
+    @Body() dto: NotaAjusteDianDto,
+  ) {
+    return await this.nominaService.generarNotaAjusteDian(dto.empresa_id, id, dto, req.user);
   }
 
   @Post('contratos/:id/previsualizar-definitiva')

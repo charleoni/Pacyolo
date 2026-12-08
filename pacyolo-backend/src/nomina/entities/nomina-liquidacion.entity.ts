@@ -244,6 +244,24 @@ export class NominaDetalle {
   @Column({ type: 'text', nullable: true })
   xml_dian?: string | null;
 
+  @Column({ type: 'varchar', length: 5, default: '102' })
+  tipo_xml_dian: string; // '102' NominaIndividual | '103' NominaIndividualDeAjuste
+
+  @Column({ type: 'int', nullable: true })
+  tipo_nota_ajuste?: number | null; // 1 = Reemplazar | 2 = Eliminar
+
+  @Column({ type: 'varchar', length: 128, nullable: true })
+  cune_predecesor?: string | null;
+
+  @Column({ type: 'varchar', length: 128, nullable: true })
+  dian_track_id?: string | null;
+
+  @Column({ type: 'text', nullable: true })
+  dian_application_response?: string | null;
+
+  @Column({ type: 'timestamptz', nullable: true })
+  dian_enviado_at?: Date | null;
+
   @Column({ type: 'varchar', length: 30, default: 'PENDIENTE' })
   estado_dian: string;
 

@@ -615,25 +615,35 @@ export function generarXmlYCuneNominaDian(params: {
   devengadoTotal: number;
   deducidoTotal: number;
   comprobanteTotal: number;
+  softwarePin?: string;
+  ambiente?: string;
+  tipoXml?: '102' | '103';
 }): { cune: string; xml: string } {
+  const tipoXml = params.tipoXml || '102';
+  const ambiente = params.ambiente || '2';
+  const softwarePin = params.softwarePin || '12345';
+  const horaGen = '12:00:00-05:00';
   const cadenaCune = [
     params.numeroDocumento,
     params.fechaGen,
+    horaGen,
     params.devengadoTotal.toFixed(2),
     params.deducidoTotal.toFixed(2),
     params.comprobanteTotal.toFixed(2),
     params.empresaNit,
     params.empleadoDocumento,
-    '103',
-    '2',
+    tipoXml,
+    softwarePin,
+    ambiente,
   ].join('');
 
   const cune = crypto.createHash('sha384').update(cadenaCune).digest('hex');
 
   const xml = `<?xml version="1.0" encoding="UTF-8"?>
-<NominaIndividual xmlns="dian:gov:co:facturaelectronica:NominaIndividual">
-  <InformacionGeneral FechaGen="${params.fechaGen}" TipoXML="103" CUNE="${cune}" />
+<NominaIndividual xmlns="dian:gov:co:facturaelectronica:NominaIndividual" Version="V1.0: Documento Soporte de Pago de Nómina Electrónica">
+  <InformacionGeneral FechaGen="${params.fechaGen}" HoraGen="${horaGen}" Ambiente="${ambiente}" TipoXML="${tipoXml}" CUNE="${cune}" EncripCUNE="CUNE-SHA384" />
   <NumeroSecuenciaXML Numero="${params.numeroDocumento}" />
+  <CodigoQR>https://catalogo-vpfe.dian.gov.co/document/searchqr?documentkey=${cune}</CodigoQR>
   <Empleador NIT="${params.empresaNit}" RazonSocial="${params.empresaRazonSocial}" />
   <Trabajador NumeroDocumento="${params.empleadoDocumento}" PrimerNombre="${params.empleadoNombre}" />
   <DevengadosTotal>${params.devengadoTotal.toFixed(2)}</DevengadosTotal>

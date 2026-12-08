@@ -14,6 +14,7 @@ import { NominaDefinitivaModalComponent } from './nomina-definitiva-modal.compon
 import { NominaLibranzasPanelComponent } from './nomina-libranzas-panel.component';
 import { NominaContratosExtrasModalComponent } from './nomina-contratos-extras-modal.component';
 import { NominaMegaEmpresaModalComponent } from './nomina-mega-empresa-modal.component';
+import { NominaDianModalComponent } from './nomina-dian-modal.component';
 import { imprimirElementoAislado } from '../../../core/utils/print.util';
 
 @Component({
@@ -31,6 +32,7 @@ import { imprimirElementoAislado } from '../../../core/utils/print.util';
     NominaLibranzasPanelComponent,
     NominaContratosExtrasModalComponent,
     NominaMegaEmpresaModalComponent,
+    NominaDianModalComponent,
   ],
   template: `
     <div class="space-y-6">
@@ -113,6 +115,9 @@ import { imprimirElementoAislado } from '../../../core/utils/print.util';
                   @if (p.estado !== 'ANULADA') {
                     <button (click)="abrirExportMega(p, 'pila')" class="px-3 py-1.5 bg-slate-800 hover:bg-slate-700 text-cyan-300 border border-cyan-500/30 rounded-xl text-xs font-bold cursor-pointer">📄 PILA 2388</button>
                     <button (click)="abrirExportMega(p, 'ach')" class="px-3 py-1.5 bg-slate-800 hover:bg-slate-700 text-emerald-300 border border-emerald-500/30 rounded-xl text-xs font-bold cursor-pointer">🏦 Dispersión ACH/PAB</button>
+                  }
+                  @if (p.estado === 'CAUSADA' || p.estado === 'PAGADA') {
+                    <button (click)="periodoDianTransmitir.set(p)" class="px-3 py-1.5 bg-indigo-600/20 hover:bg-indigo-600/30 text-indigo-300 border border-indigo-500/30 rounded-xl text-xs font-bold cursor-pointer">📡 Transmitir DIAN (102)</button>
                   }
                   @if (p.estado === 'BORRADOR') {
                     <button (click)="causar(p)" class="px-4 py-1.5 bg-indigo-600 hover:bg-indigo-500 text-white rounded-xl text-xs font-bold cursor-pointer">✅ Causar CAU & Generar XML DIAN</button>
@@ -366,6 +371,38 @@ import { imprimirElementoAislado } from '../../../core/utils/print.util';
             <div class="flex items-center gap-2 pt-5 md:col-span-2">
               <input type="checkbox" [(ngModel)]="paramExoneracion" class="rounded bg-slate-800 border-slate-700" />
               <span class="text-slate-200 font-semibold">Exoneración Aportes Salud / SENA / ICBF (Art. 114-1 E.T. &lt; 10 SMMLV)</span>
+            </div>
+          </div>
+
+          <div class="border-t border-slate-800 pt-4 space-y-3">
+            <h3 class="font-bold text-cyan-300 uppercase tracking-wider text-[11px]">Habilitación & Software Nómina Electrónica DIAN (Res. 000013)</h3>
+            <div class="grid grid-cols-2 md:grid-cols-3 gap-3">
+              <div>
+                <label class="block text-slate-400 mb-1">Ambiente DIAN</label>
+                <select [(ngModel)]="paramDianAmbiente" class="w-full bg-slate-800 border border-slate-700 text-white rounded-xl px-3 py-2">
+                  <option value="2">2 - Habilitación / Pruebas</option>
+                  <option value="1">1 - Producción DIAN</option>
+                </select>
+              </div>
+              <div>
+                <label class="block text-slate-400 mb-1">Prefijo Nómina (102) / Ajuste (103)</label>
+                <div class="flex gap-2">
+                  <input type="text" [(ngModel)]="paramDianPrefijoNe" placeholder="NE" class="w-1/2 bg-slate-800 border border-slate-700 text-white rounded-xl px-3 py-2 font-mono uppercase" />
+                  <input type="text" [(ngModel)]="paramDianPrefijoNa" placeholder="NA" class="w-1/2 bg-slate-800 border border-slate-700 text-white rounded-xl px-3 py-2 font-mono uppercase" />
+                </div>
+              </div>
+              <div>
+                <label class="block text-slate-400 mb-1">Software PIN (CUNE)</label>
+                <input type="text" [(ngModel)]="paramDianSoftwarePin" placeholder="Ej: 12345" class="w-full bg-slate-800 border border-slate-700 text-white rounded-xl px-3 py-2 font-mono" />
+              </div>
+              <div>
+                <label class="block text-slate-400 mb-1">Software ID (UUID DIAN)</label>
+                <input type="text" [(ngModel)]="paramDianSoftwareId" placeholder="UUID asignado por DIAN" class="w-full bg-slate-800 border border-slate-700 text-white rounded-xl px-3 py-2 font-mono" />
+              </div>
+              <div class="md:col-span-2">
+                <label class="block text-slate-400 mb-1">TestSetId (Habilitación DIAN SendTestSetAsync)</label>
+                <input type="text" [(ngModel)]="paramDianTestsetId" placeholder="TestSetId para pruebas previas DIAN" class="w-full bg-slate-800 border border-slate-700 text-white rounded-xl px-3 py-2 font-mono" />
+              </div>
             </div>
           </div>
 
@@ -912,24 +949,15 @@ import { imprimirElementoAislado } from '../../../core/utils/print.util';
       </div>
     }
 
-    <!-- MODAL XML DIAN CON DESCARGA .XML -->
-    @if (xmlVisor()) {
-      <div class="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/80 backdrop-blur-sm">
-        <div class="bg-slate-900 border border-slate-800 rounded-2xl w-full max-w-2xl p-6 space-y-3 text-xs">
-          <div class="flex justify-between items-center">
-            <h3 class="font-bold text-white">XML Soporte Nómina Electrónica DIAN (Res. 000013)</h3>
-            <div class="flex items-center gap-2">
-              <button (click)="descargarXmlDian()" class="px-3 py-1.5 bg-emerald-600 hover:bg-emerald-500 text-white rounded-lg font-bold cursor-pointer">⬇️ Descargar .xml</button>
-              <button (click)="xmlVisor.set(null)" class="text-slate-400 hover:text-white text-xl cursor-pointer">✕</button>
-            </div>
-          </div>
-          <div class="bg-slate-950 p-3 rounded-xl border border-slate-800 font-mono text-[11px] text-emerald-300 break-all">
-            CUNE: {{ xmlVisor()!.cune }}
-          </div>
-          <pre class="bg-slate-950 p-4 rounded-xl border border-slate-800 text-slate-200 overflow-x-auto max-h-80 text-[11px]">{{ xmlVisor()!.xml_dian }}</pre>
-        </div>
-      </div>
-    }
+    <!-- MODAL XML / NOTA AJUSTE 103 Y TRANSMISIÓN DIAN -->
+    <app-nomina-dian-modal
+      [xmlVisor]="xmlVisor()"
+      (cerrarXml)="xmlVisor.set(null)"
+      (xmlActualizado)="xmlVisor.set($event); cargarTodo()"
+      [periodoTransmitir]="periodoDianTransmitir()"
+      (cerrarTransmision)="periodoDianTransmitir.set(null)"
+      (transmitido)="cargarTodo()">
+    </app-nomina-dian-modal>
 
     <!-- LOOKUPS -->
     <app-tercero-lookup-modal
@@ -1062,6 +1090,14 @@ export class NominaAdminComponent implements OnInit {
 
   desprendibleActual = signal<{ periodo: any; detalle: any } | null>(null);
   xmlVisor = signal<any | null>(null);
+  periodoDianTransmitir = signal<any | null>(null);
+
+  paramDianAmbiente = '2';
+  paramDianPrefijoNe = 'NE';
+  paramDianPrefijoNa = 'NA';
+  paramDianSoftwareId = '';
+  paramDianSoftwarePin = '';
+  paramDianTestsetId = '';
 
   liqAnio = new Date().getFullYear();
   liqMes = new Date().getMonth() + 1;
@@ -1144,6 +1180,12 @@ export class NominaAdminComponent implements OnInit {
           this.paramPctSena = Number(p.porcentaje_sena ?? 2);
           this.paramPctIcbf = Number(p.porcentaje_icbf ?? 3);
           this.paramExoneracion = Boolean(p.aplica_exoneracion_art_114_1);
+          this.paramDianAmbiente = p.dian_ambiente || '2';
+          this.paramDianPrefijoNe = p.dian_prefijo_ne || 'NE';
+          this.paramDianPrefijoNa = p.dian_prefijo_na || 'NA';
+          this.paramDianSoftwareId = p.dian_software_id || '';
+          this.paramDianSoftwarePin = p.dian_software_pin || '';
+          this.paramDianTestsetId = p.dian_testset_id || '';
           this.paramCtaSueldos.set(p.cuenta_sueldos_gasto_id || null);
           this.paramCtaVentas.set(p.cuenta_gasto_ventas_id || null);
           this.paramCtaOperacion.set(p.cuenta_costo_operacion_id || null);
@@ -1579,6 +1621,12 @@ export class NominaAdminComponent implements OnInit {
         porcentaje_sena: Number(this.paramPctSena),
         porcentaje_icbf: Number(this.paramPctIcbf),
         aplica_exoneracion_art_114_1: this.paramExoneracion,
+        dian_ambiente: this.paramDianAmbiente,
+        dian_prefijo_ne: this.paramDianPrefijoNe.trim() || 'NE',
+        dian_prefijo_na: this.paramDianPrefijoNa.trim() || 'NA',
+        dian_software_id: this.paramDianSoftwareId.trim() || undefined,
+        dian_software_pin: this.paramDianSoftwarePin.trim() || undefined,
+        dian_testset_id: this.paramDianTestsetId.trim() || undefined,
         cuenta_sueldos_gasto_id: this.paramCtaSueldos() || undefined,
         cuenta_gasto_ventas_id: this.paramCtaVentas() || undefined,
         cuenta_costo_operacion_id: this.paramCtaOperacion() || undefined,

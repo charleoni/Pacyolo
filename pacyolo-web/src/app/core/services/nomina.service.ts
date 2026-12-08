@@ -155,6 +155,28 @@ export class NominaService {
     return this.http.get<any>(`${this.apiUrl}/detalles/${detalleId}/xml`, { params });
   }
 
+  consolidarDianMensual(periodoId: string): Observable<any> {
+    const params = new HttpParams().set('empresa_id', this.getEmpresaId());
+    return this.http.get<any>(`${this.apiUrl}/periodos/${periodoId}/dian-consolidado-mensual`, { params });
+  }
+
+  transmitirDianPeriodo(
+    periodoId: string,
+    modo_transmision: 'SIMULADO' | 'DIAN_REAL' = 'SIMULADO',
+  ): Observable<any> {
+    return this.http.post<any>(`${this.apiUrl}/periodos/${periodoId}/transmitir-dian`, {
+      empresa_id: this.getEmpresaId(),
+      modo_transmision,
+    });
+  }
+
+  generarNotaAjusteDian(detalleId: string, payload: any): Observable<any> {
+    return this.http.post<any>(`${this.apiUrl}/detalles/${detalleId}/nota-ajuste-dian`, {
+      ...payload,
+      empresa_id: this.getEmpresaId(),
+    });
+  }
+
   previsualizarDefinitivaContrato(contratoId: string, payload: any): Observable<any> {
     return this.http.post<any>(`${this.apiUrl}/contratos/${contratoId}/previsualizar-definitiva`, {
       ...payload,

@@ -100,6 +100,24 @@ export class NominaParametroAnual {
   @Column({ type: 'uuid', nullable: true })
   cuenta_provisiones_pasivo_id?: string | null; // 261005
 
+  @Column({ type: 'varchar', length: 2, default: '2' })
+  dian_ambiente: string; // '1' Produccion | '2' Habilitacion / Pruebas
+
+  @Column({ type: 'varchar', length: 10, default: 'NE' })
+  dian_prefijo_ne: string;
+
+  @Column({ type: 'varchar', length: 10, default: 'NA' })
+  dian_prefijo_na: string;
+
+  @Column({ type: 'varchar', length: 100, nullable: true })
+  dian_software_id?: string | null;
+
+  @Column({ type: 'varchar', length: 30, nullable: true })
+  dian_software_pin?: string | null;
+
+  @Column({ type: 'varchar', length: 100, nullable: true })
+  dian_testset_id?: string | null;
+
   @CreateDateColumn({ type: 'timestamptz' })
   created_at: Date;
 
