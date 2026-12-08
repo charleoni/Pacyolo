@@ -5,6 +5,8 @@ import {
   NominaParametroAnual,
   TipoContratoLaboral,
 } from './entities/nomina-maestros.entity.js';
+import { NominaConcepto } from '../parametros/entities/nomina-concepto.entity.js';
+import { NominaTipoContratoConfig } from '../parametros/entities/nomina-tipo-contrato-config.entity.js';
 import { NovedadEmpleadoDto } from './dto/nomina.dto.js';
 
 const TARIFAS_ARL: Record<NivelRiesgoArl, number> = {
@@ -14,6 +16,27 @@ const TARIFAS_ARL: Record<NivelRiesgoArl, number> = {
   [NivelRiesgoArl.IV]: 0.0435,
   [NivelRiesgoArl.V]: 0.0696,
 };
+
+export interface ConceptoCalculadoItem {
+  concepto_id?: string | null;
+  codigo_concepto: string;
+  nombre_concepto: string;
+  naturaleza: 'DEVENGO' | 'DEDUCCION';
+  categoria_dian: string;
+  codigo_dian?: string | null;
+  cantidad: number;
+  valor_base: number;
+  factor_aplicado: number;
+  valor_total: number;
+  es_constitutivo_salario: boolean;
+  afecta_ibc: boolean;
+  cuenta_puc_codigo?: string | null;
+}
+
+export interface LiquidacionOpcionesParametricas {
+  tipoContratoConfig?: Partial<NominaTipoContratoConfig> | null;
+  conceptosCatalogo?: Partial<NominaConcepto>[];
+}
 
 function r2(n: number): number {
   return Number(n.toFixed(2));
@@ -34,48 +57,248 @@ export function liquidarDetalleEmpleado(
   param: Pick<
     NominaParametroAnual,
     'smmlv' | 'auxilio_transporte' | 'uvt' | 'aplica_exoneracion_art_114_1'
-  >,
+  > &
+    Partial<
+      Pick<
+        NominaParametroAnual,
+        | 'horas_mensuales_jornada'
+        | 'porcentaje_limite_no_salarial'
+        | 'tope_ibc_smmlv'
+        | 'dias_mes_comercial'
+        | 'porcentaje_salud_empleado'
+        | 'porcentaje_pension_empleado'
+        | 'porcentaje_pension_empleador'
+        | 'porcentaje_caja'
+        | 'porcentaje_sena'
+        | 'porcentaje_icbf'
+      >
+    >,
   novedad?: Partial<NovedadEmpleadoDto>,
+  opciones?: LiquidacionOpcionesParametricas,
 ) {
   const dias = novedad?.dias_trabajados ?? 30;
+  const diasComercial = Number(param.dias_mes_comercial || 30);
+  const horasJornada = Number(param.horas_mensuales_jornada || 220);
   const salarioBasico = Number(contrato.salario_basico);
   const smmlv = Number(param.smmlv);
   const auxTranspLegal = Number(param.auxilio_transporte);
   const uvt = Number(param.uvt);
+  const valorHoraOrd = horasJornada > 0 ? salarioBasico / horasJornada : salarioBasico / 220;
 
-  const sueldoBasicoPeriodo = r2((salarioBasico / 30) * dias);
-  const esAprendizaje = contrato.tipo_contrato === TipoContratoLaboral.APRENDIZAJE_SENA;
+  const tc = opciones?.tipoContratoConfig;
+  const esAprendizajeLegacy =
+    contrato.tipo_contrato === TipoContratoLaboral.APRENDIZAJE_SENA ||
+    contrato.tipo_contrato === 'APRENDIZAJE_LECTIVO';
+  const esIntegral = Boolean(contrato.es_salario_integral || tc?.es_salario_integral_defecto);
 
+  const aplicaAuxTipo = tc ? Boolean(tc.aplica_auxilio_transporte) : !esAprendizajeLegacy && !esIntegral;
+  const aplicaPrestaciones = tc
+    ? Boolean(tc.aplica_prestaciones_sociales) && !esIntegral
+    : !esIntegral && !esAprendizajeLegacy;
+  const aplicaVacaciones = tc ? Boolean(tc.aplica_vacaciones) : !esAprendizajeLegacy;
+  const cotizaSaludEmp = tc ? Boolean(tc.cotiza_salud_empleado) : !esAprendizajeLegacy;
+  const cotizaPensionEmp = tc ? Boolean(tc.cotiza_pension_empleado) : !esAprendizajeLegacy;
+  const cotizaPensionPat = tc ? Boolean(tc.cotiza_pension_empleador) : !esAprendizajeLegacy;
+  const cotizaParafiscales = tc ? Boolean(tc.cotiza_parafiscales) : !esAprendizajeLegacy;
+  const cotizaArl = tc ? Boolean(tc.cotiza_arl) : true;
+  const pctSaludPatTipo = tc ? Number(tc.porcentaje_salud_empleador ?? 8.5) / 100 : esAprendizajeLegacy ? 0.125 : 0.085;
+  const factorIbc = tc ? Number(tc.factor_ibc_porcentaje ?? 100) / 100 : esIntegral ? 0.7 : 1;
+
+  const sueldoBasicoPeriodo = r2((salarioBasico / diasComercial) * dias);
   const tieneDerechoAux =
     contrato.aplica_auxilio_transporte &&
-    !contrato.es_salario_integral &&
-    !esAprendizaje &&
+    aplicaAuxTipo &&
+    !esIntegral &&
     salarioBasico <= 2 * smmlv;
 
-  const auxilioTransportePeriodo = tieneDerechoAux ? r2((auxTranspLegal / 30) * dias) : 0;
+  const auxilioTransportePeriodo = tieneDerechoAux
+    ? r2((auxTranspLegal / diasComercial) * dias)
+    : 0;
 
-  const hed = r2(Number(novedad?.horas_extras_diurnas_valor || 0));
-  const hen = r2(Number(novedad?.horas_extras_nocturnas_valor || 0));
-  const rec = r2(Number(novedad?.recargos_nocturnos_festivos_valor || 0));
-  const com = r2(Number(novedad?.comisiones_bonificaciones || 0));
-  const otrasDed = r2(Number(novedad?.otras_deducciones || 0));
-
-  const totalDevengado = r2(
-    sueldoBasicoPeriodo + auxilioTransportePeriodo + hed + hen + rec + com,
+  const catalogo = opciones?.conceptosCatalogo || [];
+  const porId = new Map(catalogo.filter((c) => c.id).map((c) => [c.id!, c]));
+  const porCodigo = new Map(
+    catalogo.filter((c) => c.codigo).map((c) => [String(c.codigo).toUpperCase(), c]),
   );
 
-  // IBC Seguridad Social (sin auxilio de transporte; si es integral, 70%)
-  const baseSinAux = r2(totalDevengado - auxilioTransportePeriodo);
-  const ibcBruto = contrato.es_salario_integral ? r2(baseSinAux * 0.7) : baseSinAux;
-  const ibcMinimo = r2((smmlv / 30) * dias);
-  const ibc = Math.max(ibcBruto, ibcMinimo);
+  const conceptosCalculados: ConceptoCalculadoItem[] = [];
+  const agregarConceptoItem = (item: ConceptoCalculadoItem) => {
+    if (item.valor_total > 0) conceptosCalculados.push(item);
+  };
+
+  const defSueldo = porCodigo.get('SUELDO');
+  agregarConceptoItem({
+    concepto_id: defSueldo?.id ?? null,
+    codigo_concepto: 'SUELDO',
+    nombre_concepto: defSueldo?.nombre || 'Sueldo Básico',
+    naturaleza: 'DEVENGO',
+    categoria_dian: defSueldo?.categoria_dian || 'SALARIO',
+    codigo_dian: defSueldo?.codigo_dian || 'Basico',
+    cantidad: dias,
+    valor_base: salarioBasico,
+    factor_aplicado: 1,
+    valor_total: sueldoBasicoPeriodo,
+    es_constitutivo_salario: true,
+    afecta_ibc: true,
+    cuenta_puc_codigo: defSueldo?.cuenta_puc_codigo || '510506',
+  });
+
+  if (auxilioTransportePeriodo > 0) {
+    const defAux = porCodigo.get('AUX_TRANSP');
+    agregarConceptoItem({
+      concepto_id: defAux?.id ?? null,
+      codigo_concepto: 'AUX_TRANSP',
+      nombre_concepto: defAux?.nombre || 'Auxilio de Transporte Legal',
+      naturaleza: 'DEVENGO',
+      categoria_dian: defAux?.categoria_dian || 'AUXILIO_TRANSPORTE',
+      codigo_dian: defAux?.codigo_dian || 'Transporte',
+      cantidad: dias,
+      valor_base: auxTranspLegal,
+      factor_aplicado: 1,
+      valor_total: auxilioTransportePeriodo,
+      es_constitutivo_salario: false,
+      afecta_ibc: false,
+      cuenta_puc_codigo: defAux?.cuenta_puc_codigo || '510527',
+    });
+  }
+
+  let hed = 0;
+  let hen = 0;
+  let rec = 0;
+  let comisionesBonosSal = 0;
+  let otrosNoSalariales = 0;
+  let otrasDed = 0;
+  let totalDevengosConstitutivosExtras = 0;
+  let totalDevengosBasePrestacionesExtras = 0;
+
+  if (novedad?.novedades_conceptos && novedad.novedades_conceptos.length > 0) {
+    for (const novItem of novedad.novedades_conceptos) {
+      const code = String(novItem.codigo_concepto || '').trim().toUpperCase();
+      const def = (novItem.concepto_id ? porId.get(novItem.concepto_id) : undefined) || porCodigo.get(code);
+      const naturaleza = (def?.naturaleza === 'DEDUCCION' ? 'DEDUCCION' : 'DEVENGO') as 'DEVENGO' | 'DEDUCCION';
+      const modo = def?.modo_calculo || 'VALOR_FIJO';
+      const factor = Number(def?.factor_porcentaje ?? 1);
+      const cantidad = Number(novItem.cantidad || 0);
+
+      let valorCalculado = r2(Number(novItem.valor || 0));
+      let valorBase = valorCalculado;
+      if (modo === 'HORAS_FACTOR' && cantidad > 0) {
+        valorBase = r2(valorHoraOrd);
+        valorCalculado = r2(valorHoraOrd * factor * cantidad);
+      } else if (modo === 'PORCENTAJE_SALARIO' && valorCalculado <= 0) {
+        valorBase = sueldoBasicoPeriodo;
+        valorCalculado = r2(sueldoBasicoPeriodo * (factor / 100));
+      }
+      if (valorCalculado <= 0) continue;
+
+      const esConstitutivo = def?.es_constitutivo_salario ?? true;
+      const afectaIbc = def?.afecta_ibc ?? esConstitutivo;
+      const afectaPrestaciones = def?.afecta_prestaciones ?? esConstitutivo;
+      const catDian = def?.categoria_dian || (naturaleza === 'DEDUCCION' ? 'OTRA_DEDUCCION' : 'BONIFICACION');
+
+      agregarConceptoItem({
+        concepto_id: def?.id ?? novItem.concepto_id ?? null,
+        codigo_concepto: code,
+        nombre_concepto: def?.nombre || code,
+        naturaleza,
+        categoria_dian: catDian,
+        codigo_dian: def?.codigo_dian || null,
+        cantidad: cantidad > 0 ? cantidad : 1,
+        valor_base: valorBase,
+        factor_aplicado: factor,
+        valor_total: valorCalculado,
+        es_constitutivo_salario: esConstitutivo,
+        afecta_ibc: afectaIbc,
+        cuenta_puc_codigo: def?.cuenta_puc_codigo || null,
+      });
+
+      if (naturaleza === 'DEDUCCION') {
+        otrasDed = r2(otrasDed + valorCalculado);
+      } else {
+        if (code === 'HED' || code === 'HEDDF') hed = r2(hed + valorCalculado);
+        else if (code === 'HEN' || code === 'HENDF') hen = r2(hen + valorCalculado);
+        else if (catDian === 'RECARGO' || code === 'RN' || code === 'RDF') rec = r2(rec + valorCalculado);
+        else if (esConstitutivo) comisionesBonosSal = r2(comisionesBonosSal + valorCalculado);
+        else otrosNoSalariales = r2(otrosNoSalariales + valorCalculado);
+
+        if (esConstitutivo || afectaIbc) {
+          totalDevengosConstitutivosExtras = r2(totalDevengosConstitutivosExtras + valorCalculado);
+        }
+        if (afectaPrestaciones) {
+          totalDevengosBasePrestacionesExtras = r2(totalDevengosBasePrestacionesExtras + valorCalculado);
+        }
+      }
+    }
+  } else {
+    hed = r2(Number(novedad?.horas_extras_diurnas_valor || 0));
+    hen = r2(Number(novedad?.horas_extras_nocturnas_valor || 0));
+    rec = r2(Number(novedad?.recargos_nocturnos_festivos_valor || 0));
+    comisionesBonosSal = r2(Number(novedad?.comisiones_bonificaciones || 0));
+    otrasDed = r2(Number(novedad?.otras_deducciones || 0));
+
+    totalDevengosConstitutivosExtras = r2(hed + hen + rec + comisionesBonosSal);
+    totalDevengosBasePrestacionesExtras = totalDevengosConstitutivosExtras;
+
+    const legacyPairs: Array<[string, number]> = [
+      ['HED', hed],
+      ['HEN', hen],
+      ['RN', rec],
+      ['COMISION', comisionesBonosSal],
+      ['OTRAS_DED', otrasDed],
+    ];
+    for (const [cod, val] of legacyPairs) {
+      if (val <= 0) continue;
+      const def = porCodigo.get(cod);
+      const nat = cod === 'OTRAS_DED' ? 'DEDUCCION' : 'DEVENGO';
+      agregarConceptoItem({
+        concepto_id: def?.id ?? null,
+        codigo_concepto: cod,
+        nombre_concepto: def?.nombre || cod,
+        naturaleza: nat,
+        categoria_dian: def?.categoria_dian || (nat === 'DEDUCCION' ? 'OTRA_DEDUCCION' : 'COMISION'),
+        codigo_dian: def?.codigo_dian || null,
+        cantidad: 1,
+        valor_base: val,
+        factor_aplicado: 1,
+        valor_total: val,
+        es_constitutivo_salario: nat === 'DEVENGO',
+        afecta_ibc: nat === 'DEVENGO',
+        cuenta_puc_codigo: def?.cuenta_puc_codigo || null,
+      });
+    }
+  }
+
+  const totalDevengado = r2(
+    sueldoBasicoPeriodo + auxilioTransportePeriodo + hed + hen + rec + comisionesBonosSal + otrosNoSalariales,
+  );
+
+  // Regla Ley 1393/2010: pagos no constitutivos de salario que excedan el 40% del total remunerado integran el IBC
+  const baseConstitutiva = r2(sueldoBasicoPeriodo + totalDevengosConstitutivosExtras);
+  const totalRemuneracionSinAux = r2(baseConstitutiva + otrosNoSalariales);
+  const pctLimiteNoSal = Number(param.porcentaje_limite_no_salarial ?? 40) / 100;
+  const exceso40Ley1393 =
+    otrosNoSalariales > 0 && pctLimiteNoSal >= 0
+      ? r2(Math.max(0, otrosNoSalariales - totalRemuneracionSinAux * pctLimiteNoSal))
+      : 0;
+
+  const ibcBruto = r2((baseConstitutiva + exceso40Ley1393) * factorIbc);
+  const ibcMinimo = r2((smmlv / diasComercial) * dias);
+  const topeIbcMax = r2(((Number(param.tope_ibc_smmlv ?? 25) * smmlv) / diasComercial) * dias);
+  const ibc = Math.min(Math.max(ibcBruto, ibcMinimo), topeIbcMax);
+
+  const pctSaludEmp = Number(param.porcentaje_salud_empleado ?? 4) / 100;
+  const pctPensionEmp = Number(param.porcentaje_pension_empleado ?? 4) / 100;
+  const pctPensionPat = Number(param.porcentaje_pension_empleador ?? 12) / 100;
+  const pctCaja = Number(param.porcentaje_caja ?? 4) / 100;
+  const pctSena = Number(param.porcentaje_sena ?? 2) / 100;
+  const pctIcbf = Number(param.porcentaje_icbf ?? 3) / 100;
 
   // Deducciones Empleado
-  const deduccionSalud = esAprendizaje ? 0 : r2(ibc * 0.04);
-  const deduccionPension = esAprendizaje ? 0 : r2(ibc * 0.04);
+  const deduccionSalud = cotizaSaludEmp ? r2(ibc * pctSaludEmp) : 0;
+  const deduccionPension = cotizaPensionEmp ? r2(ibc * pctPensionEmp) : 0;
 
   let porcentajeFsp = 0;
-  if (!esAprendizaje && ibc >= 4 * smmlv) {
+  if (cotizaPensionEmp && ibc >= 4 * smmlv) {
     if (ibc < 16 * smmlv) porcentajeFsp = 0.01;
     else if (ibc < 17 * smmlv) porcentajeFsp = 0.012;
     else if (ibc < 18 * smmlv) porcentajeFsp = 0.014;
@@ -85,12 +308,80 @@ export function liquidarDetalleEmpleado(
   }
   const deduccionFsp = r2(ibc * porcentajeFsp);
 
-  // Retefuente laboral (ingresos - auxilio - INCR [salud+pension+fsp], menos 25% renta exenta)
-  const netoTributario = Math.max(0, baseSinAux - deduccionSalud - deduccionPension - deduccionFsp);
-  const baseGravableRetefuente = r2(netoTributario * 0.75);
-  const deduccionRetefuente = esAprendizaje
+  // Retefuente laboral Art. 383 con tope de renta exenta Ley 2277 (790 UVT anuales / 12)
+  const netoTributario = Math.max(0, baseConstitutiva - deduccionSalud - deduccionPension - deduccionFsp);
+  const rentaExentaRaw = r2(netoTributario * 0.25);
+  const topeRentaExentaMes = uvt > 0 ? r2((790 / 12) * uvt) : rentaExentaRaw;
+  const baseGravableRetefuente = r2(Math.max(0, netoTributario - Math.min(rentaExentaRaw, topeRentaExentaMes)));
+  const deduccionRetefuente = !cotizaSaludEmp
     ? 0
     : calcularRetefuenteLaboralArt383(baseGravableRetefuente, uvt);
+
+  const defSalud = porCodigo.get('SALUD_EMP');
+  const defPension = porCodigo.get('PENSION_EMP');
+  const defFsp = porCodigo.get('FSP');
+  const defRete = porCodigo.get('RETEFUENTE');
+
+  agregarConceptoItem({
+    concepto_id: defSalud?.id ?? null,
+    codigo_concepto: 'SALUD_EMP',
+    nombre_concepto: defSalud?.nombre || 'Aporte Salud Trabajador',
+    naturaleza: 'DEDUCCION',
+    categoria_dian: 'SEGURIDAD_SOCIAL',
+    codigo_dian: 'Salud',
+    cantidad: 1,
+    valor_base: ibc,
+    factor_aplicado: Number(param.porcentaje_salud_empleado ?? 4),
+    valor_total: deduccionSalud,
+    es_constitutivo_salario: false,
+    afecta_ibc: false,
+    cuenta_puc_codigo: defSalud?.cuenta_puc_codigo || '237005',
+  });
+  agregarConceptoItem({
+    concepto_id: defPension?.id ?? null,
+    codigo_concepto: 'PENSION_EMP',
+    nombre_concepto: defPension?.nombre || 'Aporte Pensión Trabajador',
+    naturaleza: 'DEDUCCION',
+    categoria_dian: 'SEGURIDAD_SOCIAL',
+    codigo_dian: 'FondoPension',
+    cantidad: 1,
+    valor_base: ibc,
+    factor_aplicado: Number(param.porcentaje_pension_empleado ?? 4),
+    valor_total: deduccionPension,
+    es_constitutivo_salario: false,
+    afecta_ibc: false,
+    cuenta_puc_codigo: defPension?.cuenta_puc_codigo || '238030',
+  });
+  agregarConceptoItem({
+    concepto_id: defFsp?.id ?? null,
+    codigo_concepto: 'FSP',
+    nombre_concepto: defFsp?.nombre || 'Fondo de Solidaridad Pensional',
+    naturaleza: 'DEDUCCION',
+    categoria_dian: 'SEGURIDAD_SOCIAL',
+    codigo_dian: 'FondoSP',
+    cantidad: 1,
+    valor_base: ibc,
+    factor_aplicado: porcentajeFsp * 100,
+    valor_total: deduccionFsp,
+    es_constitutivo_salario: false,
+    afecta_ibc: false,
+    cuenta_puc_codigo: defFsp?.cuenta_puc_codigo || '238030',
+  });
+  agregarConceptoItem({
+    concepto_id: defRete?.id ?? null,
+    codigo_concepto: 'RETEFUENTE',
+    nombre_concepto: defRete?.nombre || 'Retención en la Fuente Laboral',
+    naturaleza: 'DEDUCCION',
+    categoria_dian: 'RETENCION',
+    codigo_dian: 'RetencionFuente',
+    cantidad: 1,
+    valor_base: baseGravableRetefuente,
+    factor_aplicado: 1,
+    valor_total: deduccionRetefuente,
+    es_constitutivo_salario: false,
+    afecta_ibc: false,
+    cuenta_puc_codigo: defRete?.cuenta_puc_codigo || '236505',
+  });
 
   const totalDed = r2(
     deduccionSalud + deduccionPension + deduccionFsp + deduccionRetefuente + otrasDed,
@@ -98,14 +389,18 @@ export function liquidarDetalleEmpleado(
   const netoPagar = r2(totalDevengado - totalDed);
 
   // Aportes Patronales & Parafiscales
-  const exonerado114 = Boolean(param.aplica_exoneracion_art_114_1) && ibc < 10 * smmlv && !esAprendizaje;
-  const aporteSaludPatronal = esAprendizaje ? r2(ibc * 0.125) : exonerado114 ? 0 : r2(ibc * 0.085);
-  const aportePensionPatronal = esAprendizaje ? 0 : r2(ibc * 0.12);
+  const exonerado114 = Boolean(param.aplica_exoneracion_art_114_1) && ibc < 10 * smmlv && cotizaSaludEmp;
+  const aporteSaludPatronal = !cotizaSaludEmp
+    ? r2(ibc * pctSaludPatTipo)
+    : exonerado114
+      ? 0
+      : r2(ibc * pctSaludPatTipo);
+  const aportePensionPatronal = cotizaPensionPat ? r2(ibc * pctPensionPat) : 0;
   const tarifaArl = TARIFAS_ARL[contrato.nivel_riesgo_arl || NivelRiesgoArl.I] || 0.00522;
-  const aporteArl = r2(ibc * tarifaArl);
-  const aporteCaja = esAprendizaje ? 0 : r2(ibc * 0.04);
-  const aporteSena = esAprendizaje || exonerado114 ? 0 : r2(ibc * 0.02);
-  const aporteIcbf = esAprendizaje || exonerado114 ? 0 : r2(ibc * 0.03);
+  const aporteArl = cotizaArl ? r2(ibc * tarifaArl) : 0;
+  const aporteCaja = cotizaParafiscales ? r2(ibc * pctCaja) : 0;
+  const aporteSena = !cotizaParafiscales || exonerado114 ? 0 : r2(ibc * pctSena);
+  const aporteIcbf = !cotizaParafiscales || exonerado114 ? 0 : r2(ibc * pctIcbf);
 
   const totalAportesPatronales = r2(
     aporteSaludPatronal +
@@ -116,12 +411,14 @@ export function liquidarDetalleEmpleado(
       aporteIcbf,
   );
 
-  // Provisiones de Prestaciones Sociales
-  const noProvisionaPrestaciones = contrato.es_salario_integral || esAprendizaje;
-  const provCesantias = noProvisionaPrestaciones ? 0 : r2(totalDevengado * 0.0833);
-  const provInteresesCesantias = noProvisionaPrestaciones ? 0 : r2(totalDevengado * 0.01);
-  const provPrima = noProvisionaPrestaciones ? 0 : r2(totalDevengado * 0.0833);
-  const provVacaciones = esAprendizaje ? 0 : r2(sueldoBasicoPeriodo * 0.0417);
+  // Provisiones de Prestaciones Sociales (base: sueldo + auxilio + conceptos prestacionales)
+  const basePrestaciones = r2(
+    sueldoBasicoPeriodo + auxilioTransportePeriodo + totalDevengosBasePrestacionesExtras,
+  );
+  const provCesantias = aplicaPrestaciones ? r2(basePrestaciones * 0.0833) : 0;
+  const provInteresesCesantias = aplicaPrestaciones ? r2(basePrestaciones * 0.01) : 0;
+  const provPrima = aplicaPrestaciones ? r2(basePrestaciones * 0.0833) : 0;
+  const provVacaciones = aplicaVacaciones ? r2(sueldoBasicoPeriodo * 0.0417) : 0;
 
   const totalProvisiones = r2(
     provCesantias + provInteresesCesantias + provPrima + provVacaciones,
@@ -134,7 +431,9 @@ export function liquidarDetalleEmpleado(
     horas_extras_diurnas_valor: hed,
     horas_extras_nocturnas_valor: hen,
     recargos_nocturnos_festivos_valor: rec,
-    comisiones_bonificaciones: com,
+    comisiones_bonificaciones: comisionesBonosSal,
+    otros_devengos_no_salariales: otrosNoSalariales,
+    exceso_40_ley_1393: exceso40Ley1393,
     total_devengado: totalDevengado,
     ibc_seguridad_social: ibc,
     deduccion_salud: deduccionSalud,
@@ -156,6 +455,7 @@ export function liquidarDetalleEmpleado(
     prov_prima: provPrima,
     prov_vacaciones: provVacaciones,
     total_provisiones: totalProvisiones,
+    conceptos_calculados: conceptosCalculados,
   };
 }
 
@@ -178,8 +478,8 @@ export function generarXmlYCuneNominaDian(params: {
     params.comprobanteTotal.toFixed(2),
     params.empresaNit,
     params.empleadoDocumento,
-    '103', // TipoXML NominaIndividual DIAN
-    '2', // Ambiente pruebas/producción
+    '103',
+    '2',
   ].join('');
 
   const cune = crypto.createHash('sha384').update(cadenaCune).digest('hex');

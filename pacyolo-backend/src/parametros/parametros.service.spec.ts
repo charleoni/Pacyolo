@@ -16,6 +16,8 @@ import { Bodega } from './entities/bodega.entity.js';
 import { TipoMovimiento } from './entities/tipo-movimiento.entity.js';
 import { CategoriaActivoFijo } from './entities/categoria-activo-fijo.entity.js';
 import { UbicacionActivoFijo } from './entities/ubicacion-activo-fijo.entity.js';
+import { NominaConcepto } from './entities/nomina-concepto.entity.js';
+import { NominaTipoContratoConfig } from './entities/nomina-tipo-contrato-config.entity.js';
 
 describe('ParametrosService', () => {
   let service: ParametrosService;
@@ -54,6 +56,8 @@ describe('ParametrosService', () => {
         { provide: getRepositoryToken(TipoMovimiento), useValue: mockRepo },
         { provide: getRepositoryToken(CategoriaActivoFijo), useValue: mockRepo },
         { provide: getRepositoryToken(UbicacionActivoFijo), useValue: mockRepo },
+        { provide: getRepositoryToken(NominaConcepto), useValue: mockRepo },
+        { provide: getRepositoryToken(NominaTipoContratoConfig), useValue: mockRepo },
       ],
     }).compile();
 
@@ -232,5 +236,44 @@ describe('ParametrosService', () => {
     vi.spyOn(service, 'consultarConteosUso').mockResolvedValueOnce(new Map());
     const elim = await service.eliminarParametro('ubicaciones-activos', 'ubi-2');
     expect(elim.mensaje).toContain('eliminado correctamente');
+  });
+
+  it('debe crear, editar y proteger conceptos de nómina y tipos de contrato parametrizables', async () => {
+    const concepto = await service.crearConceptoNomina({
+      empresa_id: 'emp-1',
+      codigo: 'BONO_METAS',
+      nombre: 'Bonificación por Metas',
+      naturaleza: 'DEVENGO',
+      categoria_dian: 'BONIFICACION',
+      modo_calculo: 'VALOR_FIJO',
+      factor_porcentaje: 1,
+      es_constitutivo_salario: false,
+      afecta_ibc: false,
+    });
+    expect(concepto.codigo).toBe('BONO_METAS');
+    expect(concepto.es_constitutivo_salario).toBe(false);
+
+    const tipoContrato = await service.crearTipoContratoNomina({
+      empresa_id: 'emp-1',
+      codigo: 'MEDIO_TIEMPO',
+      nombre: 'Contrato Medio Tiempo',
+      codigo_dian: '1',
+      salario_minimo_smmlv: 0.5,
+      requiere_fecha_fin: true,
+    });
+    expect(tipoContrato.codigo).toBe('MEDIO_TIEMPO');
+
+    mockRepo.findOne.mockResolvedValueOnce({
+      id: 'con-1',
+      empresa_id: 'emp-1',
+      codigo: 'BONO_METAS',
+      nombre: 'Bonificación por Metas',
+      activo: true,
+      es_sistema: false,
+    });
+    vi.spyOn(service, 'consultarConteosUso').mockResolvedValueOnce(new Map([['con-1', 3]]));
+    await expect(service.cambiarEstado('conceptos-nomina', 'con-1', false)).rejects.toThrow(
+      'No es posible inactivar el parámetro',
+    );
   });
 });

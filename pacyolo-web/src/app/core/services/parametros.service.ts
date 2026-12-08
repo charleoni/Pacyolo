@@ -42,6 +42,27 @@ export interface ParametroItem {
   naturaleza?: string | null;
   afecta_costo_promedio?: boolean;
   vida_util_sugerida_meses?: number | null;
+  categoria_dian?: string | null;
+  modo_calculo?: string | null;
+  factor_porcentaje?: number | null;
+  es_constitutivo_salario?: boolean;
+  afecta_ibc?: boolean;
+  afecta_retefuente?: boolean;
+  afecta_prestaciones?: boolean;
+  cuenta_puc_codigo?: string | null;
+  aplica_auxilio_transporte?: boolean;
+  aplica_prestaciones_sociales?: boolean;
+  aplica_vacaciones?: boolean;
+  cotiza_salud_empleado?: boolean;
+  cotiza_pension_empleado?: boolean;
+  cotiza_pension_empleador?: boolean;
+  cotiza_parafiscales?: boolean;
+  cotiza_arl?: boolean;
+  porcentaje_salud_empleador?: number | null;
+  factor_ibc_porcentaje?: number | null;
+  salario_minimo_smmlv?: number | null;
+  es_salario_integral_defecto?: boolean;
+  requiere_fecha_fin?: boolean;
   activo: boolean;
   es_sistema: boolean;
   en_uso?: boolean;
@@ -179,6 +200,24 @@ export class ParametrosService {
 
   crearUbicacionActivo(data: Partial<ParametroItem>): Observable<ParametroItem> {
     return this.http.post<ParametroItem>(`${this.apiUrl}/ubicaciones-activos`, data);
+  }
+
+  // 15. Conceptos de Nómina Electrónica (Devengos y Deducciones)
+  obtenerConceptosNomina(): Observable<ParametroItem[]> {
+    return this.http.get<ParametroItem[]>(`${this.apiUrl}/conceptos-nomina`);
+  }
+
+  crearConceptoNomina(data: Partial<ParametroItem>): Observable<ParametroItem> {
+    return this.http.post<ParametroItem>(`${this.apiUrl}/conceptos-nomina`, data);
+  }
+
+  // 16. Tipos de Contrato Laboral (Reglas parametrizables)
+  obtenerTiposContratoNomina(): Observable<ParametroItem[]> {
+    return this.http.get<ParametroItem[]>(`${this.apiUrl}/tipos-contrato-nomina`);
+  }
+
+  crearTipoContratoNomina(data: Partial<ParametroItem>): Observable<ParametroItem> {
+    return this.http.post<ParametroItem>(`${this.apiUrl}/tipos-contrato-nomina`, data);
   }
 
   // Activar / Inactivar-Anular

@@ -10,6 +10,7 @@ import {
 } from '../../../core/services/parametros.service';
 import { AuthService } from '../../../core/services/auth.service';
 import { NotificationService } from '../../../core/services/notification.service';
+import { NominaParametrosCatalogoComponent } from './nomina-parametros-catalogo.component';
 
 export type CatalogoTipo =
   | 'tipos-identificacion'
@@ -25,11 +26,13 @@ export type CatalogoTipo =
   | 'bodegas'
   | 'tipos-movimiento'
   | 'categorias-activos'
-  | 'ubicaciones-activos';
+  | 'ubicaciones-activos'
+  | 'conceptos-nomina'
+  | 'tipos-contrato-nomina';
 
 export interface CatalogoConfig {
   id: CatalogoTipo;
-  grupoId: 'terceros' | 'contabilidad' | 'geografia' | 'inventarios' | 'activos-fijos';
+  grupoId: 'terceros' | 'contabilidad' | 'geografia' | 'inventarios' | 'activos-fijos' | 'nomina';
   nombre: string;
   descripcion: string;
   icono: string;
@@ -37,7 +40,7 @@ export interface CatalogoConfig {
 }
 
 export interface GrupoConfig {
-  id: 'terceros' | 'contabilidad' | 'geografia' | 'inventarios' | 'activos-fijos';
+  id: 'terceros' | 'contabilidad' | 'geografia' | 'inventarios' | 'activos-fijos' | 'nomina';
   nombre: string;
   icono: string;
   descripcion: string;
@@ -46,7 +49,7 @@ export interface GrupoConfig {
 @Component({
   selector: 'app-tablas-maestras',
   standalone: true,
-  imports: [CommonModule, FormsModule],
+  imports: [CommonModule, FormsModule, NominaParametrosCatalogoComponent],
   template: `
     <div class="space-y-6">
       <!-- Encabezado Principal del Módulo de Parámetros -->
@@ -137,6 +140,12 @@ export interface GrupoConfig {
         </aside>
 
         <!-- COLUMNA DERECHA: Espacio de Trabajo del Catálogo Seleccionado -->
+        @if (catalogoActivo === 'conceptos-nomina' || catalogoActivo === 'tipos-contrato-nomina') {
+          <app-nomina-parametros-catalogo
+            class="flex-1 min-w-0"
+            [catalogo]="catalogoActivo"
+          />
+        } @else {
         <main class="flex-1 min-w-0 bg-slate-900 border border-slate-800 rounded-2xl p-6 shadow-xl space-y-6">
           <!-- Encabezado del Catálogo Activo y Botones de Acción -->
           <div class="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4 pb-4 border-b border-slate-800">
@@ -440,6 +449,7 @@ export interface GrupoConfig {
             </div>
           }
         </main>
+        }
       </div>
 
       <!-- Modal de Creación de Parámetro -->
@@ -712,6 +722,12 @@ export class TablasMaestrasComponent implements OnInit {
       icono: '🏢',
       descripcion: 'Categorías contables/NIIF de PPE y ubicaciones físicas de custodia',
     },
+    {
+      id: 'nomina',
+      nombre: 'Nómina Electrónica & Laboral',
+      icono: '🧾',
+      descripcion: 'Conceptos de devengos/deducciones y reglas por tipo de contrato sin datos quemados',
+    },
   ];
 
   catalogos: CatalogoConfig[] = [
@@ -815,6 +831,20 @@ export class TablasMaestrasComponent implements OnInit {
       descripcion: 'Sedes, oficinas, plantas y responsables físicos asignados a activos fijos',
       icono: '📍',
     },
+    {
+      id: 'conceptos-nomina',
+      grupoId: 'nomina',
+      nombre: 'Conceptos de Nómina',
+      descripcion: 'Devengos (horas extras, recargos, comisiones, bonos) y deducciones parametrizables',
+      icono: '💵',
+    },
+    {
+      id: 'tipos-contrato-nomina',
+      grupoId: 'nomina',
+      nombre: 'Tipos de Contrato Laboral',
+      descripcion: 'Reglas de prestaciones, auxilio de transporte, aportes SS e IBC por tipo de contrato',
+      icono: '📋',
+    },
   ];
 
   nuevoRegistro: any = {
@@ -889,6 +919,9 @@ export class TablasMaestrasComponent implements OnInit {
   }
 
   cargarDatos(): void {
+    if (this.catalogoActivo === 'conceptos-nomina' || this.catalogoActivo === 'tipos-contrato-nomina') {
+      return;
+    }
     if (this.catalogoActivo === 'departamentos-dane') {
       this.parametrosService.obtenerDepartamentos().subscribe({
         next: (data) => this.departamentos.set(data),

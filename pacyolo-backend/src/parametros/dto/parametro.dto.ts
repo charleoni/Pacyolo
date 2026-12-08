@@ -410,6 +410,184 @@ export class CreateUbicacionActivoDto {
   activo?: boolean;
 }
 
+export class CreateConceptoNominaDto {
+  @ApiPropertyOptional({ description: 'ID de la empresa tenant (null = global)' })
+  @IsOptional()
+  @IsUUID()
+  empresa_id?: string;
+
+  @ApiProperty({ example: 'BONO_PROD' })
+  @IsString()
+  @IsNotEmpty()
+  @MaxLength(40)
+  codigo: string;
+
+  @ApiProperty({ example: 'Bonificación por Productividad' })
+  @IsString()
+  @IsNotEmpty()
+  @MaxLength(150)
+  nombre: string;
+
+  @ApiProperty({ example: 'DEVENGO', description: 'DEVENGO | DEDUCCION' })
+  @IsString()
+  @IsNotEmpty()
+  @MaxLength(20)
+  naturaleza: string;
+
+  @ApiPropertyOptional({ example: 'BONIFICACION' })
+  @IsOptional()
+  @IsString()
+  @MaxLength(40)
+  categoria_dian?: string;
+
+  @ApiPropertyOptional({ example: 'Bonificaciones' })
+  @IsOptional()
+  @IsString()
+  @MaxLength(50)
+  codigo_dian?: string | null;
+
+  @ApiPropertyOptional({ example: 'VALOR_FIJO', description: 'VALOR_FIJO | HORAS_FACTOR | PORCENTAJE_SALARIO | PORCENTAJE_IBC | FORMULA_SISTEMA' })
+  @IsOptional()
+  @IsString()
+  @MaxLength(30)
+  modo_calculo?: string;
+
+  @ApiPropertyOptional({ example: 1.25 })
+  @IsOptional()
+  @IsNumber()
+  @Min(0)
+  factor_porcentaje?: number;
+
+  @ApiPropertyOptional({ default: true })
+  @IsOptional()
+  @IsBoolean()
+  es_constitutivo_salario?: boolean;
+
+  @ApiPropertyOptional({ default: true })
+  @IsOptional()
+  @IsBoolean()
+  afecta_ibc?: boolean;
+
+  @ApiPropertyOptional({ default: true })
+  @IsOptional()
+  @IsBoolean()
+  afecta_retefuente?: boolean;
+
+  @ApiPropertyOptional({ default: true })
+  @IsOptional()
+  @IsBoolean()
+  afecta_prestaciones?: boolean;
+
+  @ApiPropertyOptional({ example: '510506' })
+  @IsOptional()
+  @IsString()
+  @MaxLength(20)
+  cuenta_puc_codigo?: string | null;
+
+  @ApiPropertyOptional({ default: true })
+  @IsOptional()
+  @IsBoolean()
+  activo?: boolean;
+}
+
+export class CreateTipoContratoNominaDto {
+  @ApiPropertyOptional({ description: 'ID de la empresa tenant (null = global)' })
+  @IsOptional()
+  @IsUUID()
+  empresa_id?: string;
+
+  @ApiProperty({ example: 'TIEMPO_PARCIAL' })
+  @IsString()
+  @IsNotEmpty()
+  @MaxLength(40)
+  codigo: string;
+
+  @ApiProperty({ example: 'Contrato a Tiempo Parcial / Por Días' })
+  @IsString()
+  @IsNotEmpty()
+  @MaxLength(150)
+  nombre: string;
+
+  @ApiPropertyOptional({ example: '1' })
+  @IsOptional()
+  @IsString()
+  @MaxLength(10)
+  codigo_dian?: string | null;
+
+  @ApiPropertyOptional({ default: true })
+  @IsOptional()
+  @IsBoolean()
+  aplica_auxilio_transporte?: boolean;
+
+  @ApiPropertyOptional({ default: true })
+  @IsOptional()
+  @IsBoolean()
+  aplica_prestaciones_sociales?: boolean;
+
+  @ApiPropertyOptional({ default: true })
+  @IsOptional()
+  @IsBoolean()
+  aplica_vacaciones?: boolean;
+
+  @ApiPropertyOptional({ default: true })
+  @IsOptional()
+  @IsBoolean()
+  cotiza_salud_empleado?: boolean;
+
+  @ApiPropertyOptional({ default: true })
+  @IsOptional()
+  @IsBoolean()
+  cotiza_pension_empleado?: boolean;
+
+  @ApiPropertyOptional({ default: true })
+  @IsOptional()
+  @IsBoolean()
+  cotiza_pension_empleador?: boolean;
+
+  @ApiPropertyOptional({ default: true })
+  @IsOptional()
+  @IsBoolean()
+  cotiza_parafiscales?: boolean;
+
+  @ApiPropertyOptional({ default: true })
+  @IsOptional()
+  @IsBoolean()
+  cotiza_arl?: boolean;
+
+  @ApiPropertyOptional({ example: 8.5 })
+  @IsOptional()
+  @IsNumber()
+  @Min(0)
+  porcentaje_salud_empleador?: number;
+
+  @ApiPropertyOptional({ example: 100 })
+  @IsOptional()
+  @IsNumber()
+  @Min(0)
+  factor_ibc_porcentaje?: number;
+
+  @ApiPropertyOptional({ example: 1 })
+  @IsOptional()
+  @IsNumber()
+  @Min(0)
+  salario_minimo_smmlv?: number;
+
+  @ApiPropertyOptional({ default: false })
+  @IsOptional()
+  @IsBoolean()
+  es_salario_integral_defecto?: boolean;
+
+  @ApiPropertyOptional({ default: false })
+  @IsOptional()
+  @IsBoolean()
+  requiere_fecha_fin?: boolean;
+
+  @ApiPropertyOptional({ default: true })
+  @IsOptional()
+  @IsBoolean()
+  activo?: boolean;
+}
+
 export class UpdateEstadoParametroDto {
   @ApiProperty({ example: true })
   @IsBoolean()
@@ -531,4 +709,116 @@ export class UpdateParametroDto {
   @IsNumber()
   @Min(1)
   vida_util_sugerida_meses?: number | null;
+
+  @ApiPropertyOptional()
+  @IsOptional()
+  @IsString()
+  @MaxLength(40)
+  categoria_dian?: string;
+
+  @ApiPropertyOptional()
+  @IsOptional()
+  @IsString()
+  @MaxLength(30)
+  modo_calculo?: string;
+
+  @ApiPropertyOptional()
+  @IsOptional()
+  @IsNumber()
+  @Min(0)
+  factor_porcentaje?: number;
+
+  @ApiPropertyOptional()
+  @IsOptional()
+  @IsBoolean()
+  es_constitutivo_salario?: boolean;
+
+  @ApiPropertyOptional()
+  @IsOptional()
+  @IsBoolean()
+  afecta_ibc?: boolean;
+
+  @ApiPropertyOptional()
+  @IsOptional()
+  @IsBoolean()
+  afecta_retefuente?: boolean;
+
+  @ApiPropertyOptional()
+  @IsOptional()
+  @IsBoolean()
+  afecta_prestaciones?: boolean;
+
+  @ApiPropertyOptional()
+  @IsOptional()
+  @IsString()
+  @MaxLength(20)
+  cuenta_puc_codigo?: string | null;
+
+  @ApiPropertyOptional()
+  @IsOptional()
+  @IsBoolean()
+  aplica_auxilio_transporte?: boolean;
+
+  @ApiPropertyOptional()
+  @IsOptional()
+  @IsBoolean()
+  aplica_prestaciones_sociales?: boolean;
+
+  @ApiPropertyOptional()
+  @IsOptional()
+  @IsBoolean()
+  aplica_vacaciones?: boolean;
+
+  @ApiPropertyOptional()
+  @IsOptional()
+  @IsBoolean()
+  cotiza_salud_empleado?: boolean;
+
+  @ApiPropertyOptional()
+  @IsOptional()
+  @IsBoolean()
+  cotiza_pension_empleado?: boolean;
+
+  @ApiPropertyOptional()
+  @IsOptional()
+  @IsBoolean()
+  cotiza_pension_empleador?: boolean;
+
+  @ApiPropertyOptional()
+  @IsOptional()
+  @IsBoolean()
+  cotiza_parafiscales?: boolean;
+
+  @ApiPropertyOptional()
+  @IsOptional()
+  @IsBoolean()
+  cotiza_arl?: boolean;
+
+  @ApiPropertyOptional()
+  @IsOptional()
+  @IsNumber()
+  @Min(0)
+  porcentaje_salud_empleador?: number;
+
+  @ApiPropertyOptional()
+  @IsOptional()
+  @IsNumber()
+  @Min(0)
+  factor_ibc_porcentaje?: number;
+
+  @ApiPropertyOptional()
+  @IsOptional()
+  @IsNumber()
+  @Min(0)
+  salario_minimo_smmlv?: number;
+
+  @ApiPropertyOptional()
+  @IsOptional()
+  @IsBoolean()
+  es_salario_integral_defecto?: boolean;
+
+  @ApiPropertyOptional()
+  @IsOptional()
+  @IsBoolean()
+  requiere_fecha_fin?: boolean;
 }

@@ -140,6 +140,12 @@ export class NominaDetalle {
   comisiones_bonificaciones: number;
 
   @Column({ type: 'decimal', precision: 16, scale: 2, default: 0 })
+  otros_devengos_no_salariales: number;
+
+  @Column({ type: 'decimal', precision: 16, scale: 2, default: 0 })
+  exceso_40_ley_1393: number;
+
+  @Column({ type: 'decimal', precision: 16, scale: 2, default: 0 })
   total_devengado: number;
 
   @Column({ type: 'decimal', precision: 16, scale: 2, default: 0 })
@@ -210,4 +216,61 @@ export class NominaDetalle {
 
   @Column({ type: 'varchar', length: 30, default: 'PENDIENTE' })
   estado_dian: string;
+
+  @OneToMany(() => NominaDetalleConcepto, (c) => c.detalle, { cascade: true })
+  conceptos?: NominaDetalleConcepto[];
+}
+
+@Entity({ name: 'nom_detalles_conceptos', schema: 'contabilidad' })
+@Index(['nomina_detalle_id'])
+@Index(['codigo_concepto'])
+export class NominaDetalleConcepto {
+  @PrimaryGeneratedColumn('uuid')
+  id: string;
+
+  @Column({ type: 'uuid' })
+  nomina_detalle_id: string;
+
+  @ManyToOne(() => NominaDetalle, (d) => d.conceptos, { onDelete: 'CASCADE' })
+  @JoinColumn({ name: 'nomina_detalle_id' })
+  detalle: NominaDetalle;
+
+  @Column({ type: 'uuid', nullable: true })
+  concepto_id?: string | null;
+
+  @Column({ type: 'varchar', length: 40 })
+  codigo_concepto: string;
+
+  @Column({ type: 'varchar', length: 150 })
+  nombre_concepto: string;
+
+  @Column({ type: 'varchar', length: 20 })
+  naturaleza: string; // 'DEVENGO' | 'DEDUCCION'
+
+  @Column({ type: 'varchar', length: 40, default: 'OTRO' })
+  categoria_dian: string;
+
+  @Column({ type: 'varchar', length: 50, nullable: true })
+  codigo_dian?: string | null;
+
+  @Column({ type: 'decimal', precision: 12, scale: 4, default: 0 })
+  cantidad: number;
+
+  @Column({ type: 'decimal', precision: 16, scale: 2, default: 0 })
+  valor_base: number;
+
+  @Column({ type: 'decimal', precision: 10, scale: 4, default: 1 })
+  factor_aplicado: number;
+
+  @Column({ type: 'decimal', precision: 16, scale: 2, default: 0 })
+  valor_total: number;
+
+  @Column({ type: 'boolean', default: true })
+  es_constitutivo_salario: boolean;
+
+  @Column({ type: 'boolean', default: true })
+  afecta_ibc: boolean;
+
+  @Column({ type: 'varchar', length: 20, nullable: true })
+  cuenta_puc_codigo?: string | null;
 }

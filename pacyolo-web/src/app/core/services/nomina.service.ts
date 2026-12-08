@@ -39,6 +39,11 @@ export class NominaService {
     });
   }
 
+  actualizarContrato(contratoId: string, payload: any): Observable<any> {
+    const params = new HttpParams().set('empresa_id', this.getEmpresaId());
+    return this.http.patch<any>(`${this.apiUrl}/contratos/${contratoId}`, payload, { params });
+  }
+
   listarPeriodos(): Observable<any[]> {
     const params = new HttpParams().set('empresa_id', this.getEmpresaId());
     return this.http.get<any[]>(`${this.apiUrl}/periodos`, { params });

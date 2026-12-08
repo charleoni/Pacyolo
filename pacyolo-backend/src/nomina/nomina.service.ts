@@ -3,9 +3,10 @@ import {
   BadRequestException,
   NotFoundException,
   ConflictException,
+  Optional,
 } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
-import { Repository, Like } from 'typeorm';
+import { Repository, Like, IsNull } from 'typeorm';
 import {
   NominaParametroAnual,
   NominaContrato,
@@ -14,8 +15,11 @@ import {
 import {
   NominaPeriodo,
   NominaDetalle,
+  NominaDetalleConcepto,
   EstadoNominaPeriodo,
 } from './entities/nomina-liquidacion.entity.js';
+import { NominaConcepto } from '../parametros/entities/nomina-concepto.entity.js';
+import { NominaTipoContratoConfig } from '../parametros/entities/nomina-tipo-contrato-config.entity.js';
 import { PucCuenta } from '../puc/entities/puc.entity.js';
 import { Empresa } from '../empresas/entities/empresa.entity.js';
 import { AsientosService } from '../asientos/asientos.service.js';
@@ -24,6 +28,7 @@ import { AuditoriaService } from '../auditoria/auditoria.service.js';
 import {
   UpsertParametroNominaDto,
   CreateNominaContratoDto,
+  UpdateNominaContratoDto,
   LiquidarNominaDto,
   PagarNominaDto,
   LiquidarDefinitivaContratoDto,
@@ -51,6 +56,15 @@ export class NominaService {
     private readonly empresaRepo: Repository<Empresa>,
     private readonly asientosService: AsientosService,
     private readonly auditoriaService: AuditoriaService,
+    @Optional()
+    @InjectRepository(NominaDetalleConcepto)
+    private readonly detalleConceptoRepo?: Repository<NominaDetalleConcepto>,
+    @Optional()
+    @InjectRepository(NominaConcepto)
+    private readonly conceptoRepo?: Repository<NominaConcepto>,
+    @Optional()
+    @InjectRepository(NominaTipoContratoConfig)
+    private readonly tipoContratoRepo?: Repository<NominaTipoContratoConfig>,
   ) {}
 
   private async resolverCuenta(
@@ -93,9 +107,70 @@ export class NominaService {
         auxilio_transporte: 200000,
         uvt: 49799,
         aplica_exoneracion_art_114_1: true,
+        horas_mensuales_jornada: 220,
+        porcentaje_limite_no_salarial: 40,
+        tope_ibc_smmlv: 25,
+        dias_mes_comercial: 30,
+        porcentaje_salud_empleado: 4,
+        porcentaje_pension_empleado: 4,
+        porcentaje_pension_empleador: 12,
+        porcentaje_caja: 4,
+        porcentaje_sena: 2,
+        porcentaje_icbf: 3,
       });
     }
     return param;
+  }
+
+  private async obtenerTiposContratoCatalogo(empresaId: string): Promise<NominaTipoContratoConfig[]> {
+    if (!this.tipoContratoRepo) return [];
+    const items = await this.tipoContratoRepo
+      .createQueryBuilder('tc')
+      .where('(tc.empresa_id = :empresaId OR tc.empresa_id IS NULL) AND tc.activo = true', { empresaId })
+      .orderBy('tc.empresa_id', 'DESC', 'NULLS LAST')
+      .getMany();
+    const porCodigo = new Map<string, NominaTipoContratoConfig>();
+    for (const tc of items) {
+      const k = tc.codigo.toUpperCase();
+      if (!porCodigo.has(k)) porCodigo.set(k, tc);
+    }
+    return Array.from(porCodigo.values());
+  }
+
+  private async obtenerConceptosCatalogo(empresaId: string): Promise<NominaConcepto[]> {
+    if (!this.conceptoRepo) return [];
+    const items = await this.conceptoRepo
+      .createQueryBuilder('c')
+      .where('(c.empresa_id = :empresaId OR c.empresa_id IS NULL) AND c.activo = true', { empresaId })
+      .orderBy('c.empresa_id', 'DESC', 'NULLS LAST')
+      .getMany();
+    const porCodigo = new Map<string, NominaConcepto>();
+    for (const c of items) {
+      const k = c.codigo.toUpperCase();
+      if (!porCodigo.has(k)) porCodigo.set(k, c);
+    }
+    return Array.from(porCodigo.values());
+  }
+
+  private async resolverTipoContratoConfig(
+    empresaId: string,
+    codigoTipo?: string,
+    configId?: string | null,
+  ): Promise<NominaTipoContratoConfig | null> {
+    if (!this.tipoContratoRepo) return null;
+    if (configId) {
+      const byId = await this.tipoContratoRepo.findOne({ where: { id: configId } });
+      if (byId) return byId;
+    }
+    if (!codigoTipo) return null;
+    const norm = codigoTipo.trim().toUpperCase();
+    const deEmpresa = await this.tipoContratoRepo.findOne({
+      where: { empresa_id: empresaId, codigo: norm },
+    });
+    if (deEmpresa) return deEmpresa;
+    return await this.tipoContratoRepo.findOne({
+      where: { empresa_id: IsNull(), codigo: norm },
+    });
   }
 
   async guardarParametros(dto: UpsertParametroNominaDto): Promise<NominaParametroAnual> {
@@ -126,10 +201,40 @@ export class NominaService {
       throw new ConflictException(`Ya existe un contrato con el código ${dto.codigo_contrato}.`);
     }
 
+    const tipoConfig = await this.resolverTipoContratoConfig(
+      dto.empresa_id,
+      dto.tipo_contrato,
+      dto.tipo_contrato_config_id,
+    );
+    const param = await this.obtenerParametros(
+      dto.empresa_id,
+      new Date(dto.fecha_ingreso).getFullYear(),
+    );
+
+    const esIntegral = Boolean(
+      dto.es_salario_integral ?? tipoConfig?.es_salario_integral_defecto ?? false,
+    );
+    const pisoSmmlv = Math.max(
+      Number(tipoConfig?.salario_minimo_smmlv || 0),
+      esIntegral ? 13 : 0,
+    );
+    if (pisoSmmlv > 0 && Number(dto.salario_basico) < pisoSmmlv * Number(param.smmlv)) {
+      throw new BadRequestException(
+        `El salario básico ($${Number(dto.salario_basico).toLocaleString()}) es inferior al mínimo legal de ${pisoSmmlv} SMMLV ($${(pisoSmmlv * Number(param.smmlv)).toLocaleString()}) para este tipo de contrato.`,
+      );
+    }
+
     const contrato = this.contratoRepo.create({
       ...dto,
       codigo_contrato: dto.codigo_contrato.trim(),
+      tipo_contrato: dto.tipo_contrato.trim().toUpperCase(),
+      tipo_contrato_config_id: tipoConfig?.id ?? dto.tipo_contrato_config_id ?? null,
+      es_salario_integral: esIntegral,
+      aplica_auxilio_transporte:
+        dto.aplica_auxilio_transporte ?? tipoConfig?.aplica_auxilio_transporte ?? true,
       fecha_ingreso: new Date(dto.fecha_ingreso),
+      fecha_fin_contrato: dto.fecha_fin_contrato ? new Date(dto.fecha_fin_contrato) : null,
+      area_contable: dto.area_contable?.trim().toUpperCase() || 'ADMIN',
       estado: EstadoContratoLaboral.ACTIVO,
     });
     const guardado = await this.contratoRepo.save(contrato);
@@ -143,7 +248,110 @@ export class NominaService {
       accion: 'CREAR_CONTRATO_NOMINA',
       modulo: 'NOMINA',
       entidad_id: guardado.id,
-      datos_nuevos: { codigo_contrato: guardado.codigo_contrato, salario_basico: guardado.salario_basico },
+      datos_nuevos: {
+        codigo_contrato: guardado.codigo_contrato,
+        tipo_contrato: guardado.tipo_contrato,
+        salario_basico: guardado.salario_basico,
+      },
+    });
+
+    return guardado;
+  }
+
+  async actualizarContrato(
+    empresaId: string,
+    contratoId: string,
+    dto: UpdateNominaContratoDto,
+    usuario?: any,
+  ): Promise<NominaContrato> {
+    const contrato = await this.contratoRepo.findOne({
+      where: { id: contratoId, empresa_id: empresaId },
+      relations: { empleado: true },
+    });
+    if (!contrato) {
+      throw new NotFoundException(`Contrato laboral ${contratoId} no encontrado.`);
+    }
+    if (contrato.estado === EstadoContratoLaboral.RETIRADO) {
+      throw new BadRequestException('No se puede editar un contrato en estado RETIRADO.');
+    }
+
+    const anterior = {
+      tipo_contrato: contrato.tipo_contrato,
+      cargo: contrato.cargo,
+      salario_basico: contrato.salario_basico,
+      es_salario_integral: contrato.es_salario_integral,
+      area_contable: contrato.area_contable,
+    };
+
+    const nuevoTipo = dto.tipo_contrato ? dto.tipo_contrato.trim().toUpperCase() : contrato.tipo_contrato;
+    const tipoConfig = await this.resolverTipoContratoConfig(
+      empresaId,
+      nuevoTipo,
+      dto.tipo_contrato_config_id ?? contrato.tipo_contrato_config_id,
+    );
+    const param = await this.obtenerParametros(empresaId, new Date().getFullYear());
+
+    const nuevoSalario = dto.salario_basico !== undefined ? Number(dto.salario_basico) : Number(contrato.salario_basico);
+    const nuevoIntegral =
+      dto.es_salario_integral !== undefined
+        ? dto.es_salario_integral
+        : dto.tipo_contrato
+          ? Boolean(tipoConfig?.es_salario_integral_defecto ?? contrato.es_salario_integral)
+          : contrato.es_salario_integral;
+
+    const pisoSmmlv = Math.max(
+      Number(tipoConfig?.salario_minimo_smmlv || 0),
+      nuevoIntegral ? 13 : 0,
+    );
+    if (pisoSmmlv > 0 && nuevoSalario < pisoSmmlv * Number(param.smmlv)) {
+      throw new BadRequestException(
+        `El salario básico ($${nuevoSalario.toLocaleString()}) no cumple el mínimo legal de ${pisoSmmlv} SMMLV ($${(pisoSmmlv * Number(param.smmlv)).toLocaleString()}).`,
+      );
+    }
+
+    Object.assign(contrato, {
+      ...(dto.cargo !== undefined ? { cargo: dto.cargo.trim() } : {}),
+      tipo_contrato: nuevoTipo,
+      tipo_contrato_config_id: tipoConfig?.id ?? dto.tipo_contrato_config_id ?? contrato.tipo_contrato_config_id,
+      salario_basico: nuevoSalario,
+      es_salario_integral: nuevoIntegral,
+      ...(dto.aplica_auxilio_transporte !== undefined
+        ? { aplica_auxilio_transporte: dto.aplica_auxilio_transporte }
+        : {}),
+      ...(dto.nivel_riesgo_arl !== undefined ? { nivel_riesgo_arl: dto.nivel_riesgo_arl } : {}),
+      ...(dto.eps_nombre !== undefined ? { eps_nombre: dto.eps_nombre || null } : {}),
+      ...(dto.afp_nombre !== undefined ? { afp_nombre: dto.afp_nombre || null } : {}),
+      ...(dto.arl_nombre !== undefined ? { arl_nombre: dto.arl_nombre || null } : {}),
+      ...(dto.caja_compensacion_nombre !== undefined
+        ? { caja_compensacion_nombre: dto.caja_compensacion_nombre || null }
+        : {}),
+      ...(dto.fecha_fin_contrato !== undefined
+        ? { fecha_fin_contrato: dto.fecha_fin_contrato ? new Date(dto.fecha_fin_contrato) : null }
+        : {}),
+      ...(dto.centro_costo_id !== undefined ? { centro_costo_id: dto.centro_costo_id || null } : {}),
+      ...(dto.area_contable !== undefined ? { area_contable: dto.area_contable.trim().toUpperCase() } : {}),
+      ...(dto.etapa_aprendizaje !== undefined ? { etapa_aprendizaje: dto.etapa_aprendizaje || null } : {}),
+    });
+
+    const guardado = await this.contratoRepo.save(contrato);
+
+    await this.auditoriaService.registrarLog({
+      empresa_id: empresaId,
+      usuario_id: usuario?.id || usuario?.sub || null,
+      usuario_email: usuario?.email || 'sistema@pacyolo.com',
+      metodo_http: 'PATCH',
+      ruta: `/api/v1/nomina/contratos/${contratoId}`,
+      accion: 'ACTUALIZAR_CONTRATO_NOMINA',
+      modulo: 'NOMINA',
+      entidad_id: guardado.id,
+      datos_anteriores: anterior,
+      datos_nuevos: {
+        tipo_contrato: guardado.tipo_contrato,
+        cargo: guardado.cargo,
+        salario_basico: guardado.salario_basico,
+        es_salario_integral: guardado.es_salario_integral,
+        area_contable: guardado.area_contable,
+      },
     });
 
     return guardado;
@@ -152,7 +360,7 @@ export class NominaService {
   async listarPeriodos(empresaId: string): Promise<NominaPeriodo[]> {
     return await this.periodoRepo.find({
       where: { empresa_id: empresaId },
-      relations: { detalles: { contrato: { empleado: true } } },
+      relations: { detalles: { contrato: { empleado: true }, conceptos: true } },
       order: { anio: 'DESC', mes: 'DESC', numero_periodo: 'DESC' },
     });
   }
@@ -202,6 +410,12 @@ export class NominaService {
       await this.detalleRepo.delete({ nomina_periodo_id: periodo.id });
     }
 
+    const [tiposContrato, conceptosCatalogo] = await Promise.all([
+      this.obtenerTiposContratoCatalogo(dto.empresa_id),
+      this.obtenerConceptosCatalogo(dto.empresa_id),
+    ]);
+    const tiposMap = new Map(tiposContrato.map((tc) => [tc.codigo.toUpperCase(), tc]));
+
     const novedadesMap = new Map((dto.novedades || []).map((n) => [n.contrato_id, n]));
     let totalDevengado = 0;
     let totalDeducido = 0;
@@ -212,14 +426,35 @@ export class NominaService {
     const detallesGuardados: NominaDetalle[] = [];
     for (const c of contratos) {
       const nov = novedadesMap.get(c.id);
-      const calc = liquidarDetalleEmpleado(c, param, nov);
+      const tc =
+        (c.tipo_contrato_config_id
+          ? tiposContrato.find((x) => x.id === c.tipo_contrato_config_id)
+          : undefined) || tiposMap.get(String(c.tipo_contrato || '').toUpperCase());
+
+      const calc = liquidarDetalleEmpleado(c, param, nov, {
+        tipoContratoConfig: tc,
+        conceptosCatalogo,
+      });
+      const { conceptos_calculados, ...camposDetalle } = calc;
+
       const det = this.detalleRepo.create({
         nomina_periodo_id: periodo.id,
         contrato_id: c.id,
-        ...calc,
+        ...camposDetalle,
         estado_dian: 'PENDIENTE',
       });
       const savedDet = await this.detalleRepo.save(det);
+
+      if (this.detalleConceptoRepo && conceptos_calculados.length > 0) {
+        const entidadesConceptos = conceptos_calculados.map((item) =>
+          this.detalleConceptoRepo!.create({
+            nomina_detalle_id: savedDet.id,
+            ...item,
+          }),
+        );
+        savedDet.conceptos = await this.detalleConceptoRepo.save(entidadesConceptos);
+      }
+
       detallesGuardados.push(savedDet);
 
       totalDevengado += calc.total_devengado;

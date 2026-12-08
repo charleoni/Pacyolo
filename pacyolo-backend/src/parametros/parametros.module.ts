@@ -14,6 +14,8 @@ import { Bodega } from './entities/bodega.entity.js';
 import { TipoMovimiento } from './entities/tipo-movimiento.entity.js';
 import { CategoriaActivoFijo } from './entities/categoria-activo-fijo.entity.js';
 import { UbicacionActivoFijo } from './entities/ubicacion-activo-fijo.entity.js';
+import { NominaConcepto } from './entities/nomina-concepto.entity.js';
+import { NominaTipoContratoConfig } from './entities/nomina-tipo-contrato-config.entity.js';
 import { ParametrosService } from './parametros.service.js';
 import { ParametrosController } from './parametros.controller.js';
 
@@ -34,6 +36,8 @@ import { ParametrosController } from './parametros.controller.js';
       TipoMovimiento,
       CategoriaActivoFijo,
       UbicacionActivoFijo,
+      NominaConcepto,
+      NominaTipoContratoConfig,
     ]),
   ],
   controllers: [ParametrosController],

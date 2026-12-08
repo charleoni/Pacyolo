@@ -29,6 +29,8 @@ import {
   CreateTipoMovimientoDto,
   CreateCategoriaActivoDto,
   CreateUbicacionActivoDto,
+  CreateConceptoNominaDto,
+  CreateTipoContratoNominaDto,
   UpdateEstadoParametroDto,
   UpdateParametroDto,
 } from './dto/parametro.dto.js';
@@ -231,6 +233,34 @@ export class ParametrosController {
   @ApiOperation({ summary: 'Crear nueva ubicación física de activos fijos' })
   async crearUbicacionActivo(@Body() dto: CreateUbicacionActivoDto) {
     return await this.parametrosService.crearUbicacionActivo(dto);
+  }
+
+  // 15. CONCEPTOS DE NÓMINA (DEVENGOS Y DEDUCCIONES PARAMETRIZABLES)
+  @Get('conceptos-nomina')
+  @ApiHeader({ name: 'x-empresa-id', required: false })
+  @ApiOperation({ summary: 'Listar conceptos de nómina (devengos y deducciones) configurables con conteo de uso' })
+  async listarConceptosNomina(@Headers('x-empresa-id') empresaId?: string) {
+    return await this.parametrosService.listarConceptosNomina(empresaId);
+  }
+
+  @Post('conceptos-nomina')
+  @ApiOperation({ summary: 'Crear nuevo concepto parametrizable de nómina' })
+  async crearConceptoNomina(@Body() dto: CreateConceptoNominaDto) {
+    return await this.parametrosService.crearConceptoNomina(dto);
+  }
+
+  // 16. TIPOS DE CONTRATO LABORAL (REGLAS PARAMETRIZABLES)
+  @Get('tipos-contrato-nomina')
+  @ApiHeader({ name: 'x-empresa-id', required: false })
+  @ApiOperation({ summary: 'Listar tipos de contrato laboral y sus reglas de liquidación configurables' })
+  async listarTiposContratoNomina(@Headers('x-empresa-id') empresaId?: string) {
+    return await this.parametrosService.listarTiposContratoNomina(empresaId);
+  }
+
+  @Post('tipos-contrato-nomina')
+  @ApiOperation({ summary: 'Crear nuevo tipo de contrato laboral parametrizable' })
+  async crearTipoContratoNomina(@Body() dto: CreateTipoContratoNominaDto) {
+    return await this.parametrosService.crearTipoContratoNomina(dto);
   }
 
   // ACTUALIZACIÓN DE PARÁMETROS MAESTROS

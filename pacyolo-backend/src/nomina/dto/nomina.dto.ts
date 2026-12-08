@@ -15,7 +15,7 @@ import {
 } from 'class-validator';
 import { Type } from 'class-transformer';
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
-import { NivelRiesgoArl, TipoContratoLaboral } from '../entities/nomina-maestros.entity.js';
+import { NivelRiesgoArl } from '../entities/nomina-maestros.entity.js';
 import { FrecuenciaNomina } from '../entities/nomina-liquidacion.entity.js';
 
 export class UpsertParametroNominaDto {
@@ -49,10 +49,84 @@ export class UpsertParametroNominaDto {
   @IsBoolean()
   aplica_exoneracion_art_114_1?: boolean;
 
+  @ApiPropertyOptional({ example: 220 })
+  @IsOptional()
+  @IsNumber()
+  @Min(160)
+  @Max(260)
+  horas_mensuales_jornada?: number;
+
+  @ApiPropertyOptional({ example: 40 })
+  @IsOptional()
+  @IsNumber()
+  @Min(0)
+  @Max(100)
+  porcentaje_limite_no_salarial?: number;
+
+  @ApiPropertyOptional({ example: 25 })
+  @IsOptional()
+  @IsNumber()
+  @Min(1)
+  @Max(100)
+  tope_ibc_smmlv?: number;
+
+  @ApiPropertyOptional({ example: 30 })
+  @IsOptional()
+  @IsInt()
+  @Min(28)
+  @Max(31)
+  dias_mes_comercial?: number;
+
+  @ApiPropertyOptional({ example: 4 })
+  @IsOptional()
+  @IsNumber()
+  @Min(0)
+  porcentaje_salud_empleado?: number;
+
+  @ApiPropertyOptional({ example: 4 })
+  @IsOptional()
+  @IsNumber()
+  @Min(0)
+  porcentaje_pension_empleado?: number;
+
+  @ApiPropertyOptional({ example: 12 })
+  @IsOptional()
+  @IsNumber()
+  @Min(0)
+  porcentaje_pension_empleador?: number;
+
+  @ApiPropertyOptional({ example: 4 })
+  @IsOptional()
+  @IsNumber()
+  @Min(0)
+  porcentaje_caja?: number;
+
+  @ApiPropertyOptional({ example: 2 })
+  @IsOptional()
+  @IsNumber()
+  @Min(0)
+  porcentaje_sena?: number;
+
+  @ApiPropertyOptional({ example: 3 })
+  @IsOptional()
+  @IsNumber()
+  @Min(0)
+  porcentaje_icbf?: number;
+
   @ApiPropertyOptional()
   @IsOptional()
   @IsUUID()
   cuenta_sueldos_gasto_id?: string;
+
+  @ApiPropertyOptional()
+  @IsOptional()
+  @IsUUID()
+  cuenta_gasto_ventas_id?: string;
+
+  @ApiPropertyOptional()
+  @IsOptional()
+  @IsUUID()
+  cuenta_costo_operacion_id?: string;
 
   @ApiPropertyOptional()
   @IsOptional()
@@ -104,9 +178,15 @@ export class CreateNominaContratoDto {
   @IsNotEmpty()
   codigo_contrato: string;
 
-  @ApiProperty({ enum: TipoContratoLaboral })
-  @IsEnum(TipoContratoLaboral)
-  tipo_contrato: TipoContratoLaboral;
+  @ApiProperty({ example: 'TERMINO_INDEFINIDO' })
+  @IsString()
+  @IsNotEmpty()
+  tipo_contrato: string;
+
+  @ApiPropertyOptional()
+  @IsOptional()
+  @IsUUID()
+  tipo_contrato_config_id?: string;
 
   @ApiProperty({ example: 'Contador General' })
   @IsString()
@@ -157,10 +237,127 @@ export class CreateNominaContratoDto {
   @IsDateString()
   fecha_ingreso: string;
 
+  @ApiPropertyOptional({ example: '2026-12-31' })
+  @IsOptional()
+  @IsDateString()
+  fecha_fin_contrato?: string;
+
   @ApiPropertyOptional()
   @IsOptional()
   @IsUUID()
   centro_costo_id?: string;
+
+  @ApiPropertyOptional({ example: 'ADMIN', description: 'ADMIN | VENTAS | OPERACION' })
+  @IsOptional()
+  @IsString()
+  area_contable?: string;
+
+  @ApiPropertyOptional({ example: 'PRODUCTIVA', description: 'LECTIVA | PRODUCTIVA' })
+  @IsOptional()
+  @IsString()
+  etapa_aprendizaje?: string;
+}
+
+export class UpdateNominaContratoDto {
+  @ApiPropertyOptional()
+  @IsOptional()
+  @IsString()
+  tipo_contrato?: string;
+
+  @ApiPropertyOptional()
+  @IsOptional()
+  @IsUUID()
+  tipo_contrato_config_id?: string;
+
+  @ApiPropertyOptional()
+  @IsOptional()
+  @IsString()
+  cargo?: string;
+
+  @ApiPropertyOptional()
+  @IsOptional()
+  @IsNumber()
+  @Min(1)
+  salario_basico?: number;
+
+  @ApiPropertyOptional()
+  @IsOptional()
+  @IsBoolean()
+  es_salario_integral?: boolean;
+
+  @ApiPropertyOptional()
+  @IsOptional()
+  @IsBoolean()
+  aplica_auxilio_transporte?: boolean;
+
+  @ApiPropertyOptional({ enum: NivelRiesgoArl })
+  @IsOptional()
+  @IsEnum(NivelRiesgoArl)
+  nivel_riesgo_arl?: NivelRiesgoArl;
+
+  @ApiPropertyOptional()
+  @IsOptional()
+  @IsString()
+  eps_nombre?: string;
+
+  @ApiPropertyOptional()
+  @IsOptional()
+  @IsString()
+  afp_nombre?: string;
+
+  @ApiPropertyOptional()
+  @IsOptional()
+  @IsString()
+  arl_nombre?: string;
+
+  @ApiPropertyOptional()
+  @IsOptional()
+  @IsString()
+  caja_compensacion_nombre?: string;
+
+  @ApiPropertyOptional()
+  @IsOptional()
+  @IsDateString()
+  fecha_fin_contrato?: string;
+
+  @ApiPropertyOptional()
+  @IsOptional()
+  @IsUUID()
+  centro_costo_id?: string;
+
+  @ApiPropertyOptional()
+  @IsOptional()
+  @IsString()
+  area_contable?: string;
+
+  @ApiPropertyOptional()
+  @IsOptional()
+  @IsString()
+  etapa_aprendizaje?: string;
+}
+
+export class NovedadConceptoInputDto {
+  @ApiPropertyOptional()
+  @IsOptional()
+  @IsUUID()
+  concepto_id?: string;
+
+  @ApiProperty({ example: 'HED' })
+  @IsString()
+  @IsNotEmpty()
+  codigo_concepto: string;
+
+  @ApiPropertyOptional({ example: 4, description: 'Cantidad (ej. horas cuando el concepto es HORAS_FACTOR)' })
+  @IsOptional()
+  @IsNumber()
+  @Min(0)
+  cantidad?: number;
+
+  @ApiPropertyOptional({ example: 150000, description: 'Valor directo cuando el concepto es VALOR_FIJO' })
+  @IsOptional()
+  @IsNumber()
+  @Min(0)
+  valor?: number;
 }
 
 export class NovedadEmpleadoDto {
@@ -203,6 +400,13 @@ export class NovedadEmpleadoDto {
   @IsNumber()
   @Min(0)
   otras_deducciones?: number;
+
+  @ApiPropertyOptional({ type: [NovedadConceptoInputDto] })
+  @IsOptional()
+  @IsArray()
+  @ValidateNested({ each: true })
+  @Type(() => NovedadConceptoInputDto)
+  novedades_conceptos?: NovedadConceptoInputDto[];
 }
 
 export class LiquidarNominaDto {

@@ -197,4 +197,114 @@ describe('NominaService & Motor de Cálculo UGPP/DIAN (Sprint 13)', () => {
     const sumCred = Number(lineas.reduce((a: number, l: any) => a + l.credito, 0).toFixed(2));
     expect(sumDeb).toBe(sumCred);
   });
+
+  it('debe liquidar conceptos parametrizados (horas Ley 2101 + regla 40% Ley 1393 + tope 25 SMMLV) y respetar tipos de contrato configurables', () => {
+    const contrato: any = {
+      salario_basico: 2200000,
+      es_salario_integral: false,
+      aplica_auxilio_transporte: false,
+      tipo_contrato: 'TERMINO_INDEFINIDO',
+      nivel_riesgo_arl: NivelRiesgoArl.I,
+    };
+    const paramExtendido = {
+      ...param2026,
+      horas_mensuales_jornada: 220,
+      porcentaje_limite_no_salarial: 40,
+      tope_ibc_smmlv: 25,
+    };
+    const conceptosCatalogo: any[] = [
+      {
+        id: 'c-hed',
+        codigo: 'HED',
+        nombre: 'Hora Extra Diurna',
+        naturaleza: 'DEVENGO',
+        categoria_dian: 'HORA_EXTRA',
+        modo_calculo: 'HORAS_FACTOR',
+        factor_porcentaje: 1.25,
+        es_constitutivo_salario: true,
+        afecta_ibc: true,
+        afecta_prestaciones: true,
+      },
+      {
+        id: 'c-bono-ns',
+        codigo: 'BONO_NO_SALARIAL',
+        nombre: 'Bono No Salarial Art 128',
+        naturaleza: 'DEVENGO',
+        categoria_dian: 'BONIFICACION',
+        modo_calculo: 'VALOR_FIJO',
+        factor_porcentaje: 1,
+        es_constitutivo_salario: false,
+        afecta_ibc: false,
+        afecta_prestaciones: false,
+      },
+    ];
+
+    const res = liquidarDetalleEmpleado(
+      contrato,
+      paramExtendido,
+      {
+        dias_trabajados: 30,
+        novedades_conceptos: [
+          { codigo_concepto: 'HED', cantidad: 4 },
+          { codigo_concepto: 'BONO_NO_SALARIAL', valor: 2000000 },
+        ],
+      },
+      { conceptosCatalogo },
+    );
+
+    // Hora ordinaria = 2.200.000 / 220 = 10.000; 4 HED * 1.25 = 50.000
+    expect(res.horas_extras_diurnas_valor).toBe(50000);
+    expect(res.otros_devengos_no_salariales).toBe(2000000);
+    // Total remuneracion = 2.250.000 + 2.000.000 = 4.250.000; 40% = 1.700.000 -> exceso = 300.000
+    expect(res.exceso_40_ley_1393).toBe(300000);
+    expect(res.ibc_seguridad_social).toBe(2550000);
+    expect(res.conceptos_calculados.some((x) => x.codigo_concepto === 'BONO_NO_SALARIAL')).toBe(true);
+  });
+
+  it('debe validar piso 13 SMMLV al crear o actualizar contrato Salario Integral', async () => {
+    const mockParamRepo: any = {
+      findOne: vi.fn().mockResolvedValue({ ...param2026 }),
+      create: vi.fn((d: any) => d),
+    };
+    const mockContratoRepo: any = {
+      findOne: vi.fn().mockResolvedValue(null),
+      create: vi.fn((d: any) => d),
+      save: vi.fn(async (d: any) => d),
+    };
+    const mockTipoContratoRepo: any = {
+      findOne: vi.fn().mockResolvedValue({
+        id: 'tc-int',
+        codigo: 'SALARIO_INTEGRAL',
+        salario_minimo_smmlv: 13,
+        es_salario_integral_defecto: true,
+        aplica_auxilio_transporte: false,
+      }),
+    };
+
+    const service = new NominaService(
+      mockParamRepo,
+      mockContratoRepo,
+      {} as any,
+      {} as any,
+      {} as any,
+      {} as any,
+      {} as any,
+      { registrarLog: vi.fn() } as any,
+      undefined,
+      undefined,
+      mockTipoContratoRepo,
+    );
+
+    await expect(
+      service.crearContrato({
+        empresa_id: 'emp-1',
+        tercero_id: 'ter-1',
+        codigo_contrato: 'CTR-INT',
+        tipo_contrato: 'SALARIO_INTEGRAL',
+        cargo: 'Gerente',
+        salario_basico: 5000000,
+        fecha_ingreso: '2026-01-01',
+      }),
+    ).rejects.toThrow('13 SMMLV');
+  });
 });

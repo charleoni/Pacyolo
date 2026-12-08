@@ -16,6 +16,14 @@ import { TipoMovimiento } from './entities/tipo-movimiento.entity.js';
 import { CategoriaActivoFijo } from './entities/categoria-activo-fijo.entity.js';
 import { UbicacionActivoFijo } from './entities/ubicacion-activo-fijo.entity.js';
 import { ActivoFijo } from '../activos-fijos/entities/activo-fijo.entity.js';
+import { NominaConcepto } from './entities/nomina-concepto.entity.js';
+import { NominaTipoContratoConfig } from './entities/nomina-tipo-contrato-config.entity.js';
+import { NominaContrato } from '../nomina/entities/nomina-maestros.entity.js';
+import { NominaDetalleConcepto } from '../nomina/entities/nomina-liquidacion.entity.js';
+import {
+  NOMINA_CONCEPTOS_SEED,
+  NOMINA_TIPOS_CONTRATO_SEED,
+} from './seeds/nomina-parametros.seed.js';
 import { Tercero } from '../terceros/entities/tercero.entity.js';
 import { Asiento } from '../asientos/entities/asiento.entity.js';
 import { PagoCxp } from '../cxp/entities/pago-cxp.entity.js';
@@ -32,6 +40,8 @@ import {
   CreateTipoMovimientoDto,
   CreateCategoriaActivoDto,
   CreateUbicacionActivoDto,
+  CreateConceptoNominaDto,
+  CreateTipoContratoNominaDto,
   UpdateParametroDto,
 } from './dto/parametro.dto.js';
 
@@ -72,6 +82,12 @@ export class ParametrosService {
     @Optional()
     @InjectRepository(UbicacionActivoFijo)
     private readonly ubicacionActivoRepo?: Repository<UbicacionActivoFijo>,
+    @Optional()
+    @InjectRepository(NominaConcepto)
+    private readonly nominaConceptoRepo?: Repository<NominaConcepto>,
+    @Optional()
+    @InjectRepository(NominaTipoContratoConfig)
+    private readonly nominaTipoContratoRepo?: Repository<NominaTipoContratoConfig>,
   ) {}
 
   /**
@@ -398,7 +414,38 @@ export class ParametrosService {
     // 13 & 14. Categorías y Ubicaciones Físicas de Activos Fijos (NIC 16)
     await this.sembrarSemillasActivosFijos();
 
-    this.logger.log('🌱 Catálogos de tablas maestras oficiales DIAN, geografía DANE, inventarios y activos fijos sembrados con éxito.');
+    // 15 & 16. Conceptos y Tipos de Contrato de Nómina Electrónica
+    await this.sembrarSemillasNomina();
+
+    this.logger.log('🌱 Catálogos de tablas maestras oficiales DIAN, geografía DANE, inventarios, activos fijos y nómina sembrados con éxito.');
+  }
+
+  async sembrarSemillasNomina(): Promise<void> {
+    if (this.nominaConceptoRepo) {
+      for (const c of NOMINA_CONCEPTOS_SEED) {
+        const existe = await this.nominaConceptoRepo.findOne({
+          where: { codigo: c.codigo, empresa_id: IsNull() },
+        });
+        if (!existe) {
+          await this.nominaConceptoRepo.save(
+            this.nominaConceptoRepo.create({ ...c, empresa_id: null, es_sistema: true, activo: true }),
+          );
+        }
+      }
+    }
+
+    if (this.nominaTipoContratoRepo) {
+      for (const tc of NOMINA_TIPOS_CONTRATO_SEED) {
+        const existe = await this.nominaTipoContratoRepo.findOne({
+          where: { codigo: tc.codigo, empresa_id: IsNull() },
+        });
+        if (!existe) {
+          await this.nominaTipoContratoRepo.save(
+            this.nominaTipoContratoRepo.create({ ...tc, empresa_id: null, es_sistema: true, activo: true }),
+          );
+        }
+      }
+    }
   }
 
   async sembrarSemillasActivosFijos(): Promise<void> {
@@ -595,6 +642,49 @@ export class ParametrosService {
             map.set(String(r.ubicacion_id), (map.get(String(r.ubicacion_id)) || 0) + c);
           } else if (r.ubicacion_fisica) {
             const key = `UBI:${String(r.ubicacion_fisica).trim().toUpperCase()}`;
+            map.set(key, (map.get(key) || 0) + c);
+          }
+        }
+      } else if (normCat === 'conceptos-nomina') {
+        const qb = this.dataSource
+          .getRepository(NominaDetalleConcepto)
+          .createQueryBuilder('dc')
+          .innerJoin('dc.detalle', 'det')
+          .innerJoin('det.periodo', 'per')
+          .select('dc.concepto_id', 'concepto_id')
+          .addSelect('dc.codigo_concepto', 'codigo')
+          .addSelect('COUNT(*)::int', 'conteo')
+          .groupBy('dc.concepto_id')
+          .addGroupBy('dc.codigo_concepto');
+        if (empresaId) qb.where('per.empresa_id = :empresaId', { empresaId });
+        const rows = await qb.getRawMany();
+        for (const r of rows) {
+          const c = Number(r.conteo || 0);
+          if (r.concepto_id) {
+            map.set(String(r.concepto_id), (map.get(String(r.concepto_id)) || 0) + c);
+          }
+          if (r.codigo) {
+            const key = String(r.codigo).trim().toUpperCase();
+            map.set(key, (map.get(key) || 0) + c);
+          }
+        }
+      } else if (normCat === 'tipos-contrato-nomina') {
+        const qb = this.dataSource
+          .getRepository(NominaContrato)
+          .createQueryBuilder('nc')
+          .select('nc.tipo_contrato_config_id', 'config_id')
+          .addSelect('nc.tipo_contrato', 'codigo')
+          .addSelect('COUNT(*)::int', 'conteo')
+          .groupBy('nc.tipo_contrato_config_id')
+          .addGroupBy('nc.tipo_contrato');
+        if (empresaId) qb.where('nc.empresa_id = :empresaId', { empresaId });
+        const rows = await qb.getRawMany();
+        for (const r of rows) {
+          const c = Number(r.conteo || 0);
+          if (r.config_id) {
+            map.set(String(r.config_id), (map.get(String(r.config_id)) || 0) + c);
+          } else if (r.codigo) {
+            const key = String(r.codigo).trim().toUpperCase();
             map.set(key, (map.get(key) || 0) + c);
           }
         }
@@ -1061,10 +1151,115 @@ export class ParametrosService {
         (codigoUbiKey !== nombreKey ? conteos.get(codigoUbiKey) || 0 : 0)
       );
     }
-    if (normCat === 'categorias-activos') {
+    if (normCat === 'categorias-activos' || normCat === 'conceptos-nomina' || normCat === 'tipos-contrato-nomina') {
       return (conteos.get(entidad.id) || 0) + (conteos.get(codigoKey) || 0);
     }
     return conteos.get(codigoKey) || conteos.get(entidad.codigo) || 0;
+  }
+
+  // ==========================================
+  // 15. CONCEPTOS DE NÓMINA PARAMETRIZABLES
+  // ==========================================
+  async listarConceptosNomina(empresaId?: string): Promise<any[]> {
+    if (!this.nominaConceptoRepo) return [];
+    const total = await this.nominaConceptoRepo.count();
+    if (total === 0) {
+      await this.sembrarSemillasNomina();
+    }
+
+    const qb = this.nominaConceptoRepo.createQueryBuilder('c');
+    if (empresaId) {
+      qb.where('c.empresa_id = :empresaId OR c.empresa_id IS NULL', { empresaId });
+    } else {
+      qb.where('c.empresa_id IS NULL');
+    }
+    const items = await qb
+      .orderBy('c.naturaleza', 'ASC')
+      .addOrderBy('c.es_sistema', 'DESC')
+      .addOrderBy('c.codigo', 'ASC')
+      .getMany();
+    const conteos = await this.consultarConteosUso('conceptos-nomina', empresaId);
+    return items.map((item) => {
+      const conteo = this.calcularConteoEntidad('conceptos-nomina', item, conteos);
+      return { ...item, conteo_usos: conteo, en_uso: conteo > 0 };
+    });
+  }
+
+  async crearConceptoNomina(dto: CreateConceptoNominaDto): Promise<NominaConcepto> {
+    if (!this.nominaConceptoRepo) {
+      throw new BadRequestException('Repositorio de conceptos de nómina no disponible.');
+    }
+    const codigoNorm = dto.codigo.trim().toUpperCase();
+    const existe = await this.nominaConceptoRepo.findOne({
+      where: { codigo: codigoNorm, empresa_id: dto.empresa_id ? dto.empresa_id : IsNull() },
+    });
+    if (existe) {
+      throw new ConflictException(`El concepto de nómina con código '${codigoNorm}' ya existe.`);
+    }
+    return await this.nominaConceptoRepo.save(
+      this.nominaConceptoRepo.create({
+        ...dto,
+        codigo: codigoNorm,
+        nombre: dto.nombre.trim(),
+        naturaleza: dto.naturaleza.trim().toUpperCase(),
+        categoria_dian: dto.categoria_dian?.trim().toUpperCase() || 'OTRO',
+        modo_calculo: dto.modo_calculo?.trim().toUpperCase() || 'VALOR_FIJO',
+        factor_porcentaje: dto.factor_porcentaje ?? 1,
+        empresa_id: dto.empresa_id || null,
+        activo: dto.activo ?? true,
+        es_sistema: false,
+      }),
+    );
+  }
+
+  // ==========================================
+  // 16. TIPOS DE CONTRATO LABORAL PARAMETRIZABLES
+  // ==========================================
+  async listarTiposContratoNomina(empresaId?: string): Promise<any[]> {
+    if (!this.nominaTipoContratoRepo) return [];
+    const total = await this.nominaTipoContratoRepo.count();
+    if (total === 0) {
+      await this.sembrarSemillasNomina();
+    }
+
+    const qb = this.nominaTipoContratoRepo.createQueryBuilder('tc');
+    if (empresaId) {
+      qb.where('tc.empresa_id = :empresaId OR tc.empresa_id IS NULL', { empresaId });
+    } else {
+      qb.where('tc.empresa_id IS NULL');
+    }
+    const items = await qb
+      .orderBy('tc.es_sistema', 'DESC')
+      .addOrderBy('tc.codigo', 'ASC')
+      .getMany();
+    const conteos = await this.consultarConteosUso('tipos-contrato-nomina', empresaId);
+    return items.map((item) => {
+      const conteo = this.calcularConteoEntidad('tipos-contrato-nomina', item, conteos);
+      return { ...item, conteo_usos: conteo, en_uso: conteo > 0 };
+    });
+  }
+
+  async crearTipoContratoNomina(dto: CreateTipoContratoNominaDto): Promise<NominaTipoContratoConfig> {
+    if (!this.nominaTipoContratoRepo) {
+      throw new BadRequestException('Repositorio de tipos de contrato no disponible.');
+    }
+    const codigoNorm = dto.codigo.trim().toUpperCase();
+    const existe = await this.nominaTipoContratoRepo.findOne({
+      where: { codigo: codigoNorm, empresa_id: dto.empresa_id ? dto.empresa_id : IsNull() },
+    });
+    if (existe) {
+      throw new ConflictException(`El tipo de contrato con código '${codigoNorm}' ya existe.`);
+    }
+    return await this.nominaTipoContratoRepo.save(
+      this.nominaTipoContratoRepo.create({
+        ...dto,
+        codigo: codigoNorm,
+        nombre: dto.nombre.trim(),
+        empresa_id: dto.empresa_id || null,
+        activo: dto.activo ?? true,
+        es_sistema: false,
+      }),
+    );
   }
 
   private obtenerRepositorioCatalogo(catalogo: string, incluirGeograficos = true): Repository<any> {
@@ -1100,6 +1295,12 @@ export class ParametrosService {
         break;
       case 'ubicaciones-activos':
         if (this.ubicacionActivoRepo) return this.ubicacionActivoRepo;
+        break;
+      case 'conceptos-nomina':
+        if (this.nominaConceptoRepo) return this.nominaConceptoRepo;
+        break;
+      case 'tipos-contrato-nomina':
+        if (this.nominaTipoContratoRepo) return this.nominaTipoContratoRepo;
         break;
     }
     throw new BadRequestException(`Catálogo desconocido o no disponible: '${catalogo}'`);
@@ -1217,6 +1418,36 @@ export class ParametrosService {
     }
     if (dto.vida_util_sugerida_meses !== undefined) {
       entidad.vida_util_sugerida_meses = dto.vida_util_sugerida_meses ?? null;
+    }
+
+    const camposNominaDirectos = [
+      'categoria_dian',
+      'modo_calculo',
+      'factor_porcentaje',
+      'es_constitutivo_salario',
+      'afecta_ibc',
+      'afecta_retefuente',
+      'afecta_prestaciones',
+      'cuenta_puc_codigo',
+      'aplica_auxilio_transporte',
+      'aplica_prestaciones_sociales',
+      'aplica_vacaciones',
+      'cotiza_salud_empleado',
+      'cotiza_pension_empleado',
+      'cotiza_pension_empleador',
+      'cotiza_parafiscales',
+      'cotiza_arl',
+      'porcentaje_salud_empleador',
+      'factor_ibc_porcentaje',
+      'salario_minimo_smmlv',
+      'es_salario_integral_defecto',
+      'requiere_fecha_fin',
+    ] as const;
+
+    for (const campo of camposNominaDirectos) {
+      if ((dto as any)[campo] !== undefined) {
+        (entidad as any)[campo] = (dto as any)[campo];
+      }
     }
 
     const guardado = await repo.save(entidad);

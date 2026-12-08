@@ -40,8 +40,44 @@ export class NominaParametroAnual {
   @Column({ type: 'boolean', default: true })
   aplica_exoneracion_art_114_1: boolean;
 
+  @Column({ type: 'decimal', precision: 6, scale: 2, default: 220 })
+  horas_mensuales_jornada: number; // Ley 2101 de 2021 (configurable: 240/230/220/210)
+
+  @Column({ type: 'decimal', precision: 5, scale: 2, default: 40 })
+  porcentaje_limite_no_salarial: number; // Ley 1393 de 2010 (40% del total remuneración)
+
+  @Column({ type: 'decimal', precision: 5, scale: 2, default: 25 })
+  tope_ibc_smmlv: number; // Tope máximo IBC Seguridad Social (25 SMMLV)
+
+  @Column({ type: 'int', default: 30 })
+  dias_mes_comercial: number;
+
+  @Column({ type: 'decimal', precision: 5, scale: 2, default: 4 })
+  porcentaje_salud_empleado: number;
+
+  @Column({ type: 'decimal', precision: 5, scale: 2, default: 4 })
+  porcentaje_pension_empleado: number;
+
+  @Column({ type: 'decimal', precision: 5, scale: 2, default: 12 })
+  porcentaje_pension_empleador: number;
+
+  @Column({ type: 'decimal', precision: 5, scale: 2, default: 4 })
+  porcentaje_caja: number;
+
+  @Column({ type: 'decimal', precision: 5, scale: 2, default: 2 })
+  porcentaje_sena: number;
+
+  @Column({ type: 'decimal', precision: 5, scale: 2, default: 3 })
+  porcentaje_icbf: number;
+
   @Column({ type: 'uuid', nullable: true })
   cuenta_sueldos_gasto_id?: string | null; // 510506
+
+  @Column({ type: 'uuid', nullable: true })
+  cuenta_gasto_ventas_id?: string | null; // 520506
+
+  @Column({ type: 'uuid', nullable: true })
+  cuenta_costo_operacion_id?: string | null; // 720506
 
   @Column({ type: 'uuid', nullable: true })
   cuenta_aux_transporte_gasto_id?: string | null; // 510527
@@ -117,8 +153,11 @@ export class NominaContrato {
   @Column({ type: 'varchar', length: 40 })
   codigo_contrato: string;
 
-  @Column({ type: 'enum', enum: TipoContratoLaboral, default: TipoContratoLaboral.TERMINO_INDEFINIDO })
-  tipo_contrato: TipoContratoLaboral;
+  @Column({ type: 'varchar', length: 40, default: TipoContratoLaboral.TERMINO_INDEFINIDO })
+  tipo_contrato: string;
+
+  @Column({ type: 'uuid', nullable: true })
+  tipo_contrato_config_id?: string | null;
 
   @Column({ type: 'varchar', length: 120 })
   cargo: string;
@@ -151,10 +190,19 @@ export class NominaContrato {
   fecha_ingreso: Date;
 
   @Column({ type: 'date', nullable: true })
+  fecha_fin_contrato?: Date | null;
+
+  @Column({ type: 'date', nullable: true })
   fecha_retiro?: Date | null;
 
   @Column({ type: 'uuid', nullable: true })
   centro_costo_id?: string | null;
+
+  @Column({ type: 'varchar', length: 20, default: 'ADMIN' })
+  area_contable: string; // ADMIN (5105) | VENTAS (5205) | OPERACION (7205)
+
+  @Column({ type: 'varchar', length: 20, nullable: true })
+  etapa_aprendizaje?: string | null; // LECTIVA | PRODUCTIVA (solo aprendizaje)
 
   @Column({ type: 'enum', enum: EstadoContratoLaboral, default: EstadoContratoLaboral.ACTIVO })
   estado: EstadoContratoLaboral;

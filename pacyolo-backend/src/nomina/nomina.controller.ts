@@ -3,6 +3,7 @@ import {
   Get,
   Post,
   Put,
+  Patch,
   Body,
   Param,
   Query,
@@ -20,6 +21,7 @@ import { NominaService } from './nomina.service.js';
 import {
   UpsertParametroNominaDto,
   CreateNominaContratoDto,
+  UpdateNominaContratoDto,
   LiquidarNominaDto,
   PagarNominaDto,
   LiquidarDefinitivaContratoDto,
@@ -70,6 +72,19 @@ export class NominaController {
   @ApiOperation({ summary: 'Crear contrato laboral vinculado al Maestro de Terceros' })
   async crearContrato(@Request() req: any, @Body() dto: CreateNominaContratoDto) {
     return await this.nominaService.crearContrato(dto, req.user);
+  }
+
+  @Patch('contratos/:id')
+  @Roles(RolUsuario.SUPER_ADMIN, RolUsuario.ADMIN_EMPRESA, RolUsuario.CONTADOR_LIDER, RolUsuario.AUXILIAR_CONTABLE)
+  @ApiOperation({ summary: 'Actualizar condiciones salariales, tipo de contrato, área o entidades SS de un contrato' })
+  async actualizarContrato(
+    @Request() req: any,
+    @Param('id', ParseUUIDPipe) id: string,
+    @Body() dto: UpdateNominaContratoDto,
+    @Query('empresa_id') empresaIdQuery?: string,
+  ) {
+    const empresaId = this.resolverEmpresaId(req, empresaIdQuery);
+    return await this.nominaService.actualizarContrato(empresaId, id, dto, req.user);
   }
 
   @Get('periodos')
