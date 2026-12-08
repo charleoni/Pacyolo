@@ -6,6 +6,7 @@ import { TipoDeclaracionTributaria } from './entities/tributario.entity.js';
 describe('TributarioModule — Declaraciones, Renta TTD, Exógena DIAN & Certificados (Sprint 14)', () => {
   let declaracionesService: DeclaracionesService;
   let exogenaService: ExogenaCertificadosService;
+  let spyQb: any;
 
   beforeEach(() => {
     const mockDeclRepo: any = {
@@ -63,6 +64,7 @@ describe('TributarioModule — Declaraciones, Renta TTD, Exógena DIAN & Certifi
       create: vi.fn(async (dto: any) => ({ id: 'aju-trib-1', numero_comprobante: 'AJU-000090', ...dto })),
     };
     const mockAuditoriaService: any = { registrarLog: vi.fn().mockResolvedValue(null) };
+    spyQb = mockQb;
 
     declaracionesService = new DeclaracionesService(
       mockDeclRepo,
@@ -119,5 +121,12 @@ describe('TributarioModule — Declaraciones, Renta TTD, Exógena DIAN & Certifi
     const cert = await exogenaService.generarCertificadoRetencion('emp-1', 'ter-1', 2026, 'RETEFUENTE');
     expect(cert.certificado).toBe('CERTIFICADO_RETEFUENTE');
     expect(cert.sujeto_retenido.numero_identificacion).toBe('900111222');
+  });
+
+  it('debe excluir nóminas en estado ANULADA al generar Formato 2276 y Formulario 220', async () => {
+    await exogenaService.generarExogena('emp-1', 2026, '2276', 0);
+    await exogenaService.generarFormulario220('emp-1', 'ter-1', 2026);
+    const andWhereCalls = spyQb.andWhere.mock.calls.map((c: any[]) => c[0]);
+    expect(andWhereCalls.filter((sql: string) => sql === "per.estado <> 'ANULADA'").length).toBe(2);
   });
 });

@@ -67,16 +67,28 @@ export class CxpService {
       );
     }
 
-    const reglasACalcular =
+    const reglasACalcularRaw =
       dto.reglas_impuestos_codigos ?? plantilla.reglas_impuestos_codigos ?? [];
+    const tieneIvaExplicito = dto.iva_explicito !== undefined && dto.iva_explicito !== null;
+    const reglasACalcular = tieneIvaExplicito
+      ? reglasACalcularRaw.filter((r) => !String(r).toUpperCase().startsWith('IVA'))
+      : reglasACalcularRaw;
 
-    // Calcular impuestos y retenciones
+    // Calcular impuestos y retenciones con perfil tributario del tercero y UVT del año
     const calculo = await this.impuestosService.calcularImpuestos({
       empresa_id: dto.empresa_id,
       tipo_operacion: TipoOperacionTributaria.COMPRA_GASTO,
       subtotal: dto.subtotal,
+      tercero_id: dto.tercero_id,
+      anio_fiscal: dto.fecha_emision ? new Date(dto.fecha_emision).getFullYear() : undefined,
+      ...(tieneIvaExplicito ? { iva_operacion: Number(dto.iva_explicito) } : {}),
       reglas: reglasACalcular.map((r) => ({ regla_id_o_codigo: r })),
     });
+
+    const ivaFinal = tieneIvaExplicito ? Number(Number(dto.iva_explicito).toFixed(2)) : calculo.total_iva;
+    const montoTotalFinal = Number(
+      (Number(dto.subtotal) + ivaFinal - calculo.total_retenciones).toFixed(2),
+    );
 
     // Ensamblar líneas contables de partida doble
     const lineas: CreateAsientoLineaDto[] = [];
@@ -87,10 +99,29 @@ export class CxpService {
       tercero_id: dto.tercero_id,
       debito: Number(dto.subtotal),
       credito: 0,
-      base_impuesto: 0,
+      base_impuesto: Number(dto.subtotal),
       glosa_detalle: `${plantilla.nombre} - Fac ${dto.numero_factura_proveedor}`,
       documento_referencia: dto.numero_factura_proveedor,
     });
+
+    // 1b. Si vino IVA explícito por tarifas mixtas desde Compras/Inventarios, debitar 2408 con su base
+    if (tieneIvaExplicito && ivaFinal > 0) {
+      const ctaIvaDesc =
+        (await this.pucRepo.findOne({ where: { empresa_id: dto.empresa_id, codigo: '240802', permite_movimiento: true } })) ||
+        (await this.pucRepo.findOne({ where: { empresa_id: dto.empresa_id, codigo: '240801', permite_movimiento: true } })) ||
+        (await this.pucRepo.findOne({ where: { empresa_id: dto.empresa_id, codigo: '2408', permite_movimiento: true } }));
+      if (ctaIvaDesc) {
+        lineas.push({
+          cuenta_id: ctaIvaDesc.id,
+          tercero_id: dto.tercero_id,
+          debito: ivaFinal,
+          credito: 0,
+          base_impuesto: Number(dto.subtotal),
+          glosa_detalle: `IVA Descontable real artículos - Fac ${dto.numero_factura_proveedor}`,
+          documento_referencia: dto.numero_factura_proveedor,
+        });
+      }
+    }
 
     // 2. Líneas de Impuestos sugeridas (IVA descontable Débito, Retenciones Crédito)
     for (const lineaImp of calculo.lineas_asiento_sugeridas) {
@@ -110,7 +141,7 @@ export class CxpService {
       cuenta_id: plantilla.cuenta_credito_id,
       tercero_id: dto.tercero_id,
       debito: 0,
-      credito: calculo.total_neto,
+      credito: montoTotalFinal,
       base_impuesto: 0,
       glosa_detalle: `CxP Proveedor - Fac ${dto.numero_factura_proveedor}`,
       documento_referencia: dto.numero_factura_proveedor,
@@ -141,10 +172,10 @@ export class CxpService {
       fecha_emision: dto.fecha_emision,
       fecha_vencimiento: dto.fecha_vencimiento,
       subtotal: dto.subtotal,
-      total_iva: calculo.total_iva,
+      total_iva: ivaFinal,
       total_retenciones: calculo.total_retenciones,
-      monto_total: calculo.total_neto,
-      saldo_pendiente: calculo.total_neto,
+      monto_total: montoTotalFinal,
+      saldo_pendiente: montoTotalFinal,
       estado: EstadoCuentaPorPagar.PENDIENTE,
       glosa: dto.glosa || `Factura ${dto.numero_factura_proveedor}`,
     });

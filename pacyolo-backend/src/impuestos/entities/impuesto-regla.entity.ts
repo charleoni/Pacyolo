@@ -50,7 +50,10 @@ export class ImpuestoRegla {
   porcentaje: number; // Ej: 2.5000 para 2.5%, 19.0000 para 19%, 0.9660 para ReteICA 9.66x1000
 
   @Column({ type: 'decimal', precision: 16, scale: 2, default: 0 })
-  base_minima: number; // En pesos colombianos (COP). Ej: 1270000 para compras declarantes
+  base_minima: number; // En pesos colombianos (COP). Se recalcula si uvt_base_minima > 0
+
+  @Column({ type: 'decimal', precision: 10, scale: 2, default: 0 })
+  uvt_base_minima: number; // Tope dinámico en UVT (ej: 27 Compras, 4 Servicios, 0 Honorarios)
 
   @Column({ type: 'uuid' })
   @Index()

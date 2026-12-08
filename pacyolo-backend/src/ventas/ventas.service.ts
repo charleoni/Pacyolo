@@ -366,12 +366,19 @@ export class VentasService {
         const netoVentas = Number((subtotalGeneral - totalDescuentosGeneral).toFixed(2));
 
         // Crédito: Ingresos
+        const baseIvaGravada = Number(
+          lineasProcesadas
+            .filter((l) => Number(l.tarifa_iva || 0) > 0)
+            .reduce((acc, l) => acc + (Number(l.subtotal || 0) - Number(l.monto_descuento || 0)), 0)
+            .toFixed(2),
+        );
         const cuentaIngreso = await this.buscarCuentaPuc(empresaId, ['413505', '4135', '41'], ClaseCuenta.INGRESO);
         lineasAsiento.push({
           cuenta_id: cuentaIngreso.id,
           tercero_id: cliente.id,
           debito: 0,
           credito: netoVentas,
+          base_impuesto: netoVentas,
           glosa_detalle: `Venta según ${consecutivo}`,
         });
 
@@ -383,6 +390,7 @@ export class VentasService {
             tercero_id: cliente.id,
             debito: 0,
             credito: totalIvaGeneral,
+            base_impuesto: baseIvaGravada || netoVentas,
             glosa_detalle: `IVA generado en ${consecutivo}`,
           });
         }
@@ -395,6 +403,7 @@ export class VentasService {
             tercero_id: cliente.id,
             debito: 0,
             credito: totalIncGeneral,
+            base_impuesto: netoVentas,
             glosa_detalle: `Impuesto al consumo en ${consecutivo}`,
           });
         }
@@ -419,6 +428,7 @@ export class VentasService {
             tercero_id: cliente.id,
             debito: retefuente,
             credito: 0,
+            base_impuesto: netoVentas,
             glosa_detalle: `Anticipo Retefuente ${consecutivo}`,
           });
         }
@@ -431,6 +441,7 @@ export class VentasService {
             tercero_id: cliente.id,
             debito: reteica,
             credito: 0,
+            base_impuesto: netoVentas,
             glosa_detalle: `Anticipo ReteICA ${consecutivo}`,
           });
         }
@@ -443,6 +454,7 @@ export class VentasService {
             tercero_id: cliente.id,
             debito: reteiva,
             credito: 0,
+            base_impuesto: totalIvaGeneral,
             glosa_detalle: `Anticipo ReteIVA ${consecutivo}`,
           });
         }
@@ -858,7 +870,12 @@ export class VentasService {
       }
     }
 
-    const totalNota = Number((subtotalGeneral + totalIvaGeneral + totalIncGeneral).toFixed(2));
+    const ratioNc = Number(factura.subtotal || 0) > 0 ? Math.min(1, subtotalGeneral / Number(factura.subtotal)) : 0;
+    const retefuenteNc = Number((Number(factura.retefuente || 0) * ratioNc).toFixed(2));
+    const reteicaNc = Number((Number(factura.reteica || 0) * ratioNc).toFixed(2));
+    const reteivaNc = Number((Number(factura.reteiva || 0) * ratioNc).toFixed(2));
+    const totalRetNc = Number((retefuenteNc + reteicaNc + reteivaNc).toFixed(2));
+    const totalNota = Number((subtotalGeneral + totalIvaGeneral + totalIncGeneral - totalRetNc).toFixed(2));
 
     // Iniciar transacción para guardar Nota Crédito, Kardex y Asientos
     const queryRunner = this.dataSource.createQueryRunner();
@@ -974,6 +991,12 @@ export class VentasService {
         const lineasAsiento: any[] = [];
 
         // Débito: Devoluciones en ventas (4175)
+        const baseIvaNc = Number(
+          lineasProcesadas
+            .filter((l) => Number(l.tarifa_iva || 0) > 0)
+            .reduce((acc, l) => acc + Number(l.subtotal || 0), 0)
+            .toFixed(2),
+        );
         const cuentaDevolucion = await this.buscarCuentaPuc(
           empresaId,
           ['417505', '4175', '41'],
@@ -984,6 +1007,7 @@ export class VentasService {
           tercero_id: factura.cliente_id,
           debito: subtotalGeneral,
           credito: 0,
+          base_impuesto: subtotalGeneral,
           glosa_detalle: `Devolución en venta según ${consecutivo} de ${factura.consecutivo}`,
         });
 
@@ -995,6 +1019,7 @@ export class VentasService {
             tercero_id: factura.cliente_id,
             debito: totalIvaGeneral,
             credito: 0,
+            base_impuesto: baseIvaNc || subtotalGeneral,
             glosa_detalle: `Reversión IVA generado según ${consecutivo}`,
           });
         }
@@ -1007,7 +1032,43 @@ export class VentasService {
             tercero_id: factura.cliente_id,
             debito: totalIncGeneral,
             credito: 0,
+            base_impuesto: subtotalGeneral,
             glosa_detalle: `Reversión Impuesto al consumo según ${consecutivo}`,
+          });
+        }
+
+        // Crédito: Reversión proporcional de retenciones a favor (1355) si la factura las practicó
+        if (retefuenteNc > 0) {
+          const ctaRete = await this.buscarCuentaPuc(empresaId, ['135515', '1355'], ClaseCuenta.ACTIVO);
+          lineasAsiento.push({
+            cuenta_id: ctaRete.id,
+            tercero_id: factura.cliente_id,
+            debito: 0,
+            credito: retefuenteNc,
+            base_impuesto: subtotalGeneral,
+            glosa_detalle: `Reversión anticipo Retefuente ${consecutivo}`,
+          });
+        }
+        if (reteicaNc > 0) {
+          const ctaReteIca = await this.buscarCuentaPuc(empresaId, ['135518', '1355'], ClaseCuenta.ACTIVO);
+          lineasAsiento.push({
+            cuenta_id: ctaReteIca.id,
+            tercero_id: factura.cliente_id,
+            debito: 0,
+            credito: reteicaNc,
+            base_impuesto: subtotalGeneral,
+            glosa_detalle: `Reversión anticipo ReteICA ${consecutivo}`,
+          });
+        }
+        if (reteivaNc > 0) {
+          const ctaReteIva = await this.buscarCuentaPuc(empresaId, ['135517', '1355'], ClaseCuenta.ACTIVO);
+          lineasAsiento.push({
+            cuenta_id: ctaReteIva.id,
+            tercero_id: factura.cliente_id,
+            debito: 0,
+            credito: reteivaNc,
+            base_impuesto: totalIvaGeneral,
+            glosa_detalle: `Reversión anticipo ReteIVA ${consecutivo}`,
           });
         }
 

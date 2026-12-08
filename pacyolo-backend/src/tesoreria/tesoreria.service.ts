@@ -324,6 +324,7 @@ export class TesoreriaService {
             tercero_id: g.tercero_id,
             debito: Number(g.iva),
             credito: 0,
+            base_impuesto: Number(g.subtotal),
             documento_referencia: g.consecutivo,
             glosa_detalle: `IVA Descontable en caja menor (${g.consecutivo})`,
           });
@@ -344,6 +345,7 @@ export class TesoreriaService {
             tercero_id: g.tercero_id,
             debito: 0,
             credito: Number(g.retefuente),
+            base_impuesto: Number(g.subtotal),
             documento_referencia: g.consecutivo,
             glosa_detalle: `Retención en la fuente caja menor (${g.consecutivo})`,
           });

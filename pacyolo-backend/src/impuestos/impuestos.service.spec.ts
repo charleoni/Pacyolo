@@ -234,6 +234,116 @@ describe('ImpuestosService — Reglas Tributarias e Impuestos', () => {
       expect(resultado.detalles[0].motivo_no_aplica).toContain('inferior a la base mínima');
       expect(resultado.lineas_asiento_sugeridas).toHaveLength(0);
     });
+
+    it('debe resolver tope dinámico por UVT y respetar Autorretenedor, No Responsable de IVA y base IVA para RETEIVA', async () => {
+      mockEmpresaRepo.findOne.mockResolvedValue({ id: mockEmpresaId });
+      const mockTerceroRepo: any = {
+        findOne: vi.fn().mockResolvedValue({
+          id: 'ter-auto',
+          es_autorretenedor: true,
+          es_gran_contribuyente: false,
+          regimen_iva: 'NO_RESPONSABLE_IVA',
+        }),
+      };
+      const mockParamNominaRepo: any = {
+        findOne: vi.fn().mockResolvedValue({ anio: 2026, uvt: 50000 }),
+      };
+
+      const srv = new ImpuestosService(
+        mockImpuestoRepo as any,
+        mockEmpresaRepo as any,
+        mockPucRepo as any,
+        mockTerceroRepo,
+        mockParamNominaRepo,
+      );
+
+      const reglaReteCompras = {
+        id: 'r1',
+        empresa_id: mockEmpresaId,
+        codigo: 'RETE_COMPRAS_2.5',
+        nombre: 'Rete Compras',
+        tipo_impuesto: TipoImpuesto.RETEFUENTE,
+        porcentaje: 2.5,
+        base_minima: 0,
+        uvt_base_minima: 27, // 27 * 50.000 = 1.350.000
+        activo: true,
+        cuenta_credito: { id: 'c1', codigo: '236540', nombre: 'Retefuente Compras' },
+      };
+      const reglaIva = {
+        id: 'r2',
+        empresa_id: mockEmpresaId,
+        codigo: 'IVA_19_DESCONTABLE',
+        nombre: 'IVA 19%',
+        tipo_impuesto: TipoImpuesto.IVA,
+        porcentaje: 19,
+        base_minima: 0,
+        uvt_base_minima: 0,
+        activo: true,
+        cuenta_credito: { id: 'c2', codigo: '240802', nombre: 'IVA Desc' },
+        cuenta_debito: { id: 'c2', codigo: '240802', nombre: 'IVA Desc' },
+      };
+      const reglaReteIva = {
+        id: 'r3',
+        empresa_id: mockEmpresaId,
+        codigo: 'RETEIVA_15',
+        nombre: 'ReteIVA 15%',
+        tipo_impuesto: TipoImpuesto.RETEIVA,
+        porcentaje: 15,
+        base_minima: 0,
+        uvt_base_minima: 0,
+        activo: true,
+        cuenta_credito: { id: 'c3', codigo: '236705', nombre: 'ReteIVA' },
+      };
+
+      mockImpuestoRepo.findOne.mockImplementation(({ where }: any) => {
+        if (where.codigo === 'RETE_COMPRAS_2.5') return Promise.resolve(reglaReteCompras);
+        if (where.codigo === 'IVA_19_DESCONTABLE') return Promise.resolve(reglaIva);
+        if (where.codigo === 'RETEIVA_15') return Promise.resolve(reglaReteIva);
+        return Promise.resolve(null);
+      });
+
+      // Con proveedor Autorretenedor y No Responsable IVA: omite Retefuente e IVA/ReteIVA
+      const resOmitido = await srv.calcularImpuestos({
+        empresa_id: mockEmpresaId,
+        tipo_operacion: TipoOperacionTributaria.COMPRA_GASTO,
+        subtotal: 2000000,
+        tercero_id: 'ter-auto',
+        anio_fiscal: 2026,
+        reglas: [
+          { regla_id_o_codigo: 'RETE_COMPRAS_2.5' },
+          { regla_id_o_codigo: 'IVA_19_DESCONTABLE' },
+          { regla_id_o_codigo: 'RETEIVA_15' },
+        ],
+      });
+      expect(resOmitido.total_iva).toBe(0);
+      expect(resOmitido.total_retenciones).toBe(0);
+      expect(resOmitido.detalles[0].motivo_no_aplica).toContain('Autorretenedor');
+      expect(resOmitido.detalles[1].motivo_no_aplica).toContain('No Responsable');
+
+      // Con proveedor Responsable IVA común (sin autorretenedor): aplica IVA y RETEIVA 15% sobre el IVA (380.000 * 15% = 57.000) y omite compras si < 27 UVT (1.350.000)
+      mockTerceroRepo.findOne.mockResolvedValue({
+        id: 'ter-comun',
+        es_autorretenedor: false,
+        es_gran_contribuyente: false,
+        regimen_iva: 'RESPONSABLE',
+      });
+      const resComun = await srv.calcularImpuestos({
+        empresa_id: mockEmpresaId,
+        tipo_operacion: TipoOperacionTributaria.COMPRA_GASTO,
+        subtotal: 1300000, // Menor a 27 UVT (1.350.000) aunque > viejo 1.270.000
+        tercero_id: 'ter-comun',
+        anio_fiscal: 2026,
+        reglas: [
+          { regla_id_o_codigo: 'RETE_COMPRAS_2.5' },
+          { regla_id_o_codigo: 'IVA_19_DESCONTABLE' },
+          { regla_id_o_codigo: 'RETEIVA_15' },
+        ],
+      });
+      expect(resComun.detalles[0].aplica).toBe(false);
+      expect(resComun.detalles[0].base_minima).toBe(1350000);
+      expect(resComun.total_iva).toBe(247000); // 19% de 1.300.000
+      expect(resComun.total_retenciones).toBe(37050); // 15% de 247.000
+    });
   });
 });
 

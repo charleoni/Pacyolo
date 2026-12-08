@@ -221,6 +221,7 @@ export class ComprasService {
       fecha_emision: fechaEmision,
       fecha_vencimiento: fechaVencimiento,
       subtotal: Number(orden.subtotal),
+      iva_explicito: Number(orden.total_impuestos || 0),
       glosa: dto.glosa || `Causación OC ${orden.numero_orden} - Proveedor ${orden.proveedor?.nombre_completo || ''}`,
     });
 

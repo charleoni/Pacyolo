@@ -54,6 +54,12 @@ export class CreateImpuestoReglaDto {
   @IsOptional()
   base_minima?: number;
 
+  @ApiPropertyOptional({ example: 27, default: 0, description: 'Base mínima dinámica en UVT (sobreescribe base_minima usando la UVT vigente)' })
+  @IsNumber()
+  @Min(0)
+  @IsOptional()
+  uvt_base_minima?: number;
+
   @ApiProperty({ description: 'ID de la cuenta auxiliar del PUC donde se acredita el valor retenido o causado (ej: 236540 para compras)' })
   @IsUUID()
   @IsNotEmpty()

@@ -186,6 +186,7 @@ export class ExogenaCertificadosService {
         .innerJoinAndSelect('ctr.empleado', 'emp')
         .where('per.empresa_id = :empresaId', { empresaId })
         .andWhere('per.anio = :anio', { anio })
+        .andWhere("per.estado <> 'ANULADA'")
         .getMany();
 
       const porEmpleado = new Map<string, FilaExogenaDian>();
@@ -370,6 +371,7 @@ export class ExogenaCertificadosService {
       .innerJoinAndSelect('det.contrato', 'ctr')
       .where('per.empresa_id = :empresaId', { empresaId })
       .andWhere('per.anio = :anio', { anio })
+      .andWhere("per.estado <> 'ANULADA'")
       .andWhere('ctr.tercero_id = :terceroId', { terceroId })
       .getMany();
 

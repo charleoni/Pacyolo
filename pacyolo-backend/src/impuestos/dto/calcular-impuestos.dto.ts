@@ -2,11 +2,13 @@ import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
 import {
   IsArray,
   IsEnum,
+  IsInt,
   IsNotEmpty,
   IsNumber,
   IsOptional,
   IsString,
   IsUUID,
+  Max,
   Min,
   ValidateNested,
 } from 'class-validator';
@@ -52,6 +54,24 @@ export class CalcularImpuestosDto {
   @IsNumber()
   @Min(0)
   subtotal: number;
+
+  @ApiPropertyOptional({ description: 'ID del tercero (proveedor/cliente) para validar Autorretenedor, Gran Contribuyente y Régimen IVA' })
+  @IsUUID()
+  @IsOptional()
+  tercero_id?: string;
+
+  @ApiPropertyOptional({ example: 2026, description: 'Año fiscal para resolver el valor de la UVT vigente' })
+  @IsInt()
+  @Min(2020)
+  @Max(2100)
+  @IsOptional()
+  anio_fiscal?: number;
+
+  @ApiPropertyOptional({ example: 475000, description: 'Valor del IVA de la operación (usado como base para reglas RETEIVA)' })
+  @IsNumber()
+  @Min(0)
+  @IsOptional()
+  iva_operacion?: number;
 
   @ApiProperty({
     type: [ImpuestoCalculoItemDto],

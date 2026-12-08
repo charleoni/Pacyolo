@@ -436,6 +436,7 @@ export class InventariosService {
       if (dto.causar_cxp && dto.numero_factura_proveedor) {
         try {
           let subtotalCausar = Number(totalValorado);
+          let ivaCausar = Number(totalIva);
           let glosa = `Recepción entrada ${guardada.numero_entrada} - Factura ${dto.numero_factura_proveedor}`;
           let entradasPrevias: EntradaAlmacen[] = [];
 
@@ -458,7 +459,12 @@ export class InventariosService {
                 (sum, e) => sum + Number(e.total_valorado || 0),
                 0,
               );
+              const sumaIvaPrevias = entradasPrevias.reduce(
+                (sum, e) => sum + Number(e.total_iva || 0),
+                0,
+              );
               subtotalCausar = Number((subtotalCausar + sumaPrevias).toFixed(2));
+              ivaCausar = Number((ivaCausar + sumaIvaPrevias).toFixed(2));
 
               const listaNumeros = [
                 ...entradasPrevias.map((e) => `${e.numero_entrada} (Entr #${e.numero_entrega || 1})`),
@@ -476,6 +482,7 @@ export class InventariosService {
             fecha_emision: dto.fecha_factura || dto.fecha_entrada,
             fecha_vencimiento: dto.fecha_vencimiento || dto.fecha_entrada,
             subtotal: subtotalCausar,
+            iva_explicito: ivaCausar,
             glosa,
           });
 
@@ -1028,6 +1035,7 @@ export class InventariosService {
                   tercero_id: dto.proveedor_id || undefined,
                   debito: 0,
                   credito: valorIvaReversar,
+                  base_impuesto: costoTotal,
                   glosa_detalle: `Reversión IVA Descontable ${numeroNota} (${pctIva}%): ${articulo?.codigo || ''}`,
                   documento_referencia: numeroNota,
                 });

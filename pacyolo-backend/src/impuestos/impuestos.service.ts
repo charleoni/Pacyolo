@@ -3,12 +3,15 @@ import {
   NotFoundException,
   BadRequestException,
   ConflictException,
+  Optional,
 } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { Repository } from 'typeorm';
 import { ImpuestoRegla, TipoImpuesto } from './entities/impuesto-regla.entity.js';
 import { Empresa } from '../empresas/entities/empresa.entity.js';
 import { PucCuenta } from '../puc/entities/puc.entity.js';
+import { Tercero } from '../terceros/entities/tercero.entity.js';
+import { NominaParametroAnual } from '../nomina/entities/nomina-maestros.entity.js';
 import { CreateImpuestoReglaDto } from './dto/create-impuesto-regla.dto.js';
 import { UpdateImpuestoReglaDto } from './dto/update-impuesto-regla.dto.js';
 import { FilterImpuestoReglaDto } from './dto/filter-impuesto-regla.dto.js';
@@ -31,7 +34,27 @@ export class ImpuestosService {
     private readonly empresaRepo: Repository<Empresa>,
     @InjectRepository(PucCuenta)
     private readonly pucRepo: Repository<PucCuenta>,
+    @Optional()
+    @InjectRepository(Tercero)
+    private readonly terceroRepo?: Repository<Tercero>,
+    @Optional()
+    @InjectRepository(NominaParametroAnual)
+    private readonly paramNominaRepo?: Repository<NominaParametroAnual>,
   ) {}
+
+  private async resolverUvtVigente(empresaId: string, anio?: number): Promise<number> {
+    if (!this.paramNominaRepo?.findOne) return 49799;
+    const targetAnio = anio || new Date().getFullYear();
+    const exacto = await this.paramNominaRepo.findOne({
+      where: { empresa_id: empresaId, anio: targetAnio },
+    });
+    if (exacto && Number(exacto.uvt) > 0) return Number(exacto.uvt);
+    const ultimo = await this.paramNominaRepo.findOne({
+      where: { empresa_id: empresaId },
+      order: { anio: 'DESC' },
+    });
+    return ultimo && Number(ultimo.uvt) > 0 ? Number(ultimo.uvt) : 49799;
+  }
 
   async create(createDto: CreateImpuestoReglaDto): Promise<ImpuestoRegla> {
     const empresa = await this.empresaRepo.findOne({ where: { id: createDto.empresa_id } });
@@ -145,9 +168,11 @@ export class ImpuestosService {
     const cCompras = buscarAuxiliar('236540');
     const cServicios = buscarAuxiliar('236525');
     const cHonorarios = buscarAuxiliar('236515');
-    const cReteIca = buscarAuxiliar('2368');
-    const cIvaVentas = buscarAuxiliar('240801');
-    const cIvaCompras = buscarAuxiliar('240802');
+    const cReteIva = buscarAuxiliar('2367') || buscarAuxiliar('236705');
+    const cReteIca = buscarAuxiliar('2368') || buscarAuxiliar('236805');
+    const cIvaVentas = buscarAuxiliar('240801') || buscarAuxiliar('240805');
+    const cIvaCompras = buscarAuxiliar('240802') || buscarAuxiliar('240810');
+    const uvtActual = await this.resolverUvtVigente(empresa_id);
 
     const reglasASembrar: Partial<ImpuestoRegla>[] = [];
 
@@ -157,9 +182,10 @@ export class ImpuestosService {
         tipo_impuesto: TipoImpuesto.RETEFUENTE,
         codigo: 'RETE_COMPRAS_2.5',
         nombre: 'Retención en la Fuente por Compras (Declarantes) 2.5%',
-        descripcion: 'Aplica sobre compras generales a declarantes. Base mínima 27 UVT (~$1.270.000 COP)',
+        descripcion: 'Aplica sobre compras generales a declarantes. Base mínima dinámica 27 UVT',
         porcentaje: 2.5,
-        base_minima: 1270000,
+        uvt_base_minima: 27,
+        base_minima: Math.round(27 * uvtActual),
         cuenta_credito_id: cCompras.id,
         activo: true,
       });
@@ -171,9 +197,10 @@ export class ImpuestosService {
         tipo_impuesto: TipoImpuesto.RETEFUENTE,
         codigo: 'RETE_SERVICIOS_4.0',
         nombre: 'Retención en la Fuente por Servicios Generales 4.0%',
-        descripcion: 'Aplica a servicios generales. Base mínima 4 UVT (~$188.000 COP)',
+        descripcion: 'Aplica a servicios generales. Base mínima dinámica 4 UVT',
         porcentaje: 4.0,
-        base_minima: 188000,
+        uvt_base_minima: 4,
+        base_minima: Math.round(4 * uvtActual),
         cuenta_credito_id: cServicios.id,
         activo: true,
       });
@@ -185,8 +212,9 @@ export class ImpuestosService {
         tipo_impuesto: TipoImpuesto.RETEFUENTE,
         codigo: 'RETE_HONORARIOS_10.0',
         nombre: 'Retención en la Fuente por Honorarios y Consultoría 10.0%',
-        descripcion: 'Aplica a personas jurídicas o naturales declarantes. Sin base mínima (aplica desde $1 peso)',
+        descripcion: 'Aplica a personas jurídicas o naturales declarantes (sin base mínima)',
         porcentaje: 10.0,
+        uvt_base_minima: 0,
         base_minima: 0,
         cuenta_credito_id: cHonorarios.id,
         activo: true,
@@ -199,10 +227,26 @@ export class ImpuestosService {
         tipo_impuesto: TipoImpuesto.RETEICA,
         codigo: 'RETEICA_BOGOTA_9.66',
         nombre: 'Retención de ICA Régimen Común 9.66 x 1.000 (0.966%)',
-        descripcion: 'Tarifa general de servicios y comercio Bogotá D.C. (9.66 por mil)',
+        descripcion: 'Tarifa general de servicios y comercio Bogotá D.C. Base mínima 4 UVT',
         porcentaje: 0.966,
-        base_minima: 188000,
+        uvt_base_minima: 4,
+        base_minima: Math.round(4 * uvtActual),
         cuenta_credito_id: cReteIca.id,
+        activo: true,
+      });
+    }
+
+    if (cReteIva) {
+      reglasASembrar.push({
+        empresa_id,
+        tipo_impuesto: TipoImpuesto.RETEIVA,
+        codigo: 'RETEIVA_15',
+        nombre: 'Retención de IVA 15% sobre valor del IVA',
+        descripcion: 'Aplica sobre el valor del IVA cuando el comprador es Gran Contribuyente o Entidad Pública',
+        porcentaje: 15.0,
+        uvt_base_minima: 0,
+        base_minima: 0,
+        cuenta_credito_id: cReteIva.id,
         activo: true,
       });
     }
@@ -213,10 +257,24 @@ export class ImpuestosService {
         tipo_impuesto: TipoImpuesto.IVA,
         codigo: 'IVA_19_DESCONTABLE',
         nombre: 'IVA Descontable en Compras y Servicios 19.0%',
-        descripcion: 'Impuesto sobre las ventas descontable en compras de inventario y gastos operacionales',
+        descripcion: 'Impuesto sobre las ventas descontable tarifa general 19%',
         porcentaje: 19.0,
+        uvt_base_minima: 0,
         base_minima: 0,
-        cuenta_credito_id: cIvaCompras.id, // Cuenta base para el impuesto
+        cuenta_credito_id: cIvaCompras.id,
+        cuenta_debito_id: cIvaCompras.id,
+        activo: true,
+      });
+      reglasASembrar.push({
+        empresa_id,
+        tipo_impuesto: TipoImpuesto.IVA,
+        codigo: 'IVA_5_DESCONTABLE',
+        nombre: 'IVA Descontable Tarifa Diferencial 5.0%',
+        descripcion: 'Impuesto sobre las ventas descontable tarifa diferencial 5%',
+        porcentaje: 5.0,
+        uvt_base_minima: 0,
+        base_minima: 0,
+        cuenta_credito_id: cIvaCompras.id,
         cuenta_debito_id: cIvaCompras.id,
         activo: true,
       });
@@ -228,8 +286,21 @@ export class ImpuestosService {
         tipo_impuesto: TipoImpuesto.IVA,
         codigo: 'IVA_19_GENERADO',
         nombre: 'IVA Generado en Ventas de Bienes y Servicios 19.0%',
-        descripcion: 'Impuesto sobre las ventas generado por pagar a la DIAN',
+        descripcion: 'Impuesto sobre las ventas generado tarifa general 19%',
         porcentaje: 19.0,
+        uvt_base_minima: 0,
+        base_minima: 0,
+        cuenta_credito_id: cIvaVentas.id,
+        activo: true,
+      });
+      reglasASembrar.push({
+        empresa_id,
+        tipo_impuesto: TipoImpuesto.IVA,
+        codigo: 'IVA_5_GENERADO',
+        nombre: 'IVA Generado en Ventas Tarifa 5.0%',
+        descripcion: 'Impuesto sobre las ventas generado tarifa diferencial 5%',
+        porcentaje: 5.0,
+        uvt_base_minima: 0,
         base_minima: 0,
         cuenta_credito_id: cIvaVentas.id,
         activo: true,
@@ -261,9 +332,17 @@ export class ImpuestosService {
       throw new NotFoundException(`La empresa con ID ${dto.empresa_id} no existe.`);
     }
 
+    const [tercero, uvtVigente] = await Promise.all([
+      dto.tercero_id && this.terceroRepo?.findOne
+        ? this.terceroRepo.findOne({ where: { id: dto.tercero_id, empresa_id: dto.empresa_id } })
+        : Promise.resolve(null),
+      this.resolverUvtVigente(dto.empresa_id, dto.anio_fiscal),
+    ]);
+
     const uuidRegex = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
     let totalIva = 0;
     let totalRetenciones = 0;
+    let ivaBaseAcumulada = dto.iva_operacion !== undefined ? Number(dto.iva_operacion) : 0;
     const detalles: DetalleImpuestoCalculadoDto[] = [];
     const lineasSugeridas: LineaSugeridaDto[] = [];
 
@@ -306,22 +385,48 @@ export class ImpuestosService {
         continue;
       }
 
-      const base = item.base_especifica !== undefined ? Number(item.base_especifica) : Number(dto.subtotal);
-      const baseMinima = Number(regla.base_minima);
-      const porcentaje = Number(regla.porcentaje);
-      const aplica = base >= baseMinima;
-
-      let valor = 0;
-      let motivoNoAplica: string | undefined;
-
-      if (aplica) {
-        valor = Math.round((base * (porcentaje / 100)) * 100) / 100;
-      } else {
-        motivoNoAplica = `Base ($${base.toLocaleString('es-CO')}) inferior a la base mínima legal ($${baseMinima.toLocaleString('es-CO')})`;
-      }
-
       const esCompra = dto.tipo_operacion === TipoOperacionTributaria.COMPRA_GASTO;
       const esIva = regla.tipo_impuesto === TipoImpuesto.IVA;
+      const esReteIva = regla.tipo_impuesto === TipoImpuesto.RETEIVA;
+
+      let base = item.base_especifica !== undefined ? Number(item.base_especifica) : Number(dto.subtotal);
+      if (esReteIva && item.base_especifica === undefined) {
+        base = dto.iva_operacion !== undefined ? Number(dto.iva_operacion) : ivaBaseAcumulada;
+      }
+
+      const uvtRegla = Number((regla as any).uvt_base_minima || 0);
+      const baseMinima = uvtRegla > 0 ? Math.round(uvtRegla * uvtVigente) : Number(regla.base_minima);
+      const porcentaje = Number(regla.porcentaje);
+
+      let aplica = base >= baseMinima && (!esReteIva || base > 0);
+      let motivoNoAplica: string | undefined;
+
+      if (!aplica) {
+        motivoNoAplica =
+          esReteIva && base <= 0
+            ? 'La operación no generó base de IVA para ReteIVA'
+            : `Base ($${base.toLocaleString('es-CO')}) inferior a la base mínima legal ($${baseMinima.toLocaleString('es-CO')})`;
+      } else if (tercero && esCompra) {
+        const regimen = String(tercero.regimen_iva || '').toUpperCase();
+        if (regla.tipo_impuesto === TipoImpuesto.RETEFUENTE && tercero.es_autorretenedor) {
+          aplica = false;
+          motivoNoAplica = 'Proveedor Autorretenedor de Renta (no se practica Retefuente)';
+        } else if ((esIva || esReteIva) && (regimen === 'NO_RESPONSABLE' || regimen === 'NO_RESPONSABLE_IVA')) {
+          aplica = false;
+          motivoNoAplica = 'Proveedor No Responsable de IVA';
+        } else if (esReteIva && tercero.es_gran_contribuyente) {
+          aplica = false;
+          motivoNoAplica = 'No se practica ReteIVA a Gran Contribuyente';
+        }
+      }
+
+      let valor = 0;
+      if (aplica) {
+        valor = Math.round(base * (porcentaje / 100) * 100) / 100;
+        if (esIva && dto.iva_operacion === undefined) {
+          ivaBaseAcumulada = Math.round((ivaBaseAcumulada + valor) * 100) / 100;
+        }
+      }
 
       let efecto: 'DEBITO' | 'CREDITO';
       let cuentaAfectada: PucCuenta;

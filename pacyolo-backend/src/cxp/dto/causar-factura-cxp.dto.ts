@@ -59,6 +59,12 @@ export class CausarFacturaCxpDto {
   @IsOptional()
   reglas_impuestos_codigos?: string[];
 
+  @ApiPropertyOptional({ example: 475000, description: 'IVA exacto calculado por línea desde OC o Entrada de Almacén (sobrescribe tarifa plana IVA)' })
+  @IsNumber()
+  @Min(0)
+  @IsOptional()
+  iva_explicito?: number;
+
   @ApiPropertyOptional({ example: 'Compra de mercancía para sucursal principal', description: 'Observación o glosa general' })
   @IsString()
   @IsOptional()
