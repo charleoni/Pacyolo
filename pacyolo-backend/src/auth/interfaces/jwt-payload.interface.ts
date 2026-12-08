@@ -5,6 +5,7 @@ export interface JwtPayloadEmpresa {
   razon_social: string;
   nit: string;
   rol: RolUsuario;
+  perfil_operativo?: string;
 }
 
 export interface JwtPayload {

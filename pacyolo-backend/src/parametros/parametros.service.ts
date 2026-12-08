@@ -20,6 +20,7 @@ import { NominaConcepto } from './entities/nomina-concepto.entity.js';
 import { NominaTipoContratoConfig } from './entities/nomina-tipo-contrato-config.entity.js';
 import { TipoPasivoObligacion } from './entities/tipo-pasivo-obligacion.entity.js';
 import { ReglaAprobacionCompra } from './entities/regla-aprobacion-compra.entity.js';
+import { CentroCosto } from './entities/centro-costo.entity.js';
 import {
   TIPOS_PASIVO_OBLIGACION_SEED,
   REGLAS_APROBACION_COMPRA_SEED,
@@ -50,6 +51,7 @@ import {
   CreateTipoContratoNominaDto,
   CreateTipoPasivoObligacionDto,
   CreateReglaAprobacionCompraDto,
+  CreateCentroCostoDto,
   UpdateParametroDto,
 } from './dto/parametro.dto.js';
 
@@ -102,6 +104,9 @@ export class ParametrosService {
     @Optional()
     @InjectRepository(ReglaAprobacionCompra)
     private readonly reglaAprobacionRepo?: Repository<ReglaAprobacionCompra>,
+    @Optional()
+    @InjectRepository(CentroCosto)
+    private readonly centroCostoRepo?: Repository<CentroCosto>,
   ) {}
 
   /**
@@ -434,7 +439,35 @@ export class ParametrosService {
     // 17 & 18. Tipos de Pasivo/Obligación y Reglas de Aprobación de Compras/Pagos
     await this.sembrarSemillasPasivos();
 
-    this.logger.log('🌱 Catálogos de tablas maestras oficiales DIAN, geografía DANE, inventarios, activos fijos, nómina y pasivos sembrados con éxito.');
+    // 19. Centros de Costos Base (Administración, Ventas, Operación)
+    await this.sembrarSemillasCentrosCosto();
+
+    this.logger.log('🌱 Catálogos de tablas maestras oficiales DIAN, geografía DANE, inventarios, activos fijos, nómina, pasivos y centros de costos sembrados con éxito.');
+  }
+
+  async sembrarSemillasCentrosCosto(): Promise<void> {
+    if (!this.centroCostoRepo) return;
+    const base = [
+      { codigo: 'CC-ADM', nombre: 'Administración General', tipo: 'ADMINISTRATIVO' },
+      { codigo: 'CC-VTA', nombre: 'Ventas, Comercial & Mostrador POS', tipo: 'VENTAS' },
+      { codigo: 'CC-OPE', nombre: 'Operación, Bodega & Logística', tipo: 'OPERATIVO' },
+    ];
+    for (const cc of base) {
+      const existe = await this.centroCostoRepo.findOne({
+        where: { codigo: cc.codigo, empresa_id: IsNull() },
+      });
+      if (!existe) {
+        await this.centroCostoRepo.save(
+          this.centroCostoRepo.create({
+            ...cc,
+            empresa_id: null,
+            presupuesto_mensual: 0,
+            es_sistema: true,
+            activo: true,
+          }),
+        );
+      }
+    }
   }
 
   async sembrarSemillasPasivos(): Promise<void> {
@@ -762,6 +795,28 @@ export class ParametrosService {
           'SELECT regla_aprobacion_id AS ref_id, COUNT(*)::int AS conteo FROM contabilidad.tes_programaciones_pago WHERE regla_aprobacion_id IS NOT NULL' +
             (empresaId ? ' AND empresa_id = $1' : '') +
             ' GROUP BY regla_aprobacion_id',
+        ];
+        for (const sql of queries) {
+          try {
+            const rows = await this.dataSource.query(sql, empresaId ? [empresaId] : []);
+            for (const r of rows || []) {
+              if (r.ref_id) map.set(String(r.ref_id), (map.get(String(r.ref_id)) || 0) + Number(r.conteo || 0));
+            }
+          } catch {
+            // Tabla aún no creada
+          }
+        }
+      } else if (normCat === 'centros-costo') {
+        const queries = [
+          'SELECT l.centro_costo_id AS ref_id, COUNT(*)::int AS conteo FROM contabilidad.cont_asientos_lineas l INNER JOIN contabilidad.cont_asientos a ON a.id = l.asiento_id WHERE l.centro_costo_id IS NOT NULL' +
+            (empresaId ? ' AND a.empresa_id = $1' : '') +
+            ' GROUP BY l.centro_costo_id',
+          'SELECT centro_costo_id AS ref_id, COUNT(*)::int AS conteo FROM contabilidad.activos_fijos WHERE centro_costo_id IS NOT NULL' +
+            (empresaId ? ' AND empresa_id = $1' : '') +
+            ' GROUP BY centro_costo_id',
+          'SELECT centro_costo_id AS ref_id, COUNT(*)::int AS conteo FROM contabilidad.nom_contratos WHERE centro_costo_id IS NOT NULL' +
+            (empresaId ? ' AND empresa_id = $1' : '') +
+            ' GROUP BY centro_costo_id',
         ];
         for (const sql of queries) {
           try {
@@ -1241,7 +1296,8 @@ export class ParametrosService {
       normCat === 'conceptos-nomina' ||
       normCat === 'tipos-contrato-nomina' ||
       normCat === 'tipos-pasivo-obligacion' ||
-      normCat === 'reglas-aprobacion-compra'
+      normCat === 'reglas-aprobacion-compra' ||
+      normCat === 'centros-costo'
     ) {
       return (conteos.get(entidad.id) || 0) + (conteos.get(codigoKey) || 0);
     }
@@ -1500,8 +1556,62 @@ export class ParametrosService {
       case 'reglas-aprobacion-compra':
         if (this.reglaAprobacionRepo) return this.reglaAprobacionRepo;
         break;
+      case 'centros-costo':
+        if (this.centroCostoRepo) return this.centroCostoRepo;
+        break;
     }
     throw new BadRequestException(`Catálogo desconocido o no disponible: '${catalogo}'`);
+  }
+
+  // ==========================================
+  // 19. CENTROS DE COSTOS (CRUD CON PROTECCIÓN EN_USO)
+  // ==========================================
+  async listarCentrosCosto(empresaId?: string): Promise<any[]> {
+    if (!this.centroCostoRepo) return [];
+    const total = await this.centroCostoRepo.count();
+    if (total === 0) await this.sembrarSemillasCentrosCosto();
+
+    const qb = this.centroCostoRepo.createQueryBuilder('cc');
+    if (empresaId) {
+      qb.where('cc.empresa_id = :empresaId OR cc.empresa_id IS NULL', { empresaId });
+    } else {
+      qb.where('cc.empresa_id IS NULL');
+    }
+    const items = await qb
+      .orderBy('cc.es_sistema', 'DESC')
+      .addOrderBy('cc.codigo', 'ASC')
+      .getMany();
+    const conteos = await this.consultarConteosUso('centros-costo', empresaId);
+    return items.map((item) => {
+      const conteo = this.calcularConteoEntidad('centros-costo', item, conteos);
+      return { ...item, conteo_usos: conteo, en_uso: conteo > 0 };
+    });
+  }
+
+  async crearCentroCosto(dto: CreateCentroCostoDto): Promise<CentroCosto> {
+    if (!this.centroCostoRepo) {
+      throw new BadRequestException('Repositorio de centros de costos no disponible.');
+    }
+    const codigoNorm = dto.codigo.trim().toUpperCase();
+    const existe = await this.centroCostoRepo.findOne({
+      where: { codigo: codigoNorm, empresa_id: dto.empresa_id ? dto.empresa_id : IsNull() },
+    });
+    if (existe) {
+      throw new ConflictException(`El centro de costos '${codigoNorm}' ya existe.`);
+    }
+    return await this.centroCostoRepo.save(
+      this.centroCostoRepo.create({
+        ...dto,
+        codigo: codigoNorm,
+        nombre: dto.nombre.trim(),
+        tipo: dto.tipo?.trim().toUpperCase() || 'OPERATIVO',
+        responsable: dto.responsable?.trim() || null,
+        presupuesto_mensual: Number(dto.presupuesto_mensual || 0),
+        empresa_id: dto.empresa_id || null,
+        activo: dto.activo ?? true,
+        es_sistema: false,
+      }),
+    );
   }
 
   // ==========================================
@@ -1651,6 +1761,8 @@ export class ParametrosService {
       'monto_hasta',
       'rol_aprobador_requerido',
       'requiere_doble_aprobacion',
+      'tipo',
+      'presupuesto_mensual',
     ] as const;
 
     for (const campo of camposNominaDirectos) {

@@ -80,4 +80,36 @@ describe('AuditoriaService', () => {
     expect(res.total).toBe(0);
     expect(res.limit).toBe(20);
   });
+
+  it('debe sellar cada pista con SHA-256 V2 sobre payload completo y detectar alteración en datos_nuevos', async () => {
+    const logSellado = await service.registrarLog({
+      empresa_id: 'emp-1',
+      usuario_id: 'usr-1',
+      usuario_email: 'cajero@pacyolo.com',
+      rol_actor: 'ADMIN_EMPRESA',
+      ip_address: '127.0.0.1',
+      metodo_http: 'POST',
+      ruta: '/api/v1/ventas',
+      accion: 'CREATE',
+      modulo: 'VENTAS',
+      entidad_id: 'fac-1',
+      datos_anteriores: null,
+      datos_nuevos: { total: 50000, cliente_id: 'cli-1' },
+      status_code: 201,
+    });
+
+    expect(logSellado?.hash_version).toBe('V2');
+    expect(logSellado?.hash_registro).toHaveLength(64);
+
+    mockRepo.find = vi.fn().mockResolvedValue([
+      {
+        ...logSellado,
+        datos_nuevos: { total: 9999999, cliente_id: 'cli-1' }, // Manipulación directa
+      },
+    ]);
+
+    const integridad = await service.verificarCadenaIntegridad('emp-1');
+    expect(integridad.integridad_intacta).toBe(false);
+    expect(integridad.rupturas_detectadas).toBeGreaterThanOrEqual(1);
+  });
 });

@@ -31,6 +31,7 @@ interface TerceroItem {
 interface LineaForm {
   cuenta_id: string;
   tercero_id: string;
+  centro_costo_id?: string;
   glosa_detalle: string;
   documento_referencia: string;
   debito: number;
@@ -151,6 +152,7 @@ interface LineaForm {
                     <th class="py-3 px-3 min-w-[270px]">Cuenta PUC (Auxiliar) *</th>
                     <th class="py-3 px-3 min-w-[230px]">Tercero (NIT / Razón)</th>
                     <th class="py-3 px-3 min-w-[210px]">Concepto / Detalle</th>
+                    <th class="py-3 px-3 min-w-[160px]">Centro Costo</th>
                     <th class="py-3 px-3 w-32 min-w-[120px]">Doc. Ref</th>
                     <th class="py-3 px-3 w-40 min-w-[150px] text-right">Débito ($)</th>
                     <th class="py-3 px-3 w-40 min-w-[150px] text-right">Crédito ($)</th>
@@ -241,6 +243,19 @@ interface LineaForm {
                         [placeholder]="glosaGeneral || 'Detalle del apunte'"
                         class="w-full bg-slate-900 border border-slate-700/80 rounded-lg px-2 py-1.5 text-xs text-slate-200 placeholder-slate-600 focus:outline-none focus:border-indigo-500"
                       />
+                    </td>
+
+                    <!-- Centro de Costos -->
+                    <td class="p-2">
+                      <select
+                        [(ngModel)]="linea.centro_costo_id"
+                        class="w-full bg-slate-900 border border-slate-700/80 rounded-lg px-2 py-1.5 text-xs text-slate-200 focus:outline-none focus:border-indigo-500"
+                      >
+                        <option value="">-- N/A --</option>
+                        @for (cc of centrosCosto(); track cc.id) {
+                          <option [value]="cc.id">{{ cc.codigo }} — {{ cc.nombre }}</option>
+                        }
+                      </select>
                     </td>
 
                     <!-- Documento de Referencia -->
@@ -390,8 +405,8 @@ export class CrearAsientoModalComponent implements OnInit {
   glosaGeneral = '';
 
   lineas: LineaForm[] = [
-    { cuenta_id: '', tercero_id: '', glosa_detalle: '', documento_referencia: '', debito: 0, credito: 0 },
-    { cuenta_id: '', tercero_id: '', glosa_detalle: '', documento_referencia: '', debito: 0, credito: 0 },
+    { cuenta_id: '', tercero_id: '', centro_costo_id: '', glosa_detalle: '', documento_referencia: '', debito: 0, credito: 0 },
+    { cuenta_id: '', tercero_id: '', centro_costo_id: '', glosa_detalle: '', documento_referencia: '', debito: 0, credito: 0 },
   ];
 
   // Estados Modales Enterprise Lookup
@@ -447,6 +462,7 @@ export class CrearAsientoModalComponent implements OnInit {
   cuentasAuxiliares = signal<CuentaAuxiliar[]>([]);
   terceros = signal<TerceroItem[]>([]);
   tiposComprobante = signal<ParametroItem[]>([]);
+  centrosCosto = signal<ParametroItem[]>([]);
   guardando = signal<boolean>(false);
   errorMsg = signal<string | null>(null);
   periodoBloqueadoMsg = signal<string | null>(null);
@@ -458,7 +474,15 @@ export class CrearAsientoModalComponent implements OnInit {
     this.cargarCuentas();
     this.cargarTerceros();
     this.cargarTiposComprobante();
+    this.cargarCentrosCosto();
     this.evaluarPeriodoSeleccionado();
+  }
+
+  cargarCentrosCosto(): void {
+    this.parametrosService.obtenerCentrosCosto().subscribe({
+      next: (data) => this.centrosCosto.set((data || []).filter((c) => c.activo)),
+      error: () => {},
+    });
   }
 
   evaluarPeriodoSeleccionado(): void {
@@ -565,6 +589,7 @@ export class CrearAsientoModalComponent implements OnInit {
     this.lineas.push({
       cuenta_id: '',
       tercero_id: '',
+      centro_costo_id: '',
       glosa_detalle: '',
       documento_referencia: '',
       debito: 0,
@@ -639,6 +664,7 @@ export class CrearAsientoModalComponent implements OnInit {
       lineas: this.lineas.map((l) => ({
         cuenta_id: l.cuenta_id,
         tercero_id: l.tercero_id || undefined,
+        centro_costo_id: l.centro_costo_id || undefined,
         debito: Number(l.debito) || 0,
         credito: Number(l.credito) || 0,
         glosa_detalle: l.glosa_detalle.trim() || this.glosaGeneral.trim(),

@@ -22,6 +22,10 @@ const JERARQUIA_ROLES: Record<string, number> = {
   ADMIN_EMPRESA: 3,
   CONTADOR_LIDER: 2,
   AUXILIAR_CONTABLE: 1,
+  ALMACENISTA: 1,
+  NOMINA_OPERADOR: 1,
+  VENDEDOR: 0,
+  CAJERO_POS: 0,
   AUDITOR_CONSULTA: 0,
 };
 
@@ -339,8 +343,23 @@ export class ComprasService {
         );
       }
     }
+    const estadoPrevio = orden.estado;
     orden.estado = nuevoEstado;
-    return await this.ordenRepo.save(orden);
+    const guardada = await this.ordenRepo.save(orden);
+    if (this.auditoriaService) {
+      await this.auditoriaService
+        .registrarLog({
+          empresa_id: orden.empresa_id,
+          accion: 'CAMBIAR_ESTADO_OC',
+          modulo: 'COMPRAS',
+          entidad_id: orden.id,
+          ruta: `/api/v1/compras/ordenes/${id}/estado`,
+          datos_anteriores: { estado: estadoPrevio, numero_orden: orden.numero_orden },
+          datos_nuevos: { estado: nuevoEstado, numero_orden: orden.numero_orden },
+        })
+        .catch(() => null);
+    }
+    return guardada;
   }
 
   async registrarRecepcionParcial(
@@ -455,6 +474,25 @@ export class ComprasService {
       );
     } catch (e: any) {
       console.warn(`[ComprasService] No se pudo actualizar cxp_id en entradas de almacén: ${e.message}`);
+    }
+
+    if (this.auditoriaService) {
+      await this.auditoriaService
+        .registrarLog({
+          empresa_id: orden.empresa_id,
+          accion: 'CAUSAR_ORDEN_COMPRA',
+          modulo: 'COMPRAS',
+          entidad_id: orden.id,
+          ruta: `/api/v1/compras/ordenes/${id}/causar`,
+          datos_nuevos: {
+            numero_orden: orden.numero_orden,
+            cxp_id: cxp.id,
+            numero_factura_proveedor: numeroFactura,
+            subtotal: subtotalCausar,
+            iva: ivaCausar,
+          },
+        })
+        .catch(() => null);
     }
 
     return { orden: ordenActualizada, cxp };

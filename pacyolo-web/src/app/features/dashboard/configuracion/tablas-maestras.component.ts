@@ -33,7 +33,8 @@ export type CatalogoTipo =
   | 'tipos-contrato-nomina'
   | 'reglas-impuestos'
   | 'tipos-pasivo-obligacion'
-  | 'reglas-aprobacion-compra';
+  | 'reglas-aprobacion-compra'
+  | 'centros-costo';
 
 export interface CatalogoConfig {
   id: CatalogoTipo;
@@ -568,6 +569,44 @@ export interface GrupoConfig {
               </label>
             </div>
 
+            <!-- Campos específicos: Centros de Costos -->
+            <div *ngIf="catalogoActivo === 'centros-costo'" class="space-y-3">
+              <div class="grid grid-cols-2 gap-3">
+                <div>
+                  <label class="block font-semibold text-slate-300 mb-1">Tipo de Centro</label>
+                  <select
+                    [(ngModel)]="nuevoRegistro.tipo"
+                    class="w-full bg-slate-950 border border-slate-800 rounded-xl px-3 py-2 text-white focus:outline-none focus:border-indigo-500"
+                  >
+                    <option value="ADMINISTRATIVO">ADMINISTRATIVO</option>
+                    <option value="VENTAS">VENTAS</option>
+                    <option value="OPERATIVO">OPERATIVO</option>
+                    <option value="SUCURSAL">SUCURSAL</option>
+                    <option value="PROYECTO">PROYECTO</option>
+                  </select>
+                </div>
+                <div>
+                  <label class="block font-semibold text-slate-300 mb-1">Presupuesto Mensual ($)</label>
+                  <input
+                    type="number"
+                    min="0"
+                    [(ngModel)]="nuevoRegistro.presupuesto_mensual"
+                    placeholder="0"
+                    class="w-full bg-slate-950 border border-slate-800 rounded-xl px-3 py-2 text-white font-mono focus:outline-none focus:border-indigo-500"
+                  />
+                </div>
+              </div>
+              <div>
+                <label class="block font-semibold text-slate-300 mb-1">Responsable del Centro de Costos</label>
+                <input
+                  type="text"
+                  [(ngModel)]="nuevoRegistro.responsable"
+                  placeholder="Ej: Jefe de Punto de Venta / Gerente Operativo"
+                  class="w-full bg-slate-950 border border-slate-800 rounded-xl px-3 py-2 text-white focus:outline-none focus:border-indigo-500"
+                />
+              </div>
+            </div>
+
             <!-- Campos específicos: Unidades de Medida -->
             <div *ngIf="catalogoActivo === 'unidades-medida'" class="space-y-3">
               <div>
@@ -798,6 +837,13 @@ export class TablasMaestrasComponent implements OnInit {
       nombre: 'Métodos de Pago',
       descripcion: 'Medios de recaudo y desembolso DIAN: Efectivo, Transferencia, Tarjeta',
       icono: '💳',
+    },
+    {
+      id: 'centros-costo',
+      grupoId: 'contabilidad',
+      nombre: 'Centros de Costos',
+      descripcion: 'Sucursales, líneas de negocio o departamentos para PyG por Centro de Costos',
+      icono: '🎯',
     },
     {
       id: 'departamentos-dane',
@@ -1037,6 +1083,9 @@ export class TablasMaestrasComponent implements OnInit {
       case 'ubicaciones-activos':
         obs = this.parametrosService.obtenerUbicacionesActivos();
         break;
+      case 'centros-costo':
+        obs = this.parametrosService.obtenerCentrosCosto();
+        break;
     }
 
     if (obs) {
@@ -1161,6 +1210,8 @@ export class TablasMaestrasComponent implements OnInit {
       naturaleza: item.naturaleza || 'ENTRADA',
       afecta_costo_promedio: item.afecta_costo_promedio !== undefined ? !!item.afecta_costo_promedio : true,
       vida_util_sugerida_meses: item.vida_util_sugerida_meses ?? null,
+      tipo: item.tipo || 'OPERATIVO',
+      presupuesto_mensual: Number(item.presupuesto_mensual || 0),
       es_sistema: !!item.es_sistema,
       en_uso: !!item.en_uso,
       conteo_usos: item.conteo_usos || 0,
@@ -1189,6 +1240,8 @@ export class TablasMaestrasComponent implements OnInit {
       naturaleza: 'ENTRADA',
       afecta_costo_promedio: true,
       vida_util_sugerida_meses: this.catalogoActivo === 'categorias-activos' ? 60 : null,
+      tipo: 'OPERATIVO',
+      presupuesto_mensual: 0,
       es_sistema: false,
       en_uso: false,
       conteo_usos: 0,
@@ -1230,6 +1283,14 @@ export class TablasMaestrasComponent implements OnInit {
           ...(canEditCodigo ? { codigo: this.nuevoRegistro.codigo.trim().toUpperCase() } : {}),
           responsable: this.nuevoRegistro.responsable ? this.nuevoRegistro.responsable.trim() : undefined,
           direccion: this.nuevoRegistro.direccion ? this.nuevoRegistro.direccion.trim() : undefined,
+        };
+      } else if (this.catalogoActivo === 'centros-costo') {
+        payloadUpdate = {
+          nombre: this.nuevoRegistro.nombre?.trim(),
+          ...(canEditCodigo ? { codigo: this.nuevoRegistro.codigo.trim().toUpperCase() } : {}),
+          tipo: this.nuevoRegistro.tipo || 'OPERATIVO',
+          responsable: this.nuevoRegistro.responsable ? this.nuevoRegistro.responsable.trim() : undefined,
+          presupuesto_mensual: Number(this.nuevoRegistro.presupuesto_mensual || 0),
         };
       } else {
         payloadUpdate = {
@@ -1315,6 +1376,15 @@ export class TablasMaestrasComponent implements OnInit {
         ...(this.nuevoRegistro.responsable?.trim() ? { responsable: this.nuevoRegistro.responsable.trim() } : {}),
         ...(this.nuevoRegistro.direccion?.trim() ? { direccion: this.nuevoRegistro.direccion.trim() } : {}),
       };
+    } else if (this.catalogoActivo === 'centros-costo') {
+      payload = {
+        empresa_id: emp?.empresa_id || undefined,
+        codigo: this.nuevoRegistro.codigo.trim().toUpperCase(),
+        nombre: this.nuevoRegistro.nombre.trim(),
+        tipo: this.nuevoRegistro.tipo || 'OPERATIVO',
+        ...(this.nuevoRegistro.responsable?.trim() ? { responsable: this.nuevoRegistro.responsable.trim() } : {}),
+        presupuesto_mensual: Number(this.nuevoRegistro.presupuesto_mensual || 0),
+      };
     } else {
       payload = {
         ...datosLimpios,
@@ -1361,6 +1431,9 @@ export class TablasMaestrasComponent implements OnInit {
         break;
       case 'ubicaciones-activos':
         obs = this.parametrosService.crearUbicacionActivo(payload);
+        break;
+      case 'centros-costo':
+        obs = this.parametrosService.crearCentroCosto(payload);
         break;
     }
 

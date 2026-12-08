@@ -68,6 +68,23 @@ export class AuditoriaController {
     return await this.auditoriaService.obtenerResumenReciente(empresaId);
   }
 
+  @Get('verificar-integridad')
+  @Roles(
+    RolUsuario.SUPER_ADMIN,
+    RolUsuario.ADMIN_EMPRESA,
+    RolUsuario.CONTADOR_LIDER,
+    RolUsuario.AUDITOR_CONSULTA,
+  )
+  @ApiOperation({ summary: 'Verificar integridad criptográfica SHA-256 V1/V2 y protección WORM en base de datos' })
+  async verificarIntegridad(
+    @Headers('x-empresa-id') headerEmpresaId: string,
+    @Req() req: any,
+  ) {
+    const esSuperAdmin = req.user?.es_super_admin === true;
+    const empresaId = esSuperAdmin ? headerEmpresaId || undefined : headerEmpresaId || undefined;
+    return await this.auditoriaService.verificarCadenaIntegridad(empresaId);
+  }
+
   @Get(':id')
   @Roles(
     RolUsuario.SUPER_ADMIN,

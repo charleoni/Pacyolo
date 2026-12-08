@@ -1,4 +1,4 @@
-import { Component, signal, HostListener, inject, ElementRef } from '@angular/core';
+import { Component, signal, computed, HostListener, inject, ElementRef } from '@angular/core';
 import { CommonModule } from '@angular/common';
 import { FormsModule } from '@angular/forms';
 import { RouterOutlet, RouterLink, RouterLinkActive, Router } from '@angular/router';
@@ -55,7 +55,19 @@ import { EmpresaSesion } from '../../core/models/auth.model';
         </div>
 
         <!-- Usuario & Logout -->
-        <div class="flex items-center gap-4">
+        <div class="flex items-center gap-3">
+          @if (puedeAlternarVista()) {
+            <button
+              type="button"
+              (click)="alternarVistaOperativa()"
+              [class]="vistaModoTienda() ? 'bg-amber-600/20 text-amber-300 border-amber-500/40' : 'bg-indigo-600/20 text-indigo-300 border-indigo-500/40'"
+              class="px-3 py-1.5 rounded-lg border text-xs font-bold transition cursor-pointer"
+              title="Alternar entre interfaz simplificada Tienda/PyME y ERP Contable Completo"
+            >
+              {{ vistaModoTienda() ? '🏪 Vista Tienda Rápida' : '🏢 Vista ERP Full' }}
+            </button>
+          }
+
           <div class="text-right">
             <span class="text-xs font-semibold text-white block leading-tight">
               {{ authService.usuario()?.nombres }} {{ authService.usuario()?.apellidos }}
@@ -92,6 +104,33 @@ import { EmpresaSesion } from '../../core/models/auth.model';
       </header>
 
       <!-- Sub-Barra de Navegación de Features -->
+      @if (vistaModoTienda()) {
+        <nav class="px-6 py-1 flex flex-wrap items-center gap-2 bg-slate-900/60">
+          <a routerLink="/dashboard" routerLinkActive="border-emerald-500 text-white font-semibold" [routerLinkActiveOptions]="{ exact: true }" class="px-4 py-2.5 text-xs text-slate-300 hover:text-white border-b-2 border-transparent transition">
+            📊 Mi Negocio
+          </a>
+          <a routerLink="/dashboard/ventas" [queryParams]="{ tab: 'POS' }" routerLinkActive="border-amber-500 text-amber-300 font-bold" class="px-4 py-2.5 text-xs text-amber-300 hover:text-amber-200 border-b-2 border-transparent transition">
+            ⚡ Vender (POS)
+          </a>
+          <a routerLink="/dashboard/tesoreria" [queryParams]="{ tab: 'cajas_mayores' }" class="px-4 py-2.5 text-xs text-slate-300 hover:text-white border-b-2 border-transparent transition">
+            🏪 Mi Turno & Cuadre Z
+          </a>
+          <a routerLink="/dashboard/cxc" [queryParams]="{ tab: 'CARTERA' }" class="px-4 py-2.5 text-xs text-slate-300 hover:text-white border-b-2 border-transparent transition">
+            💰 Clientes & Fiados
+          </a>
+          @if (!esRolSoloPos()) {
+            <a routerLink="/dashboard/inventarios/articulos" class="px-4 py-2.5 text-xs text-slate-300 hover:text-white border-b-2 border-transparent transition">
+              📦 Productos & Stock
+            </a>
+            <a routerLink="/dashboard/cxp" class="px-4 py-2.5 text-xs text-slate-300 hover:text-white border-b-2 border-transparent transition">
+              💵 Gastos & Proveedores
+            </a>
+            <a routerLink="/dashboard/ventas" [queryParams]="{ tab: 'INFORMES' }" class="px-4 py-2.5 text-xs text-cyan-300 hover:text-cyan-200 border-b-2 border-transparent transition">
+              📈 Cómo va mi Negocio
+            </a>
+          }
+        </nav>
+      } @else {
       <nav class="px-6 flex items-center gap-2">
         <a
           routerLink="/dashboard"
@@ -583,6 +622,7 @@ import { EmpresaSesion } from '../../core/models/auth.model';
           }
         </div>
       </nav>
+      }
       </div>
 
       <!-- Contenedor Principal -->
@@ -694,6 +734,28 @@ export class DashboardLayoutComponent {
   private readonly elementRef = inject(ElementRef);
 
   menuAbierto = signal<'contabilidad' | 'abastecimiento' | 'ventas' | 'tesoreria' | 'parametros' | 'seguridad' | null>(null);
+  vistaOverride = signal<'TIENDA_PYME' | 'EMPRESA_FULL' | null>(null);
+
+  readonly esRolSoloPos = computed(() => (this.authService.empresaActiva()?.rol || '') === 'CAJERO_POS');
+
+  readonly puedeAlternarVista = computed(() => {
+    if (this.authService.usuario()?.es_super_admin) return true;
+    const rol = this.authService.empresaActiva()?.rol || '';
+    return ['SUPER_ADMIN', 'ADMIN_EMPRESA', 'CONTADOR_LIDER', 'AUXILIAR_CONTABLE'].includes(rol);
+  });
+
+  readonly vistaModoTienda = computed(() => {
+    if (this.esRolSoloPos()) return true;
+    const ov = this.vistaOverride();
+    if (ov) return ov === 'TIENDA_PYME';
+    return this.authService.empresaActiva()?.perfil_operativo === 'TIENDA_PYME';
+  });
+
+  alternarVistaOperativa(): void {
+    const actual = this.vistaModoTienda();
+    this.vistaOverride.set(actual ? 'EMPRESA_FULL' : 'TIENDA_PYME');
+    this.cerrarMenus();
+  }
 
   toggleMenu(menu: 'contabilidad' | 'abastecimiento' | 'ventas' | 'tesoreria' | 'parametros' | 'seguridad', event: MouseEvent): void {
     event.stopPropagation();

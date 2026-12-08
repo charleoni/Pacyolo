@@ -18,6 +18,7 @@ import { NominaConcepto } from './entities/nomina-concepto.entity.js';
 import { NominaTipoContratoConfig } from './entities/nomina-tipo-contrato-config.entity.js';
 import { TipoPasivoObligacion } from './entities/tipo-pasivo-obligacion.entity.js';
 import { ReglaAprobacionCompra } from './entities/regla-aprobacion-compra.entity.js';
+import { CentroCosto } from './entities/centro-costo.entity.js';
 import { ParametrosService } from './parametros.service.js';
 import { ParametrosController } from './parametros.controller.js';
 
@@ -42,6 +43,7 @@ import { ParametrosController } from './parametros.controller.js';
       NominaTipoContratoConfig,
       TipoPasivoObligacion,
       ReglaAprobacionCompra,
+      CentroCosto,
     ]),
   ],
   controllers: [ParametrosController],

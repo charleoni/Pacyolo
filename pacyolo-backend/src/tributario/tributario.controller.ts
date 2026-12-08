@@ -33,6 +33,12 @@ import {
 @ApiTags('Módulo Tributario, Impuestos & Información Exógena DIAN')
 @ApiBearerAuth()
 @UseGuards(AuthGuard('jwt'), RolesGuard)
+@Roles(
+  RolUsuario.SUPER_ADMIN,
+  RolUsuario.ADMIN_EMPRESA,
+  RolUsuario.CONTADOR_LIDER,
+  RolUsuario.AUDITOR_CONSULTA,
+)
 @Controller('tributario')
 export class TributarioController {
   constructor(

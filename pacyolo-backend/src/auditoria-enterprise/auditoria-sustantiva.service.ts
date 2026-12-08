@@ -351,6 +351,8 @@ export class AuditoriaSustantivaService {
     let logsConCadena = 0;
     let logsLegacy = 0;
     const hallazgos: HallazgoAuditoria[] = [];
+    let hashPrevio: string | null = null;
+    let seqPrevia: number | null = null;
 
     for (const log of logs) {
       if (!log.hash_registro || !log.secuencia_cadena || !log.hash_anterior) {
@@ -358,16 +360,47 @@ export class AuditoriaSustantivaService {
         continue;
       }
       logsConCadena += 1;
-      const hashEsperado = this.auditoriaService.calcularHashPista({
-        empresa_id: log.empresa_id,
-        usuario_id: log.usuario_id,
-        accion: log.accion,
-        modulo: log.modulo,
-        entidad_id: log.entidad_id,
-        ruta: log.ruta,
-        secuencia_cadena: log.secuencia_cadena,
-        hash_anterior: log.hash_anterior,
-      });
+      const seqActual = Number(log.secuencia_cadena);
+
+      if (hashPrevio !== null && seqPrevia !== null && seqActual === seqPrevia + 1 && log.hash_anterior !== hashPrevio) {
+        hallazgos.push({
+          categoria: 'INMUTABILIDAD',
+          severidad: 'CRITICA',
+          titulo: `Ruptura de enlace criptográfico en pista #${log.secuencia_cadena}`,
+          detalle: `hash_anterior no coincide con el registro previo de la cadena`,
+          referencia: log.id,
+        });
+      }
+
+      const esV2 = (log as any).hash_version === 'V2';
+      const hashEsperado: string = esV2
+        ? this.auditoriaService.calcularHashPistaV2({
+            empresa_id: log.empresa_id,
+            usuario_id: log.usuario_id,
+            usuario_email: log.usuario_email,
+            rol_actor: (log as any).rol_actor ?? null,
+            ip_address: log.ip_address,
+            metodo_http: log.metodo_http,
+            accion: log.accion,
+            modulo: log.modulo,
+            entidad_id: log.entidad_id,
+            ruta: log.ruta,
+            status_code: log.status_code,
+            datos_anteriores: log.datos_anteriores ?? null,
+            datos_nuevos: log.datos_nuevos ?? null,
+            secuencia_cadena: log.secuencia_cadena,
+            hash_anterior: log.hash_anterior,
+          })
+        : this.auditoriaService.calcularHashPista({
+            empresa_id: log.empresa_id,
+            usuario_id: log.usuario_id,
+            accion: log.accion,
+            modulo: log.modulo,
+            entidad_id: log.entidad_id,
+            ruta: log.ruta,
+            secuencia_cadena: log.secuencia_cadena,
+            hash_anterior: log.hash_anterior,
+          });
 
       if (hashEsperado !== log.hash_registro) {
         hallazgos.push({
@@ -378,6 +411,9 @@ export class AuditoriaSustantivaService {
           referencia: log.id,
         });
       }
+
+      hashPrevio = log.hash_registro;
+      seqPrevia = seqActual;
     }
 
     return {

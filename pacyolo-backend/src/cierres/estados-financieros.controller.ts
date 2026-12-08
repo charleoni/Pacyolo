@@ -9,11 +9,20 @@ import {
 import { ApiTags, ApiOperation, ApiBearerAuth } from '@nestjs/swagger';
 import { AuthGuard } from '@nestjs/passport';
 import { RolesGuard } from '../auth/roles.guard.js';
+import { Roles } from '../auth/decorators/roles.decorator.js';
+import { RolUsuario } from '../usuarios/enums/rol-usuario.enum.js';
 import { EstadosFinancierosService } from './estados-financieros.service.js';
 
 @ApiTags('Los 5 Estados Financieros NIIF (NIC 1 / NIC 7)')
 @ApiBearerAuth()
 @UseGuards(AuthGuard('jwt'), RolesGuard)
+@Roles(
+  RolUsuario.SUPER_ADMIN,
+  RolUsuario.ADMIN_EMPRESA,
+  RolUsuario.CONTADOR_LIDER,
+  RolUsuario.AUXILIAR_CONTABLE,
+  RolUsuario.AUDITOR_CONSULTA,
+)
 @Controller('cierres/estados-financieros')
 export class EstadosFinancierosController {
   constructor(private readonly efService: EstadosFinancierosService) {}

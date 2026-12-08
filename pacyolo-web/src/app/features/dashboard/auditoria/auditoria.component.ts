@@ -5,7 +5,9 @@ import {
   AuditoriaService,
   AuditoriaLogItem,
   ResumenAuditoriaResponse,
+  VerificacionIntegridadAuditoria,
 } from '../../../core/services/auditoria.service';
+import { exportarCsv } from '../../../core/utils/export.util';
 
 @Component({
   selector: 'app-auditoria',
@@ -28,18 +30,62 @@ import {
           </p>
         </div>
 
-        <button
-          (click)="cargarDatos()"
-          [disabled]="cargando()"
-          class="inline-flex items-center gap-2 px-3.5 py-2 text-sm font-medium bg-slate-800 hover:bg-slate-700 text-slate-200 rounded-lg border border-slate-700 transition"
-        >
-          <svg [class.animate-spin]="cargando()" class="w-4 h-4 text-emerald-400" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2"
-              d="M4 4v5h.582m15.356 2A8.001 8.001 0 004.582 9m0 0H9m11 11v-5h-.581m0 0a8.003 8.003 0 01-15.357-2m15.357 2H15" />
-          </svg>
-          Actualizar Bitácora
-        </button>
+        <div class="flex flex-wrap items-center gap-2">
+          <button
+            type="button"
+            (click)="verificarIntegridad()"
+            [disabled]="verificandoIntegridad()"
+            class="inline-flex items-center gap-2 px-3.5 py-2 text-sm font-bold bg-emerald-600/20 hover:bg-emerald-600/30 text-emerald-300 rounded-lg border border-emerald-500/30 transition cursor-pointer"
+          >
+            <span>🔐</span>
+            <span>{{ verificandoIntegridad() ? 'Verificando SHA-256...' : 'Verificar WORM & Cadena' }}</span>
+          </button>
+          <button
+            type="button"
+            (click)="exportarBitacoraCsv()"
+            [disabled]="logs().length === 0"
+            class="inline-flex items-center gap-2 px-3.5 py-2 text-sm font-medium bg-slate-800 hover:bg-slate-700 text-cyan-300 rounded-lg border border-slate-700 transition cursor-pointer disabled:opacity-40"
+          >
+            <span>📥</span>
+            <span>Exportar CSV</span>
+          </button>
+          <button
+            (click)="cargarDatos()"
+            [disabled]="cargando()"
+            class="inline-flex items-center gap-2 px-3.5 py-2 text-sm font-medium bg-slate-800 hover:bg-slate-700 text-slate-200 rounded-lg border border-slate-700 transition cursor-pointer"
+          >
+            <svg [class.animate-spin]="cargando()" class="w-4 h-4 text-emerald-400" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+              <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2"
+                d="M4 4v5h.582m15.356 2A8.001 8.001 0 004.582 9m0 0H9m11 11v-5h-.581m0 0a8.003 8.003 0 01-15.357-2m15.357 2H15" />
+            </svg>
+            Actualizar Bitácora
+          </button>
+        </div>
       </div>
+
+      @if (integridad(); as ig) {
+        <div
+          class="rounded-xl p-4 border text-xs flex flex-wrap items-center justify-between gap-3"
+          [class]="ig.integridad_intacta && ig.worm_db_protegido ? 'bg-emerald-950/30 border-emerald-500/40 text-emerald-200' : 'bg-amber-950/30 border-amber-500/40 text-amber-200'"
+        >
+          <div class="space-y-1">
+            <div class="font-bold text-sm flex items-center gap-2">
+              <span>{{ ig.integridad_intacta ? '✅ Cadena SHA-256 Íntegra' : '🚨 Ruptura Criptográfica Detectada' }}</span>
+              <span class="px-2 py-0.5 rounded bg-slate-900/80 border border-slate-700 text-[11px] font-mono">
+                Trigger DB WORM: {{ ig.worm_db_protegido ? 'ACTIVO (Bloquea UPDATE/DELETE/TRUNCATE)' : 'NO DETECTADO' }}
+              </span>
+            </div>
+            <p class="text-slate-300">
+              Evaluados: <strong>{{ ig.total_registros_evaluados }}</strong> | V2 Payload Completo: <strong>{{ ig.registros_v2_payload_completo }}</strong> | V1 Legacy: <strong>{{ ig.registros_v1_legacy }}</strong> | Rupturas: <strong>{{ ig.rupturas_detectadas }}</strong>
+            </p>
+          </div>
+          @if (ig.hash_ultimo) {
+            <div class="font-mono text-[11px] text-slate-400">
+              Último Sello: {{ ig.hash_ultimo.slice(0, 20) }}...
+            </div>
+          }
+        </div>
+      }
 
       <!-- Tarjetas de métricas -->
       <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
@@ -87,11 +133,27 @@ import {
             class="w-full bg-slate-900 border border-slate-700 rounded-lg px-3 py-2 text-sm text-slate-200 focus:outline-none focus:border-emerald-500"
           >
             <option value="">Todos los módulos</option>
-            <option value="ASIENTOS">Asientos Contables</option>
+            <option value="VENTAS">Ventas & POS</option>
+            <option value="CXC">Cuentas por Cobrar</option>
+            <option value="COMPRAS">Compras & OC</option>
             <option value="CXP">Cuentas por Pagar</option>
+            <option value="INVENTARIOS">Inventarios & Kardex</option>
+            <option value="TESORERIA">Tesorería & Bancos</option>
+            <option value="CAJAS_MAYORES">Cajas Mayores & Z</option>
+            <option value="PROGRAMADOR_PAGOS">Programador Pagos</option>
+            <option value="PASIVOS">Centro Pasivos</option>
+            <option value="ASIENTOS">Asientos Contables</option>
+            <option value="CIERRES">Cierres & Libros</option>
+            <option value="NOMINA">Nómina Electrónica</option>
+            <option value="ACTIVOS_FIJOS">Activos Fijos</option>
+            <option value="TRIBUTARIO">Tributario & DIAN</option>
+            <option value="CENTROS_COSTO">Centros de Costos</option>
+            <option value="PARAMETROS">Parámetros Globales</option>
             <option value="TERCEROS">Directorio Terceros</option>
             <option value="PUC">Catálogo PUC</option>
+            <option value="IMPUESTOS">Reglas Impuestos & UVT</option>
             <option value="USUARIOS">Usuarios & Roles</option>
+            <option value="EMPRESAS">Empresas / Tenants</option>
             <option value="AUTH">Autenticación</option>
             <option value="INTEGRACION">Integración POS/API</option>
           </select>
@@ -238,9 +300,23 @@ import {
             </div>
           </div>
 
-          <div>
-            <span class="text-xs font-semibold text-slate-400 block mb-1">Cuerpo de la Petición / Snapshot (JSON):</span>
-            <pre class="bg-slate-950 p-3 rounded-lg border border-slate-800 text-[11px] font-mono text-emerald-300 max-h-64 overflow-y-auto">{{ jsonSnapshot() }}</pre>
+          <div class="space-y-3">
+            @if (logSeleccionado()?.datos_anteriores) {
+              <div>
+                <span class="text-xs font-semibold text-amber-400 block mb-1">Estado Anterior (Before Snapshot):</span>
+                <pre class="bg-slate-950 p-3 rounded-lg border border-amber-800/40 text-[11px] font-mono text-amber-200 max-h-40 overflow-y-auto">{{ jsonAntes() }}</pre>
+              </div>
+            }
+            <div>
+              <span class="text-xs font-semibold text-slate-400 block mb-1">Estado Nuevo / Petición (After Snapshot):</span>
+              <pre class="bg-slate-950 p-3 rounded-lg border border-slate-800 text-[11px] font-mono text-emerald-300 max-h-52 overflow-y-auto">{{ jsonSnapshot() }}</pre>
+            </div>
+            @if (logSeleccionado()?.hash_registro) {
+              <div class="text-[11px] font-mono text-slate-400 bg-slate-950 p-2.5 rounded-lg border border-slate-800">
+                <div>Secuencia: #{{ logSeleccionado()?.secuencia_cadena }} ({{ logSeleccionado()?.hash_version || 'V1' }})</div>
+                <div class="truncate">SHA-256: {{ logSeleccionado()?.hash_registro }}</div>
+              </div>
+            }
           </div>
 
           <div class="flex justify-end pt-2">
@@ -263,6 +339,8 @@ export class AuditoriaComponent implements OnInit {
   total = signal<number>(0);
   resumen = signal<ResumenAuditoriaResponse | null>(null);
   cargando = signal<boolean>(false);
+  verificandoIntegridad = signal<boolean>(false);
+  integridad = signal<VerificacionIntegridadAuditoria | null>(null);
   logSeleccionado = signal<AuditoriaLogItem | null>(null);
 
   filtroModulo: string = '';
@@ -300,6 +378,37 @@ export class AuditoriaComponent implements OnInit {
     });
   }
 
+  verificarIntegridad(): void {
+    this.verificandoIntegridad.set(true);
+    this.auditoriaService.verificarIntegridad().subscribe({
+      next: (res) => {
+        this.integridad.set(res);
+        this.verificandoIntegridad.set(false);
+      },
+      error: () => this.verificandoIntegridad.set(false),
+    });
+  }
+
+  exportarBitacoraCsv(): void {
+    exportarCsv(
+      `pistas_auditoria_${new Date().toISOString().slice(0, 10)}.csv`,
+      this.logs().map((l) => ({
+        Fecha: l.created_at,
+        Secuencia: l.secuencia_cadena || '',
+        VersionHash: l.hash_version || 'V1',
+        Usuario: l.usuario_email,
+        Rol: l.rol_actor || '',
+        Modulo: l.modulo,
+        Accion: l.accion,
+        Metodo: l.metodo_http,
+        Ruta: l.ruta,
+        IP: l.ip_address,
+        Status: l.status_code || '',
+        HashSHA256: l.hash_registro || '',
+      })),
+    );
+  }
+
   limpiarFiltros(): void {
     this.filtroModulo = '';
     this.filtroAccion = '';
@@ -309,6 +418,12 @@ export class AuditoriaComponent implements OnInit {
 
   abrirDetalle(item: AuditoriaLogItem): void {
     this.logSeleccionado.set(item);
+  }
+
+  jsonAntes(): string {
+    const item = this.logSeleccionado();
+    if (!item?.datos_anteriores) return '';
+    return JSON.stringify(item.datos_anteriores, null, 2);
   }
 
   jsonSnapshot(): string {

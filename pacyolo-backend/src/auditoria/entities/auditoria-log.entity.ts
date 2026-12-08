@@ -30,6 +30,9 @@ export class AuditoriaLog {
   @Column({ type: 'varchar', length: 255, default: 'ANONIMO' })
   usuario_email: string;
 
+  @Column({ type: 'varchar', length: 60, nullable: true })
+  rol_actor: string | null;
+
   @Column({ type: 'varchar', length: 64, default: 'UNKNOWN' })
   ip_address: string;
 
@@ -71,6 +74,9 @@ export class AuditoriaLog {
 
   @Column({ type: 'varchar', length: 64, nullable: true })
   hash_registro: string | null;
+
+  @Column({ type: 'varchar', length: 10, default: 'V2' })
+  hash_version: string;
 
   @CreateDateColumn({ type: 'timestamptz' })
   created_at: Date;

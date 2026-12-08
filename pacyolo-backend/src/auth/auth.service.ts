@@ -142,6 +142,7 @@ export class AuthService {
         razon_social: ue.empresa.razon_social,
         nit: ue.empresa.nit,
         rol: ue.rol,
+        perfil_operativo: ue.empresa.perfil_operativo || 'EMPRESA_FULL',
       }));
 
     const payload: JwtPayload = {

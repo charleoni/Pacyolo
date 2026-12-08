@@ -14,6 +14,7 @@ interface EmpresaTenant {
   razon_social: string;
   nombre_comercial?: string;
   regimen_tributario: 'COMUN' | 'SIMPLE' | 'NO_RESPONSABLE' | 'GRAN_CONTRIBUYENTE';
+  perfil_operativo?: 'TIENDA_PYME' | 'EMPRESA_FULL';
   codigo_actividad_ciiu?: string;
   modo_contabilizacion_integracion: 'INMEDIATA' | 'BORRADOR';
   api_key_integracion: string;
@@ -134,11 +135,22 @@ interface EmpresaTenant {
                     }
                   </td>
                   <td class="py-3.5 px-4 text-xs text-slate-300">
-                    <span class="px-2 py-0.5 rounded-md bg-slate-800 border border-slate-700 font-medium">
-                      {{ emp.regimen_tributario }}
-                    </span>
+                    <div class="flex flex-wrap items-center gap-1.5">
+                      <span class="px-2 py-0.5 rounded-md bg-slate-800 border border-slate-700 font-medium">
+                        {{ emp.regimen_tributario }}
+                      </span>
+                      <button
+                        type="button"
+                        (click)="alternarPerfilOperativo(emp)"
+                        title="Cambiar modo entre Tienda/PyME Ágil y ERP Empresa Full"
+                        class="px-2 py-0.5 rounded-md border text-[11px] font-bold cursor-pointer transition"
+                        [class]="emp.perfil_operativo === 'TIENDA_PYME' ? 'bg-amber-500/15 text-amber-300 border-amber-500/30 hover:bg-amber-500/25' : 'bg-indigo-500/15 text-indigo-300 border-indigo-500/30 hover:bg-indigo-500/25'"
+                      >
+                        {{ emp.perfil_operativo === 'TIENDA_PYME' ? '🏪 Tienda/PyME' : '🏢 ERP Full' }}
+                      </button>
+                    </div>
                     @if (emp.codigo_actividad_ciiu) {
-                      <span class="ml-1.5 text-slate-400 font-mono">CIIU {{ emp.codigo_actividad_ciiu }}</span>
+                      <div class="mt-1 text-slate-400 font-mono">CIIU {{ emp.codigo_actividad_ciiu }}</div>
                     }
                   </td>
                   <td class="py-3.5 px-4">
@@ -334,6 +346,17 @@ interface EmpresaTenant {
                   class="w-full bg-slate-950 border border-slate-700 rounded-xl px-3.5 py-2.5 text-sm text-white focus:outline-none focus:border-indigo-500"
                 />
               </div>
+              <div>
+                <label class="block text-xs font-semibold text-slate-300 mb-1">Perfil Operativo Inicial</label>
+                <select
+                  [(ngModel)]="form.perfil_operativo"
+                  name="perfil_operativo"
+                  class="w-full bg-slate-950 border border-slate-700 rounded-xl px-3 py-2.5 text-sm text-white focus:outline-none focus:border-indigo-500"
+                >
+                  <option value="EMPRESA_FULL">🏢 ERP Empresa Full (Contable Completo)</option>
+                  <option value="TIENDA_PYME">🏪 Tienda / Negocio Ágil (Modo PyME)</option>
+                </select>
+              </div>
             </div>
 
             <!-- Administrador Inicial -->
@@ -461,6 +484,7 @@ export class EmpresasAdminComponent implements OnInit {
     razon_social: string;
     nombre_comercial: string;
     regimen_tributario: 'COMUN' | 'SIMPLE' | 'NO_RESPONSABLE' | 'GRAN_CONTRIBUYENTE';
+    perfil_operativo: 'TIENDA_PYME' | 'EMPRESA_FULL';
     codigo_actividad_ciiu: string;
     email: string;
     telefono: string;
@@ -485,6 +509,7 @@ export class EmpresasAdminComponent implements OnInit {
       razon_social: '',
       nombre_comercial: '',
       regimen_tributario: 'COMUN' as const,
+      perfil_operativo: 'EMPRESA_FULL' as 'TIENDA_PYME' | 'EMPRESA_FULL',
       codigo_actividad_ciiu: '',
       email: '',
       telefono: '',
@@ -529,6 +554,7 @@ export class EmpresasAdminComponent implements OnInit {
       razon_social: this.form.razon_social.trim(),
       nombre_comercial: this.form.nombre_comercial.trim() || undefined,
       regimen_tributario: this.form.regimen_tributario,
+      perfil_operativo: this.form.perfil_operativo,
       codigo_actividad_ciiu: this.form.codigo_actividad_ciiu.trim() || undefined,
       email: this.form.email.trim() || undefined,
       telefono: this.form.telefono.trim() || undefined,
@@ -589,9 +615,30 @@ export class EmpresasAdminComponent implements OnInit {
       razon_social: emp.razon_social,
       nit: emp.nit,
       rol: this.esSuperAdmin() ? 'SUPER_ADMIN' : 'ADMIN_EMPRESA',
+      perfil_operativo: emp.perfil_operativo || 'EMPRESA_FULL',
     });
     this.notify.success(`Contexto cambiado a "${emp.razon_social}".`);
     this.router.navigate(['/dashboard/resumen']);
+  }
+
+  alternarPerfilOperativo(emp: EmpresaTenant): void {
+    const nuevo: 'TIENDA_PYME' | 'EMPRESA_FULL' =
+      emp.perfil_operativo === 'TIENDA_PYME' ? 'EMPRESA_FULL' : 'TIENDA_PYME';
+    this.http
+      .patch<EmpresaTenant>(`${this.apiUrl}/${emp.id}/perfil-operativo`, { perfil_operativo: nuevo })
+      .subscribe({
+        next: (upd) => {
+          this.notify.success(
+            `"${emp.razon_social}" pasó a modo ${nuevo === 'TIENDA_PYME' ? '🏪 Tienda / PyME' : '🏢 ERP Empresa Full'}.`,
+          );
+          if (this.authService.empresaActiva()?.empresa_id === emp.id) {
+            const actual = this.authService.empresaActiva()!;
+            this.authService.seleccionarEmpresa({ ...actual, perfil_operativo: upd.perfil_operativo });
+          }
+          this.cargarEmpresas();
+        },
+        error: (err) => this.notify.error(err?.error?.message || 'Error cambiando perfil operativo'),
+      });
   }
 
   copiarApiKey(key: string): void {

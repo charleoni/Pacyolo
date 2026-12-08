@@ -15,6 +15,7 @@ import {
 import { PucCuenta } from '../puc/entities/puc.entity.js';
 import { CreateAsientoDto } from './dto/create-asiento.dto.js';
 import { PeriodosService } from '../cierres/periodos.service.js';
+import { AuditoriaService } from '../auditoria/auditoria.service.js';
 
 @Injectable()
 export class AsientosService {
@@ -26,6 +27,8 @@ export class AsientosService {
     private readonly pucRepo: Repository<PucCuenta>,
     @Optional()
     private readonly periodosService?: PeriodosService,
+    @Optional()
+    private readonly auditoriaService?: AuditoriaService,
   ) {}
 
   /**
@@ -173,7 +176,28 @@ export class AsientosService {
       await queryRunner.manager.save(AsientoLinea, lineasAInsertar);
       await queryRunner.commitTransaction();
 
-      return await this.findOne(asientoGuardado.id);
+      const completo = await this.findOne(asientoGuardado.id);
+      if (this.auditoriaService) {
+        await this.auditoriaService
+          .registrarLog({
+            empresa_id: dto.empresa_id,
+            usuario_id: dto.created_by ?? null,
+            accion: 'CONTABILIZAR_ASIENTO',
+            modulo: 'ASIENTOS',
+            entidad_id: completo.id,
+            ruta: `/api/v1/asientos/${completo.id}`,
+            datos_nuevos: {
+              numero_comprobante: completo.numero_comprobante,
+              tipo_comprobante: completo.tipo_comprobante,
+              fecha_contable: completo.fecha_contable,
+              origen_sistema: completo.origen_sistema,
+              total_debito: completo.total_debito,
+              total_credito: completo.total_credito,
+            },
+          })
+          .catch(() => null);
+      }
+      return completo;
     } catch (error) {
       await queryRunner.rollbackTransaction();
       throw error;
@@ -298,6 +322,21 @@ export class AsientosService {
     original.estado = EstadoAsiento.ANULADO;
     original.reversado_por_id = asientoReversion.id;
     await this.asientoRepo.save(original);
+
+    if (this.auditoriaService) {
+      await this.auditoriaService
+        .registrarLog({
+          empresa_id: original.empresa_id,
+          usuario_id: usuarioId ?? null,
+          accion: 'ANULAR_ASIENTO',
+          modulo: 'ASIENTOS',
+          entidad_id: original.id,
+          ruta: `/api/v1/asientos/${original.id}/anular`,
+          datos_anteriores: { estado: EstadoAsiento.CONTABILIZADO, numero_comprobante: original.numero_comprobante },
+          datos_nuevos: { estado: EstadoAsiento.ANULADO, motivo, reversado_por_id: asientoReversion.id },
+        })
+        .catch(() => null);
+    }
 
     return original;
   }

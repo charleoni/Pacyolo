@@ -20,6 +20,11 @@ export enum ModoContabilizacion {
   REVISION_PREVIA = 'REVISION_PREVIA',
 }
 
+export enum PerfilOperativo {
+  TIENDA_PYME = 'TIENDA_PYME',
+  EMPRESA_FULL = 'EMPRESA_FULL',
+}
+
 @Entity({ name: 'core_empresas', schema: 'core' })
 export class Empresa {
   @PrimaryGeneratedColumn('uuid')
@@ -49,6 +54,9 @@ export class Empresa {
 
   @Column({ type: 'varchar', length: 3, default: 'COP' })
   moneda: string;
+
+  @Column({ type: 'varchar', length: 25, default: PerfilOperativo.EMPRESA_FULL })
+  perfil_operativo: PerfilOperativo;
 
   @Column({
     type: 'enum',

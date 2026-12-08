@@ -33,6 +33,7 @@ import {
   CreateTipoContratoNominaDto,
   CreateTipoPasivoObligacionDto,
   CreateReglaAprobacionCompraDto,
+  CreateCentroCostoDto,
   UpdateEstadoParametroDto,
   UpdateParametroDto,
 } from './dto/parametro.dto.js';
@@ -291,6 +292,20 @@ export class ParametrosController {
   @ApiOperation({ summary: 'Crear nueva regla parametrizable de aprobación de compras/pagos' })
   async crearReglaAprobacionCompra(@Body() dto: CreateReglaAprobacionCompraDto) {
     return await this.parametrosService.crearReglaAprobacionCompra(dto);
+  }
+
+  // 19. CENTROS DE COSTOS
+  @Get('centros-costo')
+  @ApiHeader({ name: 'x-empresa-id', required: false })
+  @ApiOperation({ summary: 'Listar centros de costos activos/parametrizados con indicador en_uso' })
+  async listarCentrosCosto(@Headers('x-empresa-id') empresaId?: string) {
+    return await this.parametrosService.listarCentrosCosto(empresaId);
+  }
+
+  @Post('centros-costo')
+  @ApiOperation({ summary: 'Crear nuevo centro de costos / sucursal / proyecto' })
+  async crearCentroCosto(@Body() dto: CreateCentroCostoDto) {
+    return await this.parametrosService.crearCentroCosto(dto);
   }
 
   // ACTUALIZACIÓN DE PARÁMETROS MAESTROS

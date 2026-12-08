@@ -74,6 +74,8 @@ export interface ParametroItem {
   monto_hasta?: number | null;
   rol_aprobador_requerido?: string | null;
   requiere_doble_aprobacion?: boolean;
+  tipo?: string | null;
+  presupuesto_mensual?: number | null;
   activo: boolean;
   es_sistema: boolean;
   en_uso?: boolean;
@@ -247,6 +249,15 @@ export class ParametrosService {
 
   crearReglaAprobacionCompra(data: Partial<ParametroItem>): Observable<ParametroItem> {
     return this.http.post<ParametroItem>(`${this.apiUrl}/reglas-aprobacion-compra`, data);
+  }
+
+  // 19. Centros de Costos
+  obtenerCentrosCosto(): Observable<ParametroItem[]> {
+    return this.http.get<ParametroItem[]>(`${this.apiUrl}/centros-costo`);
+  }
+
+  crearCentroCosto(data: Partial<ParametroItem>): Observable<ParametroItem> {
+    return this.http.post<ParametroItem>(`${this.apiUrl}/centros-costo`, data);
   }
 
   // Activar / Inactivar-Anular

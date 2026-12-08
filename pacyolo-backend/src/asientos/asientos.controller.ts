@@ -27,6 +27,9 @@ export class AsientosController {
   constructor(private readonly asientosService: AsientosService) {}
 
   @Post()
+  @UseGuards(AuthGuard('jwt'), RolesGuard)
+  @Roles(RolUsuario.SUPER_ADMIN, RolUsuario.ADMIN_EMPRESA, RolUsuario.CONTADOR_LIDER, RolUsuario.AUXILIAR_CONTABLE)
+  @ApiBearerAuth()
   @ApiOperation({
     summary: 'Registrar un comprobante contable (Partida Doble)',
     description:

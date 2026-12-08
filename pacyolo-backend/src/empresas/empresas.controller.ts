@@ -10,7 +10,7 @@ import {
 } from '@nestjs/common';
 import { ApiTags, ApiOperation, ApiResponse, ApiBearerAuth } from '@nestjs/swagger';
 import { EmpresasService } from './empresas.service.js';
-import { CreateEmpresaDto } from './dto/create-empresa.dto.js';
+import { CreateEmpresaDto, UpdatePerfilOperativoDto } from './dto/create-empresa.dto.js';
 import { ToggleEstadoEmpresaDto } from './dto/toggle-estado-empresa.dto.js';
 import { Empresa } from './entities/empresa.entity.js';
 import { JwtAuthGuard } from '../auth/jwt-auth.guard.js';
@@ -72,5 +72,21 @@ export class EmpresasController {
     @Body() dto: ToggleEstadoEmpresaDto,
   ): Promise<Empresa> {
     return await this.empresasService.toggleEstado(id, dto.activo);
+  }
+
+  @Patch(':id/perfil-operativo')
+  @Roles(RolUsuario.SUPER_ADMIN, RolUsuario.ADMIN_EMPRESA)
+  @ApiOperation({ summary: 'Cambiar perfil operativo entre TIENDA_PYME y EMPRESA_FULL' })
+  async actualizarPerfilOperativo(
+    @Param('id', ParseUUIDPipe) id: string,
+    @Body() dto: UpdatePerfilOperativoDto,
+  ): Promise<Empresa> {
+    return await this.empresasService.actualizarPerfilOperativo(id, dto.perfil_operativo);
+  }
+
+  @Get(':id/tablero-ejecutivo')
+  @ApiOperation({ summary: 'Métricas reales en tiempo real del negocio/empresa para el tablero principal' })
+  async obtenerTableroEjecutivo(@Param('id', ParseUUIDPipe) id: string) {
+    return await this.empresasService.obtenerTableroEjecutivo(id);
   }
 }

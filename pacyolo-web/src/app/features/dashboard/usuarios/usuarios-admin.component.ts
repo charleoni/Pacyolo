@@ -66,6 +66,10 @@ interface MiembroEmpresa {
                       <option value="ADMIN_EMPRESA">ADMIN_EMPRESA</option>
                       <option value="CONTADOR_LIDER">CONTADOR_LIDER</option>
                       <option value="AUXILIAR_CONTABLE">AUXILIAR_CONTABLE</option>
+                      <option value="CAJERO_POS">CAJERO_POS (Mostrador / Turno Z)</option>
+                      <option value="VENDEDOR">VENDEDOR (Facturación / Cartera)</option>
+                      <option value="ALMACENISTA">ALMACENISTA (Bodegas / Stock)</option>
+                      <option value="NOMINA_OPERADOR">NOMINA_OPERADOR (Nómina)</option>
                       <option value="AUDITOR_CONSULTA">AUDITOR_CONSULTA</option>
                     </select>
                   </td>
@@ -128,6 +132,10 @@ interface MiembroEmpresa {
                   <option value="ADMIN_EMPRESA">Administrador de Empresa</option>
                   <option value="CONTADOR_LIDER">Contador Líder</option>
                   <option value="AUXILIAR_CONTABLE">Auxiliar Contable</option>
+                  <option value="CAJERO_POS">Cajero POS (Solo Venta / Turno Caja)</option>
+                  <option value="VENDEDOR">Vendedor Comercial</option>
+                  <option value="ALMACENISTA">Almacenista / Bodeguero</option>
+                  <option value="NOMINA_OPERADOR">Operador de Nómina</option>
                   <option value="AUDITOR_CONSULTA">Auditor / Revisor Fiscal</option>
                 </select>
               </div>

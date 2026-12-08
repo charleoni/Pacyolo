@@ -2,6 +2,7 @@ import {
   Injectable,
   ConflictException,
   NotFoundException,
+  Optional,
 } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { Repository } from 'typeorm';
@@ -9,12 +10,15 @@ import { Tercero, TipoIdentificacion } from './entities/tercero.entity.js';
 import { CreateTerceroDto } from './dto/create-tercero.dto.js';
 import { UpdateTerceroDto } from './dto/update-tercero.dto.js';
 import { calcularDigitoVerificacion } from '../common/utils/dian-nit.util.js';
+import { AuditoriaService } from '../auditoria/auditoria.service.js';
 
 @Injectable()
 export class TercerosService {
   constructor(
     @InjectRepository(Tercero)
     private readonly terceroRepo: Repository<Tercero>,
+    @Optional()
+    private readonly auditoriaService?: AuditoriaService,
   ) {}
 
   private resolverNombreCompleto(dto: any): string {
@@ -61,11 +65,34 @@ export class TercerosService {
       digito_verificacion: dv,
     });
 
-    return await this.terceroRepo.save(nuevo);
+    const guardado = await this.terceroRepo.save(nuevo);
+    if (this.auditoriaService) {
+      await this.auditoriaService
+        .registrarLog({
+          empresa_id: guardado.empresa_id,
+          accion: 'CREAR_TERCERO',
+          modulo: 'TERCEROS',
+          entidad_id: guardado.id,
+          ruta: '/api/v1/terceros',
+          datos_nuevos: { numero_identificacion: guardado.numero_identificacion, nombre_completo: guardado.nombre_completo },
+        })
+        .catch(() => null);
+    }
+    return guardado;
   }
 
   async update(id: string, dto: UpdateTerceroDto): Promise<Tercero> {
     const tercero = await this.findOne(id);
+    const snapshotAnterior = {
+      numero_identificacion: tercero.numero_identificacion,
+      nombre_completo: tercero.nombre_completo,
+      email: tercero.email,
+      telefono: tercero.telefono,
+      regimen_iva: tercero.regimen_iva,
+      es_gran_contribuyente: tercero.es_gran_contribuyente,
+      es_autorretenedor: tercero.es_autorretenedor,
+      activo: tercero.activo,
+    };
 
     if (dto.numero_identificacion) {
       const numId = dto.numero_identificacion.trim();
@@ -94,7 +121,30 @@ export class TercerosService {
       tercero.nombre_completo = this.resolverNombreCompleto(tercero);
     }
 
-    return await this.terceroRepo.save(tercero);
+    const actualizado = await this.terceroRepo.save(tercero);
+    if (this.auditoriaService) {
+      await this.auditoriaService
+        .registrarLog({
+          empresa_id: actualizado.empresa_id,
+          accion: 'ACTUALIZAR_TERCERO',
+          modulo: 'TERCEROS',
+          entidad_id: actualizado.id,
+          ruta: `/api/v1/terceros/${actualizado.id}`,
+          datos_anteriores: snapshotAnterior,
+          datos_nuevos: {
+            numero_identificacion: actualizado.numero_identificacion,
+            nombre_completo: actualizado.nombre_completo,
+            email: actualizado.email,
+            telefono: actualizado.telefono,
+            regimen_iva: actualizado.regimen_iva,
+            es_gran_contribuyente: actualizado.es_gran_contribuyente,
+            es_autorretenedor: actualizado.es_autorretenedor,
+            activo: actualizado.activo,
+          },
+        })
+        .catch(() => null);
+    }
+    return actualizado;
   }
 
   async findOrCreate(dto: CreateTerceroDto): Promise<Tercero> {

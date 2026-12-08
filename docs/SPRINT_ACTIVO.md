@@ -9,6 +9,29 @@
 
 ---
 
+## 🗺️ HOJA DE RUTA ESTRUCTURADA (SPRINTS 20 – 23)
+Planificación paso a paso para consolidar PACYOLO al 100% de rigor contable, auditoría inmutable WORM y operatividad dual (**Tienda de Barrio / Microempresa Ágil** ↔ **Empresa Corporativa Full**):
+- **Sprint 20 `[EN EJECUCIÓN]`:** Auditoría Inmutable WORM (anti-SuperAdmin) + SHA-256 Full-Payload + Cobertura 100% Transaccional, Centros de Costos (`core_centros_costo`), Seguridad RBAC Operativa (`CAJERO_POS`, `VENDEDOR`, `ALMACENISTA`, `NOMINA_OPERADOR`), Modo Dual (`TIENDA_PYME` vs `EMPRESA_FULL`) y Tablero Gerencial Vivo.
+- **Sprint 21 `[PLANIFICADO]`:** POS Retail & Tienda 2.0 + Inventario Perecedero (Fiado Rápido con Cupo, Cuentas en Espera, Atajos Teclado, Multi-Presentación/Combos, Lotes y Fechas de Vencimiento FEFO, Conteo Físico, Etiquetas Código de Barras y Compra/Gasto Express de Mostrador).
+- **Sprint 22 `[PLANIFICADO]`:** Facturación Electrónica DIAN Ventas (UBL 2.1, CUFE, QR, Resoluciones DIAN con Vigencia) + Ciclo B2B (`Cotización → Pedido → Remisión → Factura`), Listas de Precios por Canal/Volumen y Recaudo Multi-Factura en 1 `RC-XXXX`.
+- **Sprint 23 `[PLANIFICADO]`:** Control Corporativo Avanzado (Presupuestos Contables vs Ejecución por Centro de Costos, Amortización Automática de Diferidos Grupo 17, Asientos Recurrentes, Exportación Nativa `.xlsx` Multi-Hoja, Régimen Simple `RST` y Envío Masivo por Email de Certificados/Desprendibles).
+
+---
+
+## 🎯 SPRINT 20: Auditoría WORM 100%, Centros de Costos, RBAC Operativo, Modo Dual & Tablero Vivo `[COMPLETADO — 2026-12-08]`
+- **Objetivo del Sprint:** Blindar la trazabilidad inmutable de cada transacción en `core_audit_logs` incluso frente a `SUPER_ADMIN` o SQL directo (Trigger PostgreSQL WORM + SHA-256 V2 sobre payload completo), completar el CRUD faltante de Centros de Costos, habilitar roles operativos y modo dual `TIENDA_PYME` vs `EMPRESA_FULL`, y reemplazar el tablero estático por métricas gerenciales reales.
+
+### 📋 Desglose de Micro-Tareas Sprint 20 (Estimación: Bloques de ~2 Horas)
+
+| # | Bloque | Tarea / Entregable Técnico | Estimado | Estado | Fecha Realización |
+| :-: | :--- | :--- | :-: | :-: | :-: |
+| **20.1** | Auditoría Inmutable WORM (vs SuperAdmin) & Cobertura 100% | Trigger PostgreSQL `BEFORE UPDATE/DELETE/TRUNCATE` (WORM) en `core.core_audit_logs`; Hash SHA-256 `V2` incluyendo `datos_anteriores`/`datos_nuevos`/actor + bloqueo de concurrencia `pg_advisory_xact_lock`; verificación de continuidad en `AuditoriaController` y `AuditoriaSustantivaService`; cobertura 100% en `AuditInterceptor` + trazabilidad explícita con snapshots `antes/después` en `Asientos`, `Terceros`, `Empresas`, `Usuarios`, `Compras` y `Parametros`; UI verificadora y CSV en `AuditoriaComponent`. | 2h | `[X]` Completado | 2026-12-08 |
+| **20.2** | CRUD Centros de Costos (`core_centros_costo`) & Regla `en_uso` | Entidad `CentroCosto`, CRUD completo en `ParametrosModule` con protección `en_uso` (asientos, activos, contratos nómina), siembra automática multi-tenant (`CC-ADM`, `CC-VTA`, `CC-OPE`), catálogo en `TablasMaestrasComponent`, y selector por línea en `CrearAsientoModalComponent` conectado al reporte `EstadosFinancierosService.resultadosPorCentroCostos`. | 2h | `[X]` Completado | 2026-12-08 |
+| **20.3** | RBAC Operativo (`CAJERO_POS`+) & Modo Dual Tienda/Empresa | Ampliar `RolUsuario` (`CAJERO_POS`, `VENDEDOR`, `ALMACENISTA`, `NOMINA_OPERADOR`) con `@Roles(...)` en todos los controladores; agregar `perfil_operativo` (`TIENDA_PYME` / `EMPRESA_FULL`) en `Empresa` + JWT/sesión + selector en `EmpresasAdminComponent`; menú adaptativo Tienda vs ERP Full en `DashboardLayoutComponent`. | 2h | `[X]` Completado | 2026-12-08 |
+| **20.4** | Tablero Gerencial Vivo (`ResumenComponent`) | Endpoint `GET /empresas/:id/tablero-ejecutivo` con KPIs reales (ventas hoy/mes, saldo caja/bancos, CxC vencida, CxP por vencer, stock crítico, turnos POS abiertos y últimas pistas de auditoría) y tarjeta adaptativa en `ResumenComponent`. | 2h | `[X]` Completado | 2026-12-08 |
+
+---
+
 ## 🎯 SPRINT 19: POS Ágil, Cajas Mayores/Menores, Tesorería 360°, Flujos de Caja & Reportes Gerenciales `[COMPLETADO — 2026-12-08]`
 - **Objetivo del Sprint:** Llevar el ciclo comercial y de tesorería al mismo estándar integral del ERP (`Ventas & POS Rápido → Recibos de Caja RC-XXXX & Anticipos 280505 → Cajas Mayores/Turnos Z & Cajas Menores LIFO → Traslados & Pago Nómina desde Tesorería → Flujos de Caja NIC 7 + Proyectado → Informes Comparativos, Centros de Costo, Comerciales y Exportación Excel/CSV`), manteniendo cero datos quemados y protección referencial (`en_uso`).
 

@@ -10,6 +10,7 @@ import {
 import {
   RegimenTributario,
   ModoContabilizacion,
+  PerfilOperativo,
 } from '../entities/empresa.entity.js';
 
 export class CreateEmpresaDto {
@@ -80,4 +81,19 @@ export class CreateEmpresaDto {
   @IsString()
   @IsOptional()
   codigo_municipio?: string;
+
+  @ApiPropertyOptional({
+    enum: PerfilOperativo,
+    default: PerfilOperativo.EMPRESA_FULL,
+    description: 'Perfil de interfaz operativa: TIENDA_PYME (ágil) o EMPRESA_FULL (ERP completo)',
+  })
+  @IsEnum(PerfilOperativo)
+  @IsOptional()
+  perfil_operativo?: PerfilOperativo;
+}
+
+export class UpdatePerfilOperativoDto {
+  @ApiProperty({ enum: PerfilOperativo })
+  @IsEnum(PerfilOperativo)
+  perfil_operativo: PerfilOperativo;
 }

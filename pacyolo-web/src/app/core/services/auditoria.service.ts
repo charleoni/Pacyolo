@@ -7,6 +7,7 @@ export interface AuditoriaLogItem {
   empresa_id: string | null;
   usuario_id: string | null;
   usuario_email: string;
+  rol_actor?: string | null;
   ip_address: string;
   user_agent: string | null;
   metodo_http: string;
@@ -18,7 +19,23 @@ export interface AuditoriaLogItem {
   datos_nuevos: any | null;
   status_code: number | null;
   duracion_ms: number | null;
+  secuencia_cadena?: string | null;
+  hash_anterior?: string | null;
+  hash_registro?: string | null;
+  hash_version?: string;
   created_at: string;
+}
+
+export interface VerificacionIntegridadAuditoria {
+  worm_db_protegido: boolean;
+  worm_truncate_protegido: boolean;
+  total_registros_evaluados: number;
+  registros_v2_payload_completo: number;
+  registros_v1_legacy: number;
+  rupturas_detectadas: number;
+  integridad_intacta: boolean;
+  hash_ultimo: string | null;
+  detalles_ruptura: Array<{ id: string; secuencia: string | null; motivo: string }>;
 }
 
 export interface ConsultaAuditoriaResponse {
@@ -63,5 +80,9 @@ export class AuditoriaService {
 
   obtenerDetalle(id: string): Observable<AuditoriaLogItem> {
     return this.http.get<AuditoriaLogItem>(`${this.apiUrl}/${id}`);
+  }
+
+  verificarIntegridad(): Observable<VerificacionIntegridadAuditoria> {
+    return this.http.get<VerificacionIntegridadAuditoria>(`${this.apiUrl}/verificar-integridad`);
   }
 }

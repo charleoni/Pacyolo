@@ -107,4 +107,20 @@ describe('RolesGuard', () => {
 
     expect(rolesGuard.canActivate(ctx)).toBe(true);
   });
+
+  it('debe bloquear acceso a módulo contable si el rol es CAJERO_POS y permitir acceso a ruta POS permitida', () => {
+    const cajeroUser = {
+      sub: 'usr-pos',
+      es_super_admin: false,
+      empresas: [{ empresa_id: 'emp-1', rol: RolUsuario.CAJERO_POS }],
+    };
+
+    mockReflector.getAllAndOverride.mockReturnValue([RolUsuario.ADMIN_EMPRESA, RolUsuario.CONTADOR_LIDER]);
+    const ctxContable = createMockContext(cajeroUser, { 'x-empresa-id': 'emp-1' });
+    expect(() => rolesGuard.canActivate(ctxContable)).toThrow(ForbiddenException);
+
+    mockReflector.getAllAndOverride.mockReturnValue([RolUsuario.ADMIN_EMPRESA, RolUsuario.CAJERO_POS, RolUsuario.VENDEDOR]);
+    const ctxPos = createMockContext(cajeroUser, { 'x-empresa-id': 'emp-1' });
+    expect(rolesGuard.canActivate(ctxPos)).toBe(true);
+  });
 });

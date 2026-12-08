@@ -885,6 +885,18 @@ export class UpdateParametroDto {
   @IsOptional()
   @IsBoolean()
   requiere_doble_aprobacion?: boolean;
+
+  @ApiPropertyOptional()
+  @IsOptional()
+  @IsString()
+  @MaxLength(30)
+  tipo?: string;
+
+  @ApiPropertyOptional()
+  @IsOptional()
+  @IsNumber()
+  @Min(0)
+  presupuesto_mensual?: number;
 }
 
 export class CreateTipoPasivoObligacionDto {
@@ -991,6 +1003,48 @@ export class CreateReglaAprobacionCompraDto {
   @IsOptional()
   @IsBoolean()
   requiere_doble_aprobacion?: boolean;
+
+  @ApiPropertyOptional({ default: true })
+  @IsOptional()
+  @IsBoolean()
+  activo?: boolean;
+}
+
+export class CreateCentroCostoDto {
+  @ApiPropertyOptional({ description: 'ID de la empresa tenant (null = global)' })
+  @IsOptional()
+  @IsUUID()
+  empresa_id?: string;
+
+  @ApiProperty({ example: 'CC-SUC01' })
+  @IsString()
+  @IsNotEmpty()
+  @MaxLength(30)
+  codigo: string;
+
+  @ApiProperty({ example: 'Sucursal Principal / Mostrador' })
+  @IsString()
+  @IsNotEmpty()
+  @MaxLength(120)
+  nombre: string;
+
+  @ApiPropertyOptional({ example: 'OPERATIVO' })
+  @IsOptional()
+  @IsString()
+  @MaxLength(30)
+  tipo?: string;
+
+  @ApiPropertyOptional({ example: 'Ana Gómez' })
+  @IsOptional()
+  @IsString()
+  @MaxLength(150)
+  responsable?: string;
+
+  @ApiPropertyOptional({ example: 5000000 })
+  @IsOptional()
+  @IsNumber()
+  @Min(0)
+  presupuesto_mensual?: number;
 
   @ApiPropertyOptional({ default: true })
   @IsOptional()

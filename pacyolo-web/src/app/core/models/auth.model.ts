@@ -12,6 +12,7 @@ export interface EmpresaSesion {
   razon_social: string;
   nit: string;
   rol: string;
+  perfil_operativo?: 'TIENDA_PYME' | 'EMPRESA_FULL' | string;
 }
 
 export interface LoginResponse {

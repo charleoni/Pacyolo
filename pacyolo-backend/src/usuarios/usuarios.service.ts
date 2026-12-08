@@ -3,6 +3,7 @@ import {
   NotFoundException,
   ConflictException,
   BadRequestException,
+  Optional,
 } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { Repository } from 'typeorm';
@@ -13,6 +14,7 @@ import { Empresa } from '../empresas/entities/empresa.entity.js';
 import { CreateUsuarioDto } from './dto/create-usuario.dto.js';
 import { AsignarRolEmpresaDto } from './dto/asignar-rol-empresa.dto.js';
 import { RolUsuario } from './enums/rol-usuario.enum.js';
+import { AuditoriaService } from '../auditoria/auditoria.service.js';
 
 @Injectable()
 export class UsuariosService {
@@ -23,6 +25,8 @@ export class UsuariosService {
     private readonly usuarioEmpresaRepo: Repository<UsuarioEmpresa>,
     @InjectRepository(Empresa)
     private readonly empresaRepo: Repository<Empresa>,
+    @Optional()
+    private readonly auditoriaService?: AuditoriaService,
   ) {}
 
   /**
@@ -166,13 +170,29 @@ export class UsuariosService {
       );
     }
 
+    const rolAnterior = membrecia.rol;
     membrecia.rol = nuevoRol;
     membrecia.activo = true;
     if (modificado_por) {
       membrecia.asignado_por = modificado_por;
     }
 
-    return await this.usuarioEmpresaRepo.save(membrecia);
+    const res = await this.usuarioEmpresaRepo.save(membrecia);
+    if (this.auditoriaService) {
+      await this.auditoriaService
+        .registrarLog({
+          empresa_id,
+          usuario_email: modificado_por || 'sistema@pacyolo.com',
+          accion: 'CAMBIAR_ROL_USUARIO',
+          modulo: 'USUARIOS',
+          entidad_id: usuario_id,
+          ruta: `/api/v1/usuarios/${usuario_id}/rol`,
+          datos_anteriores: { rol: rolAnterior },
+          datos_nuevos: { rol: nuevoRol },
+        })
+        .catch(() => null);
+    }
+    return res;
   }
 
   /**
@@ -187,8 +207,22 @@ export class UsuariosService {
       throw new NotFoundException(`El usuario no tiene membresía activa en esta empresa.`);
     }
 
+    const rolPrev = membrecia.rol;
     membrecia.activo = false;
     await this.usuarioEmpresaRepo.save(membrecia);
+    if (this.auditoriaService) {
+      await this.auditoriaService
+        .registrarLog({
+          empresa_id,
+          accion: 'REVOCAR_ACCESO_USUARIO',
+          modulo: 'USUARIOS',
+          entidad_id: usuario_id,
+          ruta: `/api/v1/usuarios/${usuario_id}/empresa/${empresa_id}`,
+          datos_anteriores: { activo: true, rol: rolPrev },
+          datos_nuevos: { activo: false },
+        })
+        .catch(() => null);
+    }
   }
 
   /**
