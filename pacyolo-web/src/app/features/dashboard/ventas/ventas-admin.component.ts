@@ -2,14 +2,20 @@ import { Component, OnInit, inject, signal, computed } from '@angular/core';
 import { CommonModule } from '@angular/common';
 import { FormsModule } from '@angular/forms';
 import { HttpClient } from '@angular/common/http';
+import { ActivatedRoute } from '@angular/router';
 import { VentasService, FacturaVentaItem, NotaCreditoVentaItem, CreateNotaCreditoDto } from '../../../core/services/ventas.service';
 import { InventariosService } from '../../../core/services/inventarios.service';
 import { ParametrosService } from '../../../core/services/parametros.service';
+import { TesoreriaService } from '../../../core/services/tesoreria.service';
 import { AuthService } from '../../../core/services/auth.service';
 import { NotificationService } from '../../../core/services/notification.service';
 import { TerceroLookupModalComponent, TerceroItem } from '../../../shared/components/tercero-lookup-modal.component';
 import { ArticuloLookupModalComponent, ArticuloLookupItem } from '../../../shared/components/articulo-lookup-modal.component';
+import { CuentaPucLookupItem } from '../../../shared/components/puc-lookup-modal.component';
 import { TablePaginationComponent } from '../../../shared/components/table-pagination.component';
+import { PosCajaRapidaComponent } from './pos-caja-rapida.component';
+import { exportarCsv } from '../../../core/utils/export.util';
+import { imprimirElementoAislado } from '../../../core/utils/print.util';
 
 interface LineaVentaForm {
   articulo_id: string;
@@ -46,6 +52,7 @@ interface LineaNotaCreditoForm {
     TerceroLookupModalComponent,
     ArticuloLookupModalComponent,
     TablePaginationComponent,
+    PosCajaRapidaComponent,
   ],
   template: `
     <div class="space-y-6">
@@ -66,7 +73,17 @@ interface LineaNotaCreditoForm {
         </div>
 
         <!-- Botones de Acción y Pestañas -->
-        <div class="flex items-center gap-2">
+        <div class="flex flex-wrap items-center gap-2">
+          <button
+            type="button"
+            (click)="cambiarPestana('POS')"
+            [class]="pestanaActiva() === 'POS' ? 'bg-amber-600 text-white shadow-lg shadow-amber-600/30' : 'bg-slate-800 text-amber-300 hover:bg-slate-700'"
+            class="px-4 py-2 rounded-xl text-xs font-semibold transition cursor-pointer flex items-center gap-2"
+          >
+            <span>⚡</span>
+            <span>POS Caja Rápida</span>
+          </button>
+
           <button
             type="button"
             (click)="cambiarPestana('FACTURAS')"
@@ -93,8 +110,18 @@ interface LineaNotaCreditoForm {
             [class]="pestanaActiva() === 'NUEVA_VENTA' ? 'bg-emerald-600 text-white shadow-lg shadow-emerald-600/30' : 'bg-slate-800 text-slate-300 hover:bg-slate-700'"
             class="px-4 py-2 rounded-xl text-xs font-semibold transition cursor-pointer flex items-center gap-2"
           >
-            <span>⚡</span>
-            <span>Nueva Venta / POS</span>
+            <span>🧾</span>
+            <span>Factura Formal</span>
+          </button>
+
+          <button
+            type="button"
+            (click)="cambiarPestana('INFORMES')"
+            [class]="pestanaActiva() === 'INFORMES' ? 'bg-cyan-600 text-white shadow-lg shadow-cyan-600/30' : 'bg-slate-800 text-cyan-300 hover:bg-slate-700'"
+            class="px-4 py-2 rounded-xl text-xs font-semibold transition cursor-pointer flex items-center gap-2"
+          >
+            <span>📈</span>
+            <span>Informes & Márgenes</span>
           </button>
         </div>
       </div>
@@ -117,8 +144,15 @@ interface LineaNotaCreditoForm {
               />
             </div>
 
-            <div class="text-xs text-slate-400">
-              Total facturas registradas: <span class="font-bold text-white">{{ facturas().length }}</span>
+            <div class="flex items-center gap-3 text-xs text-slate-400">
+              <span>Total facturas registradas: <span class="font-bold text-white">{{ facturas().length }}</span></span>
+              <button
+                type="button"
+                (click)="exportarFacturasCsv()"
+                class="px-3 py-1.5 bg-emerald-600/20 hover:bg-emerald-600/30 text-emerald-300 border border-emerald-500/30 rounded-xl font-semibold transition cursor-pointer"
+              >
+                📥 Exportar CSV
+              </button>
             </div>
           </div>
 
@@ -255,8 +289,15 @@ interface LineaNotaCreditoForm {
               />
             </div>
 
-            <div class="text-xs text-slate-400">
-              Total notas crédito emitidas: <span class="font-bold text-white">{{ notasCredito().length }}</span>
+            <div class="flex items-center gap-3 text-xs text-slate-400">
+              <span>Total notas crédito emitidas: <span class="font-bold text-white">{{ notasCredito().length }}</span></span>
+              <button
+                type="button"
+                (click)="exportarNotasCsv()"
+                class="px-3 py-1.5 bg-emerald-600/20 hover:bg-emerald-600/30 text-emerald-300 border border-emerald-500/30 rounded-xl font-semibold transition cursor-pointer"
+              >
+                📥 Exportar CSV
+              </button>
             </div>
           </div>
 
@@ -670,6 +711,107 @@ interface LineaNotaCreditoForm {
               </div>
             </div>
           </div>
+        </div>
+      }
+
+      <!-- PESTAÑA POS: CAJA RÁPIDA -->
+      @if (pestanaActiva() === 'POS') {
+        <app-pos-caja-rapida
+          [articulos]="articulosDisponibles()"
+          [bodegas]="bodegas()"
+          [terceros]="tercerosDisponibles()"
+          [cajasMayores]="cajasMayores()"
+          [turnosAbiertos]="turnosAbiertos()"
+          [cuentasPuc]="cuentasPuc()"
+          (ventaEmitida)="onVentaPosEmitida($event)"
+        />
+      }
+
+      <!-- PESTAÑA INFORMES COMERCIALES Y MÁRGENES -->
+      @if (pestanaActiva() === 'INFORMES') {
+        <div id="printable-reporte-comercial" class="bg-slate-900 border border-slate-800 rounded-2xl p-6 shadow-xl space-y-6">
+          <div class="flex flex-wrap items-end justify-between gap-3 border-b border-slate-800 pb-4">
+            <div>
+              <h2 class="text-base font-bold text-white">📈 Informe Comercial, Costo de Ventas & Márgenes Brutos</h2>
+              <p class="text-xs text-slate-400">Resumen de ventas netas, devoluciones NC, utilidad bruta vs costo promedio NIC 2 (6135) y mix de pagos.</p>
+            </div>
+            <div class="flex flex-wrap items-center gap-2 text-xs">
+              <input type="date" [(ngModel)]="reporteFechaInicio" class="bg-slate-950 border border-slate-700 rounded-xl px-2.5 py-1.5 text-white" />
+              <input type="date" [(ngModel)]="reporteFechaFin" class="bg-slate-950 border border-slate-700 rounded-xl px-2.5 py-1.5 text-white" />
+              <button type="button" (click)="cargarReporteComercial()" class="px-3.5 py-1.5 bg-cyan-600 hover:bg-cyan-500 text-white rounded-xl font-bold cursor-pointer">
+                🔍 Consultar
+              </button>
+              <button type="button" (click)="exportarReporteComercialCsv()" class="px-3 py-1.5 bg-emerald-600/20 hover:bg-emerald-600/30 text-emerald-300 border border-emerald-500/30 rounded-xl font-semibold cursor-pointer">
+                📥 CSV
+              </button>
+              <button type="button" (click)="imprimirReporteComercial()" class="px-3 py-1.5 bg-indigo-600/20 hover:bg-indigo-600/30 text-indigo-300 border border-indigo-500/30 rounded-xl font-semibold cursor-pointer">
+                🖨️ Imprimir
+              </button>
+            </div>
+          </div>
+
+          @if (cargandoReporte()) {
+            <div class="p-8 text-center text-slate-400 text-xs">Calculando márgenes comerciales...</div>
+          } @else if (reporteComercial(); as rep) {
+            <div class="grid grid-cols-2 md:grid-cols-6 gap-3 text-xs">
+              <div class="bg-slate-950 border border-slate-800 rounded-xl p-3">
+                <div class="text-slate-400">Facturas</div>
+                <div class="text-lg font-black text-white mt-0.5">{{ rep.kpis?.cantidad_facturas || 0 }}</div>
+              </div>
+              <div class="bg-slate-950 border border-slate-800 rounded-xl p-3">
+                <div class="text-slate-400">Ventas Netas</div>
+                <div class="text-lg font-black text-emerald-400 font-mono mt-0.5">\${{ Number(rep.kpis?.ventas_netas || 0).toLocaleString('es-CO', { maximumFractionDigits: 0 }) }}</div>
+              </div>
+              <div class="bg-slate-950 border border-slate-800 rounded-xl p-3">
+                <div class="text-slate-400">Devoluciones NC</div>
+                <div class="text-lg font-black text-amber-400 font-mono mt-0.5">\${{ Number(rep.kpis?.total_devoluciones || 0).toLocaleString('es-CO', { maximumFractionDigits: 0 }) }}</div>
+              </div>
+              <div class="bg-slate-950 border border-slate-800 rounded-xl p-3">
+                <div class="text-slate-400">Costo Ventas (6135)</div>
+                <div class="text-lg font-black text-rose-400 font-mono mt-0.5">\${{ Number(rep.kpis?.costo_ventas_estimado || 0).toLocaleString('es-CO', { maximumFractionDigits: 0 }) }}</div>
+              </div>
+              <div class="bg-slate-950 border border-slate-800 rounded-xl p-3">
+                <div class="text-slate-400">Utilidad Bruta</div>
+                <div class="text-lg font-black text-cyan-400 font-mono mt-0.5">\${{ Number(rep.kpis?.utilidad_bruta || 0).toLocaleString('es-CO', { maximumFractionDigits: 0 }) }}</div>
+              </div>
+              <div class="bg-slate-950 border border-slate-800 rounded-xl p-3">
+                <div class="text-slate-400">Margen Bruto %</div>
+                <div class="text-lg font-black text-indigo-300 font-mono mt-0.5">{{ Number(rep.kpis?.margen_bruto_porcentaje || 0).toFixed(2) }}%</div>
+              </div>
+            </div>
+
+            <div class="grid grid-cols-1 lg:grid-cols-3 gap-4 text-xs">
+              <div class="bg-slate-950 border border-slate-800 rounded-xl p-4 space-y-2">
+                <h3 class="font-bold text-white">💳 Mix por Medio de Pago</h3>
+                @for (m of rep.por_medio_pago || []; track m.medio_pago) {
+                  <div class="flex justify-between py-1.5 border-b border-slate-800/60">
+                    <span class="text-slate-300">{{ m.medio_pago }} ({{ m.cantidad }})</span>
+                    <span class="font-mono font-bold text-emerald-400">\${{ Number(m.total || 0).toLocaleString('es-CO', { maximumFractionDigits: 0 }) }}</span>
+                  </div>
+                }
+              </div>
+
+              <div class="bg-slate-950 border border-slate-800 rounded-xl p-4 space-y-2">
+                <h3 class="font-bold text-white">🏆 Top Clientes</h3>
+                @for (c of rep.top_clientes || []; track c.cliente_id) {
+                  <div class="flex justify-between py-1.5 border-b border-slate-800/60">
+                    <span class="text-slate-300 truncate pr-2">{{ c.razon_social }}</span>
+                    <span class="font-mono font-bold text-cyan-400">\${{ Number(c.total || 0).toLocaleString('es-CO', { maximumFractionDigits: 0 }) }}</span>
+                  </div>
+                }
+              </div>
+
+              <div class="bg-slate-950 border border-slate-800 rounded-xl p-4 space-y-2">
+                <h3 class="font-bold text-white">📦 Top Artículos</h3>
+                @for (a of rep.top_articulos || []; track a.articulo_id) {
+                  <div class="flex justify-between py-1.5 border-b border-slate-800/60">
+                    <span class="text-slate-300 truncate pr-2">{{ a.nombre }} (x{{ Number(a.cantidad) }})</span>
+                    <span class="font-mono font-bold text-indigo-300">\${{ Number(a.ventas_netas || 0).toLocaleString('es-CO', { maximumFractionDigits: 0 }) }}</span>
+                  </div>
+                }
+              </div>
+            </div>
+          }
         </div>
       }
     </div>
@@ -1146,13 +1288,15 @@ interface LineaNotaCreditoForm {
 export class VentasAdminComponent implements OnInit {
   private readonly ventasService = inject(VentasService);
   private readonly inventariosService = inject(InventariosService);
+  private readonly tesoreriaService = inject(TesoreriaService);
+  private readonly route = inject(ActivatedRoute);
   private readonly http = inject(HttpClient);
   public readonly authService = inject(AuthService);
   private readonly notification = inject(NotificationService);
 
   readonly Number = Number;
 
-  pestanaActiva = signal<'FACTURAS' | 'NOTAS_CREDITO' | 'NUEVA_VENTA'>('FACTURAS');
+  pestanaActiva = signal<'FACTURAS' | 'NOTAS_CREDITO' | 'NUEVA_VENTA' | 'POS' | 'INFORMES'>('FACTURAS');
   facturas = signal<FacturaVentaItem[]>([]);
   cargando = signal<boolean>(false);
   guardando = signal<boolean>(false);
@@ -1200,6 +1344,15 @@ export class VentasAdminComponent implements OnInit {
   tercerosDisponibles = signal<TerceroItem[]>([]);
   articulosDisponibles = signal<ArticuloLookupItem[]>([]);
   bodegas = signal<any[]>([]);
+  cajasMayores = signal<any[]>([]);
+  turnosAbiertos = signal<any[]>([]);
+  cuentasPuc = signal<CuentaPucLookupItem[]>([]);
+
+  // Informes Comerciales
+  reporteComercial = signal<any | null>(null);
+  cargandoReporte = signal<boolean>(false);
+  reporteFechaInicio = new Date(new Date().getFullYear(), new Date().getMonth(), 1).toISOString().split('T')[0];
+  reporteFechaFin = new Date().toISOString().split('T')[0];
 
   readonly facturasPaginadas = computed(() => {
     const list = this.facturasFiltradas();
@@ -1265,16 +1418,30 @@ export class VentasAdminComponent implements OnInit {
   });
 
   ngOnInit(): void {
+    const tabParam = this.route.snapshot.queryParamMap.get('tab');
+    if (tabParam && ['FACTURAS', 'NOTAS_CREDITO', 'NUEVA_VENTA', 'POS', 'INFORMES'].includes(tabParam)) {
+      this.pestanaActiva.set(tabParam as any);
+    }
+    this.route.queryParamMap.subscribe((q) => {
+      const t = q.get('tab');
+      if (t && ['FACTURAS', 'NOTAS_CREDITO', 'NUEVA_VENTA', 'POS', 'INFORMES'].includes(t)) {
+        this.cambiarPestana(t as any);
+      }
+    });
     this.cargarFacturas();
     this.cargarCatalogos();
   }
 
-  cambiarPestana(pestana: 'FACTURAS' | 'NOTAS_CREDITO' | 'NUEVA_VENTA'): void {
+  cambiarPestana(pestana: 'FACTURAS' | 'NOTAS_CREDITO' | 'NUEVA_VENTA' | 'POS' | 'INFORMES'): void {
     this.pestanaActiva.set(pestana);
     if (pestana === 'FACTURAS') {
       this.cargarFacturas();
     } else if (pestana === 'NOTAS_CREDITO') {
       this.cargarNotasCredito();
+    } else if (pestana === 'INFORMES') {
+      this.cargarReporteComercial();
+    } else if (pestana === 'POS') {
+      this.cargarCajasYTurnos();
     }
   }
 
@@ -1360,6 +1527,87 @@ export class VentasAdminComponent implements OnInit {
         }
       },
     });
+
+    this.http.get<CuentaPucLookupItem[]>('http://localhost:3000/api/v1/puc?permite_movimiento=true').subscribe({
+      next: (puc) => this.cuentasPuc.set(puc || []),
+    });
+
+    this.cargarCajasYTurnos();
+  }
+
+  cargarCajasYTurnos(): void {
+    this.tesoreriaService.listarCajasMayores().subscribe({ next: (c) => this.cajasMayores.set(c || []) });
+    this.tesoreriaService.listarTurnosCaja('ABIERTO').subscribe({ next: (t) => this.turnosAbiertos.set(t || []) });
+  }
+
+  onVentaPosEmitida(_fac: FacturaVentaItem): void {
+    this.cargarFacturas();
+    this.cargarCatalogos();
+  }
+
+  cargarReporteComercial(): void {
+    this.cargandoReporte.set(true);
+    this.ventasService.obtenerReporteComercial(this.reporteFechaInicio, this.reporteFechaFin).subscribe({
+      next: (rep) => {
+        this.reporteComercial.set(rep);
+        this.cargandoReporte.set(false);
+      },
+      error: () => {
+        this.cargandoReporte.set(false);
+      },
+    });
+  }
+
+  exportarFacturasCsv(): void {
+    exportarCsv(
+      `facturas_venta_${new Date().toISOString().slice(0, 10)}.csv`,
+      this.facturasFiltradas().map((f) => ({
+        Consecutivo: f.consecutivo,
+        Tipo: f.tipo_documento,
+        Fecha: f.fecha_emision,
+        Cliente: f.cliente?.razon_social || '',
+        Identificacion: f.cliente?.numero_identificacion || '',
+        Condicion: f.condicion_pago,
+        MedioPago: f.medio_pago,
+        Estado: f.estado,
+        Subtotal: Number(f.subtotal || 0),
+        IVA: Number(f.total_iva || 0),
+        Total: Number(f.total_factura || 0),
+      })),
+    );
+  }
+
+  exportarNotasCsv(): void {
+    exportarCsv(
+      `notas_credito_ventas_${new Date().toISOString().slice(0, 10)}.csv`,
+      this.notasCreditoFiltradas().map((nc) => ({
+        Consecutivo: nc.consecutivo,
+        Factura: nc.factura?.consecutivo || '',
+        Fecha: nc.fecha_emision,
+        Cliente: nc.cliente?.razon_social || '',
+        Motivo: nc.motivo_dian,
+        TipoReembolso: nc.tipo_reembolso,
+        Subtotal: Number(nc.subtotal || 0),
+        Total: Number(nc.total_nota || 0),
+      })),
+    );
+  }
+
+  exportarReporteComercialCsv(): void {
+    const rep = this.reporteComercial();
+    if (!rep) return;
+    exportarCsv(
+      `reporte_comercial_${this.reporteFechaInicio}_${this.reporteFechaFin}.csv`,
+      (rep.top_articulos || []).map((a: any) => ({
+        Articulo: a.nombre,
+        CantidadVendida: Number(a.cantidad || 0),
+        VentasNetas: Number(a.ventas_netas || 0),
+      })),
+    );
+  }
+
+  imprimirReporteComercial(): void {
+    imprimirElementoAislado('printable-reporte-comercial', 'Informe Comercial & Márgenes Brutos');
   }
 
   onClienteSeleccionado(cliente: TerceroItem): void {

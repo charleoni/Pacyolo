@@ -9,6 +9,20 @@
 
 ---
 
+## 🎯 SPRINT 19: POS Ágil, Cajas Mayores/Menores, Tesorería 360°, Flujos de Caja & Reportes Gerenciales `[COMPLETADO — 2026-12-08]`
+- **Objetivo del Sprint:** Llevar el ciclo comercial y de tesorería al mismo estándar integral del ERP (`Ventas & POS Rápido → Recibos de Caja RC-XXXX & Anticipos 280505 → Cajas Mayores/Turnos Z & Cajas Menores LIFO → Traslados & Pago Nómina desde Tesorería → Flujos de Caja NIC 7 + Proyectado → Informes Comparativos, Centros de Costo, Comerciales y Exportación Excel/CSV`), manteniendo cero datos quemados y protección referencial (`en_uso`).
+
+### 📋 Desglose de Micro-Tareas Sprint 19 (Estimación: Bloques de ~2 Horas)
+
+| # | Bloque | Tarea / Entregable Técnico | Estimado | Estado | Fecha Realización |
+| :-: | :--- | :--- | :-: | :-: | :-: |
+| **19.1** | POS Ágil, Factura Formal, Pagos Mixtos & Impuestos Ventas | Componente POS rápido (`Enter` por código/barras, Consumidor Final, calculadora vueltas, pagos mixtos multi-cuenta, sugerencia automática Retefuente/ReteICA/ReteIVA vía `ImpuestosService`, Tiquete 80mm + Factura carta) y registro fiel de medio/cuenta destino en `VentasService`. | 2h | `[X]` Completado | 2026-12-08 |
+| **19.2** | Recibos `RC-XXXX`, Anticipos 2805, Cajas Mayores & Menores LIFO | Consecutivo y consulta global de Recibos de Caja (`RC-XXXX`) + impresión formal + `AnticipoCliente` (`280505`); **Cajas Mayores & Turnos POS** (`teso_cajas_mayores`, apertura, cuadre/Arqueo Z diario); anulación LIFO y tope parametrizable en Cajas Menores; Traslados Caja ↔ Banco y Acta de Conciliación Bancaria imprimible. | 2h | `[X]` Completado | 2026-12-08 |
+| **19.3** | Tesorería + Nómina, Flujos de Caja NIC 7 & Proyectado 360° | Integrar `NOMINA` (`cont_nomina_periodos`) en Agenda y Lotes `EGR` de `ProgramadorPagosService`; completar Flujos de Efectivo NIC 7 (desglose capital de trabajo, amortizaciones y Método Directo sobre movimientos reales `1105/1110`); Flujo de Caja Proyectado (CxC vs Pasivos/Nómina/Créditos) y Diario de Tesorería. | 2h | `[X]` Completado | 2026-12-08 |
+| **19.4** | Informes Gerenciales Mínimos, Comparativos & Exportación CSV | Exportación universal CSV/Excel (`export.util.ts`) en Cierres, Carteras, Inventarios y Ventas; Estados Comparativos (`ESF`/`ERI`), Resultados por Centro de Costos, Balance por Tercero Global, Notas Analíticas NIIF, e Informes Comerciales/Márgenes/Informe Z en Ventas. | 2h | `[X]` Completado | 2026-12-08 |
+
+---
+
 ## 🎯 SPRINT 18: Abastecimiento Integral, Programador de Pagos, Tesorería & Gestión Unificada de Pasivos `[COMPLETADO — 2026-12-08]`
 - **Objetivo del Sprint:** Consolidar el ciclo completo de Abastecimiento y Manejo Integral de Pasivos (`Compras → Inventarios → CxP → Programador de Pagos / Tesorería → Impuestos → Centro de Pasivos & Obligaciones Financieras`) sin datos quemados: todas las entidades maestras/reglas parametrizables desde CRUD con protección referencial (`en_uso`), integridad contable LIFO (Pilar 5) y trazabilidad fiscal.
 

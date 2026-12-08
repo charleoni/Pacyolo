@@ -78,6 +78,12 @@ export class RecaudoCxc {
   @Column({ type: 'varchar', length: 100, nullable: true })
   referencia_transaccion: string; // ID de transacción de pasarela o número de comprobante de banco
 
+  @Column({ type: 'varchar', length: 40, nullable: true })
+  numero_recibo: string | null; // Consecutivo oficial RC-0001
+
+  @Column({ type: 'varchar', length: 20, default: 'APLICADO' })
+  estado: string;
+
   @Column({ type: 'varchar', length: 50, default: 'INTEGRACION_EXTERNA' })
   origen_sistema: string;
 

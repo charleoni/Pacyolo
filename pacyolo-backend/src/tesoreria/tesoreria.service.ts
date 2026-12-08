@@ -18,10 +18,12 @@ import { AsientosService } from '../asientos/asientos.service.js';
 import { AuditoriaService } from '../auditoria/auditoria.service.js';
 import {
   CreateCajaMenorDto,
+  UpdateCajaMenorDto,
   CreateGastoCajaMenorDto,
   CreateArqueoCajaMenorDto,
   ReembolsoCajaMenorDto,
   CreateCuentaBancariaDto,
+  UpdateCuentaBancariaDto,
   ImportarExtractoDto,
   EjecutarConciliacionDto,
   CausarNotaBancariaDto,
@@ -135,6 +137,7 @@ export class TesoreriaService {
       monto_fondo_fijo: dto.monto_fondo_fijo,
       saldo_actual_efectivo: dto.monto_fondo_fijo,
       saldo_en_vales: 0,
+      tope_maximo_vale: dto.tope_maximo_vale ?? null,
       estado: EstadoCajaMenor.ABIERTA,
       asiento_apertura_id: asientoAperturaId,
       observaciones: dto.observaciones,
@@ -185,6 +188,11 @@ export class TesoreriaService {
     }
 
     const montoTotal = Number(dto.total);
+    if (caja.tope_maximo_vale && Number(caja.tope_maximo_vale) > 0 && montoTotal > Number(caja.tope_maximo_vale)) {
+      throw new BadRequestException(
+        `El vale ($${montoTotal.toLocaleString()}) supera el tope máximo parametrizado por vale ($${Number(caja.tope_maximo_vale).toLocaleString()}) para esta caja menor.`,
+      );
+    }
     if (Number(caja.saldo_actual_efectivo) < montoTotal) {
       throw new BadRequestException(
         `Saldo insuficiente en efectivo ($${Number(caja.saldo_actual_efectivo).toLocaleString()}) para cubrir el gasto de $${montoTotal.toLocaleString()}`,
@@ -251,6 +259,53 @@ export class TesoreriaService {
       relations: { tercero: true, cuenta_gasto: true },
       order: { fecha_gasto: 'DESC', created_at: 'DESC' },
     });
+  }
+
+  async actualizarCajaMenor(empresaId: string, id: string, dto: UpdateCajaMenorDto, usuario: any): Promise<CajaMenor> {
+    const caja = await this.obtenerCajaMenorPorId(empresaId, id);
+    if (dto.estado === EstadoCajaMenor.CERRADA && Number(caja.saldo_en_vales) > 0) {
+      throw new BadRequestException(
+        `No se puede cerrar la caja '${caja.nombre}' mientras tenga $${Number(caja.saldo_en_vales).toLocaleString()} en vales sin reembolsar.`,
+      );
+    }
+    Object.assign(caja, dto);
+    return await this.cajaRepo.save(caja);
+  }
+
+  async anularGastoCajaMenor(empresaId: string, gastoId: string, motivo: string, usuario: any): Promise<CajaMenorGasto> {
+    const gasto = await this.gastoRepo.findOne({ where: { id: gastoId, empresa_id: empresaId } });
+    if (!gasto) throw new NotFoundException('Vale de caja menor no encontrado');
+    if (gasto.estado === EstadoGastoCajaMenor.REEMBOLSADO) {
+      throw new BadRequestException(
+        `Bloqueo LIFO (Pilar 5): El vale ${gasto.consecutivo} ya fue reembolsado mediante comprobante EGR. Anule o ajuste en contabilidad.`,
+      );
+    }
+    if (gasto.estado === EstadoGastoCajaMenor.ANULADO) {
+      throw new BadRequestException(`El vale ${gasto.consecutivo} ya se encuentra anulado.`);
+    }
+    const caja = await this.obtenerCajaMenorPorId(empresaId, gasto.caja_menor_id);
+    const total = Number(gasto.total);
+    caja.saldo_actual_efectivo = Number((Number(caja.saldo_actual_efectivo) + total).toFixed(2));
+    caja.saldo_en_vales = Math.max(0, Number((Number(caja.saldo_en_vales) - total).toFixed(2)));
+    await this.cajaRepo.save(caja);
+
+    gasto.estado = EstadoGastoCajaMenor.ANULADO;
+    gasto.concepto = `${gasto.concepto} [ANULADO: ${motivo}]`.slice(0, 240);
+    const actualizado = await this.gastoRepo.save(gasto);
+
+    await this.auditoriaService
+      .registrarLog({
+        empresa_id: empresaId,
+        usuario_id: usuario?.id || null,
+        usuario_email: usuario?.email || 'sistema@pacyolo.com',
+        accion: 'ANULAR_VALE_CAJA_MENOR',
+        modulo: 'TESORERIA',
+        entidad_id: gasto.id,
+        datos_nuevos: { consecutivo: gasto.consecutivo, motivo, total },
+      })
+      .catch(() => null);
+
+    return actualizado;
   }
 
   // =========================================================================
@@ -611,6 +666,22 @@ export class TesoreriaService {
       where: { empresa_id: empresaId },
       relations: { cuenta_puc: true },
       order: { banco_nombre: 'ASC' },
+    });
+  }
+
+  async actualizarCuentaBancaria(empresaId: string, id: string, dto: UpdateCuentaBancariaDto): Promise<CuentaBancaria> {
+    const cta = await this.obtenerCuentaBancariaPorId(empresaId, id);
+    Object.assign(cta, dto);
+    return await this.cuentaBancariaRepo.save(cta);
+  }
+
+  async listarConciliaciones(empresaId: string, cuentaBancariaId?: string) {
+    const where: any = { empresa_id: empresaId };
+    if (cuentaBancariaId) where.cuenta_bancaria_id = cuentaBancariaId;
+    return await this.conciliacionRepo.find({
+      where,
+      relations: { cuenta_bancaria: { cuenta_puc: true }, partidas: true },
+      order: { periodo_anio: 'DESC', periodo_mes: 'DESC' },
     });
   }
 

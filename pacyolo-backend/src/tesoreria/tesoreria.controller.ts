@@ -2,6 +2,7 @@ import {
   Controller,
   Get,
   Post,
+  Patch,
   Body,
   Param,
   Query,
@@ -11,10 +12,12 @@ import {
 import { TesoreriaService } from './tesoreria.service.js';
 import {
   CreateCajaMenorDto,
+  UpdateCajaMenorDto,
   CreateGastoCajaMenorDto,
   CreateArqueoCajaMenorDto,
   ReembolsoCajaMenorDto,
   CreateCuentaBancariaDto,
+  UpdateCuentaBancariaDto,
   ImportarExtractoDto,
   EjecutarConciliacionDto,
   CausarNotaBancariaDto,
@@ -47,6 +50,18 @@ export class TesoreriaController {
   async obtenerCajaMenorPorId(@Request() req: any, @Param('id') id: string) {
     const empresaId = req.headers['x-empresa-id'] || req.user?.empresa_activa_id;
     return await this.tesoreriaService.obtenerCajaMenorPorId(empresaId, id);
+  }
+
+  @Patch('cajas-menores/:id')
+  async actualizarCajaMenor(@Request() req: any, @Param('id') id: string, @Body() dto: UpdateCajaMenorDto) {
+    const empresaId = req.headers['x-empresa-id'] || req.user?.empresa_activa_id;
+    return await this.tesoreriaService.actualizarCajaMenor(empresaId, id, dto, req.user);
+  }
+
+  @Post('cajas-menores/gastos/:id/anular')
+  async anularGasto(@Request() req: any, @Param('id') id: string, @Body('motivo') motivo: string) {
+    const empresaId = req.headers['x-empresa-id'] || req.user?.empresa_activa_id;
+    return await this.tesoreriaService.anularGastoCajaMenor(empresaId, id, motivo || 'Anulación solicitada por usuario', req.user);
   }
 
   @Post('cajas-menores/gastos')
@@ -105,6 +120,12 @@ export class TesoreriaController {
     return await this.tesoreriaService.obtenerCuentaBancariaPorId(empresaId, id);
   }
 
+  @Patch('cuentas-bancarias/:id')
+  async actualizarCuentaBancaria(@Request() req: any, @Param('id') id: string, @Body() dto: UpdateCuentaBancariaDto) {
+    const empresaId = req.headers['x-empresa-id'] || req.user?.empresa_activa_id;
+    return await this.tesoreriaService.actualizarCuentaBancaria(empresaId, id, dto);
+  }
+
   @Get('cuentas-bancarias/:id/libro-auxiliar')
   async obtenerLibroAuxiliarBancos(
     @Request() req: any,
@@ -149,6 +170,12 @@ export class TesoreriaController {
   async ejecutarConciliacion(@Request() req: any, @Body() dto: EjecutarConciliacionDto) {
     const empresaId = req.headers['x-empresa-id'] || req.user?.empresa_activa_id;
     return await this.tesoreriaService.ejecutarConciliacion(empresaId, dto, req.user);
+  }
+
+  @Get('conciliaciones')
+  async listarConciliaciones(@Request() req: any, @Query('cuentaBancariaId') cuentaBancariaId?: string) {
+    const empresaId = req.headers['x-empresa-id'] || req.user?.empresa_activa_id;
+    return await this.tesoreriaService.listarConciliaciones(empresaId, cuentaBancariaId);
   }
 
   @Get('conciliaciones/:id')

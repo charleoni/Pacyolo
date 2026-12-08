@@ -20,6 +20,14 @@ export class PasivosService {
     return this.http.get<any>(`${this.progUrl}/agenda`);
   }
 
+  obtenerFlujoCajaProyectado(fechaInicio?: string, fechaFin?: string): Observable<any> {
+    const q = new URLSearchParams();
+    if (fechaInicio) q.set('fecha_inicio', fechaInicio);
+    if (fechaFin) q.set('fecha_fin', fechaFin);
+    const qs = q.toString();
+    return this.http.get<any>(`${this.progUrl}/flujo-caja-proyectado${qs ? '?' + qs : ''}`);
+  }
+
   // ---- Compromisos Recurrentes ----
   listarRecurrentes(): Observable<any[]> {
     return this.http.get<any[]>(`${this.progUrl}/recurrentes`);

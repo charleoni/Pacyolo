@@ -181,7 +181,7 @@ export class ProgramadorPagosService {
     }
 
     const items: Array<{
-      tipo_origen: 'CXP' | 'RECURRENTE' | 'DECLARACION_TRIBUTARIA' | 'OBLIGACION_FINANCIERA' | 'OTRO';
+      tipo_origen: 'CXP' | 'RECURRENTE' | 'DECLARACION_TRIBUTARIA' | 'OBLIGACION_FINANCIERA' | 'NOMINA' | 'OTRO';
       referencia_id: string;
       tercero_id: string | null;
       tercero_nombre: string;
@@ -305,6 +305,32 @@ export class ProgramadorPagosService {
       }
     } catch {
       // Tabla de créditos financieros opcional hasta inicializar 18.4
+    }
+
+    // e) Nómina causada pendiente de pago (nom_periodos)
+    try {
+      const nominas: any[] = await this.dataSource.query(
+        `SELECT id, anio, mes, numero_periodo, fecha_fin, fecha_pago, total_neto_pagar
+         FROM contabilidad.nom_periodos
+         WHERE empresa_id = $1 AND estado IN ('CAUSADA', 'LIQUIDADA') AND total_neto_pagar > 0`,
+        [empresaId],
+      );
+      for (const n of nominas || []) {
+        const fv = String(n.fecha_pago || n.fecha_fin || hoy).slice(0, 10);
+        items.push({
+          tipo_origen: 'NOMINA',
+          referencia_id: n.id,
+          tercero_id: null,
+          tercero_nombre: 'Nómina Empleados',
+          tercero_documento: 'NOMINA',
+          descripcion: `Nómina ${n.anio}-${String(n.mes).padStart(2, '0')} P${n.numero_periodo}`,
+          fecha_vencimiento: fv,
+          monto_pendiente: Number(n.total_neto_pagar || 0),
+          prioridad: clasificar(fv),
+        });
+      }
+    } catch {
+      // Sin tabla de nómina
     }
 
     items.sort((a, b) => a.fecha_vencimiento.localeCompare(b.fecha_vencimiento));
@@ -833,6 +859,49 @@ export class ProgramadorPagosService {
           det.asiento_egr_id = pago.asiento_id;
           det.pago_cxp_id = pago.id;
         }
+      } else if (det.tipo_origen === 'NOMINA' && det.referencia_id) {
+        const ctaSalarios =
+          det.cuenta_gasto_o_pasivo_id ||
+          (await this.pucRepo.findOne({ where: { empresa_id: empresaId, codigo: '250505', permite_movimiento: true } }))?.id ||
+          (await this.pucRepo.findOne({ where: { empresa_id: empresaId, codigo: '2505', permite_movimiento: true } }))?.id;
+        if (!ctaSalarios) {
+          throw new BadRequestException('No se encontró cuenta PUC auxiliar 250505 (Salarios por Pagar) para ejecutar nómina.');
+        }
+
+        const egrNom = await this.asientosService.create({
+          empresa_id: empresaId,
+          tipo_comprobante: TipoComprobante.EGR,
+          fecha_contable: prog.fecha_programada,
+          glosa_general: `Pago Nómina desde Programador ${prog.codigo_programacion} - ${det.descripcion}`,
+          origen_sistema: 'NOMINA',
+          origen_documento_tipo: 'PAGO_NOMINA',
+          origen_documento_id: `PAGO-${det.referencia_id}`,
+          created_by: usuario?.id || usuario?.sub,
+          lineas: [
+            {
+              cuenta_id: ctaSalarios,
+              debito: montoGirar,
+              credito: 0,
+              glosa_detalle: det.descripcion,
+              documento_referencia: prog.codigo_programacion,
+            },
+            {
+              cuenta_id: prog.cuenta_banco_id,
+              debito: 0,
+              credito: montoGirar,
+              glosa_detalle: `Dispersión nómina ${prog.codigo_programacion}`,
+              documento_referencia: prog.codigo_programacion,
+            },
+          ],
+        });
+        det.asiento_egr_id = egrNom.id;
+
+        await this.dataSource
+          .query(
+            `UPDATE contabilidad.nom_periodos SET estado = 'PAGADA', asiento_pago_id = $1 WHERE id = $2 AND empresa_id = $3`,
+            [egrNom.id, det.referencia_id, empresaId],
+          )
+          .catch(() => null);
       } else {
         // Compromiso recurrente, tributario o deuda financiera con cuenta de cargo resuelta
         const cuentaCargoId =
@@ -941,6 +1010,142 @@ export class ProgramadorPagosService {
       total_neto: Number(prog.total_neto),
       cantidad_registros: prog.detalles?.length || 0,
       contenido_csv: [header, ...rows].join('\n'),
+    };
+  }
+
+  // =========================================================================
+  // 5. FLUJO DE CAJA PROYECTADO 360° (CXC VS PASIVOS) + FLUJO DIARIO REAL
+  // =========================================================================
+
+  async obtenerFlujoCajaProyectado360(empresaId: string, fechaInicio?: string, fechaFin?: string) {
+    const hoy = new Date().toISOString().slice(0, 10);
+    const ini = fechaInicio || `${hoy.slice(0, 7)}-01`;
+    const fin = fechaFin || hoy;
+
+    const agenda = await this.obtenerAgendaPagos(empresaId);
+    const saldoInicial = Number(agenda.saldo_bancos_disponible || 0);
+
+    type BucketKey = 'VENCIDO_HOY' | 'DIAS_1_7' | 'DIAS_8_15' | 'DIAS_16_30' | 'MAYOR_30';
+    const labels: Record<BucketKey, string> = {
+      VENCIDO_HOY: 'Vencido / Hoy',
+      DIAS_1_7: '1 a 7 Días',
+      DIAS_8_15: '8 a 15 Días',
+      DIAS_16_30: '16 a 30 Días',
+      MAYOR_30: 'Más de 30 Días',
+    };
+
+    const crearFila = (k: BucketKey) => ({
+      horizonte: k,
+      etiqueta: labels[k],
+      entradas_cxc: 0,
+      salidas_cxp: 0,
+      salidas_nomina: 0,
+      salidas_impuestos: 0,
+      salidas_recurrentes: 0,
+      salidas_creditos: 0,
+      total_salidas: 0,
+      flujo_neto: 0,
+      saldo_proyectado_acumulado: saldoInicial,
+    });
+
+    const mapa: Record<BucketKey, ReturnType<typeof crearFila>> = {
+      VENCIDO_HOY: crearFila('VENCIDO_HOY'),
+      DIAS_1_7: crearFila('DIAS_1_7'),
+      DIAS_8_15: crearFila('DIAS_8_15'),
+      DIAS_16_30: crearFila('DIAS_16_30'),
+      MAYOR_30: crearFila('MAYOR_30'),
+    };
+
+    const bucketPorFecha = (fv: string): BucketKey => {
+      if (fv <= hoy) return 'VENCIDO_HOY';
+      const diff = Math.floor((new Date(fv).getTime() - new Date(hoy).getTime()) / (1000 * 60 * 60 * 24));
+      if (diff <= 7) return 'DIAS_1_7';
+      if (diff <= 15) return 'DIAS_8_15';
+      if (diff <= 30) return 'DIAS_16_30';
+      return 'MAYOR_30';
+    };
+
+    // Entradas proyectadas desde CxC
+    try {
+      const cxcRows: Array<{ fecha_vencimiento: string; saldo_pendiente: string }> = await this.dataSource.query(
+        `SELECT fecha_vencimiento, saldo_pendiente
+         FROM contabilidad.cont_cuentas_por_cobrar
+         WHERE empresa_id = $1 AND estado IN ('PENDIENTE', 'COBRADA_PARCIAL') AND saldo_pendiente > 0`,
+        [empresaId],
+      );
+      for (const r of cxcRows || []) {
+        const k = bucketPorFecha(String(r.fecha_vencimiento || hoy).slice(0, 10));
+        mapa[k].entradas_cxc = Number((mapa[k].entradas_cxc + Number(r.saldo_pendiente || 0)).toFixed(2));
+      }
+    } catch {
+      // ignore if empty
+    }
+
+    // Salidas proyectadas desde Agenda Unificada
+    for (const it of agenda.items || []) {
+      const k = bucketPorFecha(String(it.fecha_vencimiento || hoy).slice(0, 10));
+      const m = Number(it.monto_pendiente || 0);
+      if (it.tipo_origen === 'CXP') mapa[k].salidas_cxp += m;
+      else if (it.tipo_origen === 'NOMINA') mapa[k].salidas_nomina += m;
+      else if (it.tipo_origen === 'DECLARACION_TRIBUTARIA') mapa[k].salidas_impuestos += m;
+      else if (it.tipo_origen === 'RECURRENTE') mapa[k].salidas_recurrentes += m;
+      else if (it.tipo_origen === 'OBLIGACION_FINANCIERA') mapa[k].salidas_creditos += m;
+    }
+
+    let acum = saldoInicial;
+    const orden: BucketKey[] = ['VENCIDO_HOY', 'DIAS_1_7', 'DIAS_8_15', 'DIAS_16_30', 'MAYOR_30'];
+    const horizontes = orden.map((k) => {
+      const f = mapa[k];
+      f.salidas_cxp = Number(f.salidas_cxp.toFixed(2));
+      f.salidas_nomina = Number(f.salidas_nomina.toFixed(2));
+      f.salidas_impuestos = Number(f.salidas_impuestos.toFixed(2));
+      f.salidas_recurrentes = Number(f.salidas_recurrentes.toFixed(2));
+      f.salidas_creditos = Number(f.salidas_creditos.toFixed(2));
+      f.total_salidas = Number(
+        (f.salidas_cxp + f.salidas_nomina + f.salidas_impuestos + f.salidas_recurrentes + f.salidas_creditos).toFixed(2),
+      );
+      f.flujo_neto = Number((f.entradas_cxc - f.total_salidas).toFixed(2));
+      acum = Number((acum + f.flujo_neto).toFixed(2));
+      f.saldo_proyectado_acumulado = acum;
+      return f;
+    });
+
+    // Flujo Diario Real de Efectivo (Cuentas 1105* y 1110*) en el rango
+    let flujoDiarioReal: Array<{ fecha: string; entradas: number; salidas: number; neto_dia: number }> = [];
+    try {
+      const rows: Array<{ fecha: string; entradas: string; salidas: string }> = await this.dataSource.query(
+        `SELECT a.fecha_contable::text AS fecha,
+                COALESCE(SUM(l.debito), 0) AS entradas,
+                COALESCE(SUM(l.credito), 0) AS salidas
+         FROM contabilidad.cont_asientos_lineas l
+         INNER JOIN contabilidad.cont_asientos a ON a.id = l.asiento_id
+         INNER JOIN contabilidad.cont_puc_cuentas p ON p.id = l.cuenta_id
+         WHERE a.empresa_id = $1
+           AND a.estado = 'CONTABILIZADO'
+           AND (p.codigo LIKE '1105%' OR p.codigo LIKE '1110%')
+           AND a.fecha_contable >= $2 AND a.fecha_contable <= $3
+         GROUP BY a.fecha_contable
+         ORDER BY a.fecha_contable ASC`,
+        [empresaId, ini, fin],
+      );
+      flujoDiarioReal = (rows || []).map((r) => {
+        const ent = Number(Number(r.entradas || 0).toFixed(2));
+        const sal = Number(Number(r.salidas || 0).toFixed(2));
+        return { fecha: String(r.fecha).slice(0, 10), entradas: ent, salidas: sal, neto_dia: Number((ent - sal).toFixed(2)) };
+      });
+    } catch {
+      flujoDiarioReal = [];
+    }
+
+    return {
+      fecha_corte: hoy,
+      rango_real: { fecha_inicio: ini, fecha_fin: fin },
+      saldo_inicial_bancos_cajas: saldoInicial,
+      total_entradas_cxc_proyectadas: Number(horizontes.reduce((s, h) => s + h.entradas_cxc, 0).toFixed(2)),
+      total_salidas_proyectadas: Number(horizontes.reduce((s, h) => s + h.total_salidas, 0).toFixed(2)),
+      saldo_final_proyectado: acum,
+      horizontes,
+      flujo_diario_real: flujoDiarioReal,
     };
   }
 }

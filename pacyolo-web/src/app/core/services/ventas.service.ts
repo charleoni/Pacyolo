@@ -29,6 +29,7 @@ export interface FacturaVentaItem {
   reteica: number;
   reteiva: number;
   total_factura: number;
+  monto_recibido?: number;
   costo_total_ventas: number;
   estado: 'EMITIDA' | 'REVERSADA_PARCIAL' | 'REVERSADA_TOTAL' | 'ANULADA';
   observaciones?: string;
@@ -186,5 +187,12 @@ export class VentasService {
 
   emitirNotaCredito(dto: CreateNotaCreditoDto): Observable<NotaCreditoVentaItem> {
     return this.http.post<NotaCreditoVentaItem>(`${this.apiUrl}/notas-credito`, dto);
+  }
+
+  obtenerReporteComercial(fechaInicio?: string, fechaFin?: string): Observable<any> {
+    let params = new HttpParams();
+    if (fechaInicio) params = params.set('fecha_inicio', fechaInicio);
+    if (fechaFin) params = params.set('fecha_fin', fechaFin);
+    return this.http.get<any>(`${this.apiUrl}/reportes/resumen`, { params });
   }
 }

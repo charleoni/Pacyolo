@@ -128,6 +128,15 @@ export class FacturaVenta {
   @Column({ type: 'numeric', precision: 14, scale: 2, default: 0 })
   costo_total_ventas: number; // Total acumulado de costo promedio ponderado de inventario
 
+  @Column({ type: 'uuid', nullable: true })
+  caja_mayor_id?: string | null;
+
+  @Column({ type: 'uuid', nullable: true })
+  turno_caja_id?: string | null;
+
+  @Column({ type: 'numeric', precision: 14, scale: 2, nullable: true })
+  monto_recibido?: number | null;
+
   @Column({
     type: 'enum',
     enum: EstadoFacturaVenta,

@@ -19,6 +19,7 @@ import { ArticuloLookupModalComponent } from '../../../shared/components/articul
 import { OrdenCompraLookupModalComponent } from '../../../shared/components/orden-compra-lookup-modal.component';
 import { TablePaginationComponent } from '../../../shared/components/table-pagination.component';
 import { imprimirElementoAislado } from '../../../core/utils/print.util';
+import { exportarCsv } from '../../../core/utils/export.util';
 
 @Component({
   selector: 'app-articulos-admin',
@@ -500,6 +501,16 @@ import { imprimirElementoAislado } from '../../../core/utils/print.util';
 
               <button
                 type="button"
+                (click)="exportarKardexCsv()"
+                [disabled]="kardexFiltrado().length === 0"
+                class="px-3.5 py-2 bg-emerald-600/20 hover:bg-emerald-600/30 text-emerald-300 border border-emerald-500/30 rounded-xl text-xs font-bold transition cursor-pointer flex items-center gap-1.5 disabled:opacity-40"
+              >
+                <span>📥</span>
+                <span>CSV</span>
+              </button>
+
+              <button
+                type="button"
                 (click)="abrirModalImprimirKardex()"
                 [disabled]="kardexFiltrado().length === 0"
                 class="px-4 py-2 bg-indigo-600 hover:bg-indigo-500 text-white rounded-xl text-xs font-bold transition cursor-pointer shadow-lg shadow-indigo-600/20 flex items-center gap-1.5 disabled:opacity-40"
@@ -795,6 +806,16 @@ import { imprimirElementoAislado } from '../../../core/utils/print.util';
                 <span class="text-slate-400">Valor Total:</span>
                 <span class="text-cyan-400 font-bold">\${{ totalValoradoExistencias().toLocaleString('es-CO') }}</span>
               </div>
+
+              <button
+                type="button"
+                (click)="exportarExistenciasCsv()"
+                [disabled]="existenciasFiltradas().length === 0"
+                class="px-3.5 py-2 bg-emerald-600/20 hover:bg-emerald-600/30 text-emerald-300 border border-emerald-500/30 disabled:opacity-40 rounded-xl text-xs font-bold transition cursor-pointer flex items-center gap-1.5"
+              >
+                <span>📥</span>
+                <span>CSV</span>
+              </button>
 
               <button
                 type="button"
@@ -3007,6 +3028,38 @@ export class ArticulosAdminComponent implements OnInit {
       fecha: tr.fecha_movimiento || new Date().toISOString().slice(0, 10),
       datos: tr,
     });
+  }
+
+  exportarKardexCsv(): void {
+    exportarCsv(
+      `kardex_niif_${new Date().toISOString().slice(0, 10)}.csv`,
+      this.kardexFiltrado().map((k: any) => ({
+        Fecha: k.fecha_movimiento,
+        Documento: k.documento_referencia,
+        Tipo: k.tipo_movimiento,
+        Articulo: k.articulo?.nombre || '',
+        Bodega: k.bodega?.nombre || '',
+        Entrada_Cant: Number(k.cantidad_entrada || 0),
+        Salida_Cant: Number(k.cantidad_salida || 0),
+        Saldo_Cant: Number(k.saldo_cantidad || 0),
+        Costo_Promedio: Number(k.costo_promedio_unitario || 0),
+        Saldo_Valorado: Number(k.saldo_valorado || 0),
+      })),
+    );
+  }
+
+  exportarExistenciasCsv(): void {
+    exportarCsv(
+      `existencias_inventario_${new Date().toISOString().slice(0, 10)}.csv`,
+      this.existenciasFiltradas().map((e: any) => ({
+        Bodega: e.bodega?.nombre || '',
+        SKU: e.articulo?.codigo || '',
+        Articulo: e.articulo?.nombre || '',
+        Stock: Number(e.stock_actual || 0),
+        Costo_Unitario: Number(e.costo_promedio || 0),
+        Valor_Total: Number(e.valor_total || Number(e.stock_actual || 0) * Number(e.costo_promedio || 0)),
+      })),
+    );
   }
 
   abrirModalImprimirKardex(): void {

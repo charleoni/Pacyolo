@@ -108,7 +108,7 @@ export class ProgramacionPagoDetalle {
   programacion: ProgramacionPago;
 
   @Column({ type: 'varchar', length: 40 })
-  tipo_origen: 'CXP' | 'RECURRENTE' | 'DECLARACION_TRIBUTARIA' | 'OBLIGACION_FINANCIERA' | 'OTRO';
+  tipo_origen: 'CXP' | 'RECURRENTE' | 'DECLARACION_TRIBUTARIA' | 'OBLIGACION_FINANCIERA' | 'NOMINA' | 'OTRO';
 
   @Column({ type: 'uuid', nullable: true })
   referencia_id: string | null; // ID de CuentaPorPagar, PagoRecurrente, DeclaracionTributaria u ObligacionCuota

@@ -10,6 +10,7 @@ import { PasivosService } from '../../../core/services/pasivos.service';
 import { NotificationService } from '../../../core/services/notification.service';
 import { TablePaginationComponent } from '../../../shared/components/table-pagination.component';
 import { imprimirElementoAislado } from '../../../core/utils/print.util';
+import { exportarCsv } from '../../../core/utils/export.util';
 import { TerceroLookupModalComponent } from '../../../shared/components/tercero-lookup-modal.component';
 import { CuentaPucLookupItem } from '../../../shared/components/puc-lookup-modal.component';
 import { ProgramadorPagosComponent } from '../tesoreria/programador-pagos.component';
@@ -744,6 +745,14 @@ interface PagoHistorial {
                 class="px-3.5 py-1.5 bg-slate-800 hover:bg-slate-700 text-slate-200 rounded-xl text-xs font-semibold flex items-center gap-2 transition cursor-pointer"
               >
                 <span>🔄 Recalcular</span>
+              </button>
+              <button
+                type="button"
+                (click)="exportarEdadesCsv()"
+                [disabled]="!datosEdades()"
+                class="px-3.5 py-1.5 bg-emerald-600/20 hover:bg-emerald-600/30 text-emerald-300 border border-emerald-500/30 disabled:opacity-40 rounded-xl text-xs font-semibold flex items-center gap-2 transition cursor-pointer"
+              >
+                <span>📥 Exportar CSV</span>
               </button>
               <button
                 (click)="imprimirReporte()"
@@ -2891,6 +2900,24 @@ export class CxpAdminComponent implements OnInit {
         next: (data) => this.datosEdades.set(data),
         error: (err) => console.error('Error cargando edades cartera:', err),
       });
+  }
+
+  exportarEdadesCsv(): void {
+    const ed = this.datosEdades();
+    if (!ed) return;
+    exportarCsv(
+      `matriz_edades_cxp_${new Date().toISOString().slice(0, 10)}.csv`,
+      (ed.proveedores || []).map((p: any) => ({
+        Proveedor: p.nombre_proveedor || p.razon_social || '',
+        NIT: p.nit || p.numero_identificacion || '',
+        Corriente: Number(p.corriente || 0),
+        Dias_1_30: Number(p.dias_1_30 || 0),
+        Dias_31_60: Number(p.dias_31_60 || 0),
+        Dias_61_90: Number(p.dias_61_90 || 0),
+        Mas_90: Number(p.mas_90 || 0),
+        Total: Number(p.total || 0),
+      })),
+    );
   }
 
   imprimirReporte(): void {

@@ -65,6 +65,9 @@ export class CajaMenor {
   @Column({ type: 'decimal', precision: 16, scale: 2, default: 0 })
   saldo_en_vales: number; // Suma de vales de gastos legalizados no reembolsados
 
+  @Column({ type: 'decimal', precision: 16, scale: 2, nullable: true })
+  tope_maximo_vale?: number | null; // Tope parametrizable por vale sin quemar valores
+
   @Column({
     type: 'enum',
     enum: EstadoCajaMenor,

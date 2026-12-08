@@ -4,6 +4,7 @@ import { Observable } from 'rxjs';
 
 export interface CuentaPorCobrarItem {
   id: string;
+  tercero_id?: string;
   numero_factura: string;
   tercero?: {
     id: string;
@@ -42,6 +43,9 @@ export interface RecaudoCxcItem {
   descuento_pronto_pago?: number;
   fecha_recaudo: string;
   metodo_recaudo: string;
+  numero_recibo?: string | null;
+  estado?: string;
+  cuenta_por_cobrar?: any;
   referencia_transaccion?: string;
   glosa?: string;
   created_at: string;
@@ -76,12 +80,35 @@ export class CxcService {
     return this.http.post<RecaudoCxcItem>(`${this.apiUrl}/recaudos`, payload);
   }
 
+  listarTodosRecaudos(fechaInicio?: string, fechaFin?: string): Observable<RecaudoCxcItem[]> {
+    let params = new HttpParams();
+    if (fechaInicio) params = params.set('fecha_inicio', fechaInicio);
+    if (fechaFin) params = params.set('fecha_fin', fechaFin);
+    return this.http.get<RecaudoCxcItem[]>(`${this.apiUrl}/recaudos`, { params });
+  }
+
   listarRecaudosPorFactura(cxcId: string): Observable<RecaudoCxcItem[]> {
     return this.http.get<RecaudoCxcItem[]>(`${this.apiUrl}/recaudos/${cxcId}`);
   }
 
   anularRecaudo(id: string, motivo: string): Observable<any> {
     return this.http.delete(`${this.apiUrl}/recaudos/${id}`, { body: { motivo } });
+  }
+
+  listarAnticipos(): Observable<any[]> {
+    return this.http.get<any[]>(`${this.apiUrl}/anticipos`);
+  }
+
+  crearAnticipo(payload: any): Observable<any> {
+    return this.http.post<any>(`${this.apiUrl}/anticipos`, payload);
+  }
+
+  cruzarAnticipo(id: string, payload: any): Observable<any> {
+    return this.http.post<any>(`${this.apiUrl}/anticipos/${id}/cruzar`, payload);
+  }
+
+  anularAnticipo(id: string, motivo: string): Observable<any> {
+    return this.http.post<any>(`${this.apiUrl}/anticipos/${id}/anular`, { motivo });
   }
 
   obtenerEstadoCuenta(clienteId: string): Observable<any> {

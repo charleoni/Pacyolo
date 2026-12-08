@@ -36,6 +36,16 @@ export class VentasController {
     return await this.ventasService.emitirNotaCredito(empresaId, dto, req.user);
   }
 
+  @Get('reportes/resumen')
+  async obtenerReporteComercial(
+    @Request() req: any,
+    @Query('fecha_inicio') fechaInicio?: string,
+    @Query('fecha_fin') fechaFin?: string,
+  ) {
+    const empresaId = req.headers['x-empresa-id'] || req.user?.empresa_activa_id;
+    return await this.ventasService.obtenerReporteComercial(empresaId, fechaInicio, fechaFin);
+  }
+
   @Get()
   async listar(@Request() req: any, @Query('search') search?: string) {
     const empresaId = req.headers['x-empresa-id'] || req.user?.empresa_activa_id;

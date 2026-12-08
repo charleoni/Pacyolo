@@ -17,6 +17,7 @@ export interface CajaMenorItem {
     nombre: string;
   };
   monto_fondo_fijo: number;
+  tope_maximo_vale?: number;
   saldo_actual_efectivo: number;
   saldo_en_vales: number;
   estado: 'ABIERTA' | 'EN_REPOSICION' | 'CERRADA';
@@ -258,5 +259,77 @@ export class TesoreriaService {
 
   causarNotaBancaria(payload: any): Observable<{ asiento: any; lineaConciliada: any }> {
     return this.http.post<{ asiento: any; lineaConciliada: any }>(`${this.apiUrl}/conciliaciones/causar-nota`, payload);
+  }
+
+  // ==========================================
+  // CAJAS MENORES LIFO & BANCOS EDIT/LISTA
+  // ==========================================
+
+  actualizarCajaMenor(id: string, payload: any): Observable<any> {
+    return this.http.patch<any>(`${this.apiUrl}/cajas-menores/${id}`, payload);
+  }
+
+  anularGastoCajaMenor(gastoId: string, motivo: string): Observable<any> {
+    return this.http.post<any>(`${this.apiUrl}/cajas-menores/gastos/${gastoId}/anular`, { motivo });
+  }
+
+  actualizarCuentaBancaria(id: string, payload: any): Observable<any> {
+    return this.http.patch<any>(`${this.apiUrl}/cuentas-bancarias/${id}`, payload);
+  }
+
+  listarConciliaciones(cuentaBancariaId?: string): Observable<ConciliacionBancariaItem[]> {
+    let params = new HttpParams();
+    if (cuentaBancariaId) params = params.set('cuentaBancariaId', cuentaBancariaId);
+    return this.http.get<ConciliacionBancariaItem[]>(`${this.apiUrl}/conciliaciones`, { params });
+  }
+
+  // ==========================================
+  // CAJAS MAYORES, TURNOS POS & TRASLADOS
+  // ==========================================
+
+  listarCajasMayores(): Observable<any[]> {
+    return this.http.get<any[]>(`${this.apiUrl}/cajas-mayores`);
+  }
+
+  crearCajaMayor(payload: any): Observable<any> {
+    return this.http.post<any>(`${this.apiUrl}/cajas-mayores`, payload);
+  }
+
+  actualizarCajaMayor(id: string, payload: any): Observable<any> {
+    return this.http.patch<any>(`${this.apiUrl}/cajas-mayores/${id}`, payload);
+  }
+
+  eliminarCajaMayor(id: string): Observable<any> {
+    return this.http.delete<any>(`${this.apiUrl}/cajas-mayores/${id}`);
+  }
+
+  listarTurnosCaja(estado?: string): Observable<any[]> {
+    let params = new HttpParams();
+    if (estado) params = params.set('estado', estado);
+    return this.http.get<any[]>(`${this.apiUrl}/cajas-mayores/turnos`, { params });
+  }
+
+  abrirTurnoCaja(payload: any): Observable<any> {
+    return this.http.post<any>(`${this.apiUrl}/cajas-mayores/turnos/abrir`, payload);
+  }
+
+  resumenTurnoCaja(turnoId: string): Observable<any> {
+    return this.http.get<any>(`${this.apiUrl}/cajas-mayores/turnos/${turnoId}/resumen`);
+  }
+
+  cerrarTurnoCaja(turnoId: string, payload: any): Observable<any> {
+    return this.http.post<any>(`${this.apiUrl}/cajas-mayores/turnos/${turnoId}/cerrar`, payload);
+  }
+
+  listarTrasladosFondos(): Observable<any[]> {
+    return this.http.get<any[]>(`${this.apiUrl}/cajas-mayores/traslados`);
+  }
+
+  crearTrasladoFondo(payload: any): Observable<any> {
+    return this.http.post<any>(`${this.apiUrl}/cajas-mayores/traslados`, payload);
+  }
+
+  anularTrasladoFondo(id: string, motivo: string): Observable<any> {
+    return this.http.post<any>(`${this.apiUrl}/cajas-mayores/traslados/${id}/anular`, { motivo });
   }
 }

@@ -188,6 +188,15 @@ export class CierresService {
     });
   }
 
+  balancePorTerceros(fechaInicio: string, fechaFin: string, prefijoPuc?: string): Observable<any> {
+    let params = new HttpParams()
+      .set('empresa_id', this.getEmpresaId())
+      .set('fecha_inicio', fechaInicio)
+      .set('fecha_fin', fechaFin);
+    if (prefijoPuc?.trim()) params = params.set('prefijo_puc', prefijoPuc.trim());
+    return this.http.get<any>(`${this.apiUrl}/cierres/puc-jerarquico/balance-terceros`, { params });
+  }
+
   libroMayorYBalances(anio: number, mes: number, nivelMax = 3): Observable<any> {
     const params = new HttpParams()
       .set('empresa_id', this.getEmpresaId())
@@ -283,6 +292,29 @@ export class CierresService {
     return this.http.get<any>(`${this.apiUrl}/cierres/estados-financieros/notas-revelaciones`, {
       params,
     });
+  }
+
+  estadosComparativos(
+    fechaInicio: string,
+    fechaFin: string,
+    fechaInicioComp: string,
+    fechaFinComp: string,
+  ): Observable<any> {
+    const params = new HttpParams()
+      .set('empresa_id', this.getEmpresaId())
+      .set('fecha_inicio', fechaInicio)
+      .set('fecha_fin', fechaFin)
+      .set('fecha_inicio_comp', fechaInicioComp)
+      .set('fecha_fin_comp', fechaFinComp);
+    return this.http.get<any>(`${this.apiUrl}/cierres/estados-financieros/comparativos`, { params });
+  }
+
+  resultadosPorCentroCostos(fechaInicio: string, fechaFin: string): Observable<any> {
+    const params = new HttpParams()
+      .set('empresa_id', this.getEmpresaId())
+      .set('fecha_inicio', fechaInicio)
+      .set('fecha_fin', fechaFin);
+    return this.http.get<any>(`${this.apiUrl}/cierres/estados-financieros/centro-costos`, { params });
   }
 
   // ==========================================

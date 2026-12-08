@@ -21,6 +21,9 @@ import { ActaArqueoImpresionModalComponent } from '../../../shared/components/ac
 import { ValeCajaMenorImpresionModalComponent } from '../../../shared/components/vale-caja-menor-impresion-modal.component';
 import { ProgramadorPagosComponent } from './programador-pagos.component';
 import { CentroPasivosComponent } from '../pasivos/centro-pasivos.component';
+import { CajasMayoresComponent } from './cajas-mayores.component';
+import { exportarCsv } from '../../../core/utils/export.util';
+import { imprimirElementoAislado } from '../../../core/utils/print.util';
 
 @Component({
   selector: 'app-tesoreria-admin',
@@ -35,6 +38,7 @@ import { CentroPasivosComponent } from '../pasivos/centro-pasivos.component';
     ValeCajaMenorImpresionModalComponent,
     ProgramadorPagosComponent,
     CentroPasivosComponent,
+    CajasMayoresComponent,
   ],
   template: `
     <div class="space-y-6">
@@ -50,6 +54,12 @@ import { CentroPasivosComponent } from '../pasivos/centro-pasivos.component';
           </div>
         </div>
         <div class="flex flex-wrap items-center gap-2">
+          <button
+            (click)="cambiarPestana('cajas_mayores')"
+            [class]="pestanaActiva() === 'cajas_mayores' ? 'bg-amber-600 text-white shadow-lg shadow-amber-600/30' : 'bg-slate-800 text-amber-300 hover:bg-slate-700'"
+            class="px-4 py-2 rounded-xl text-sm font-semibold transition-all flex items-center gap-2 cursor-pointer">
+            <span>🏪</span> Cajas Mayores & Z
+          </button>
           <button
             (click)="cambiarPestana('cajas')"
             [class]="pestanaActiva() === 'cajas' ? 'bg-indigo-600 text-white shadow-lg shadow-indigo-600/30' : 'bg-slate-800 text-slate-300 hover:bg-slate-700'"
@@ -82,6 +92,15 @@ import { CentroPasivosComponent } from '../pasivos/centro-pasivos.component';
           </button>
         </div>
       </div>
+
+      <!-- PESTAÑA 0: CAJAS MAYORES, TURNOS POS & CUADRE Z -->
+      @if (pestanaActiva() === 'cajas_mayores') {
+        <app-cajas-mayores
+          [terceros]="tercerosDisponibles()"
+          [cuentasPuc]="cuentasPucDisponibles()"
+          [cuentasBancarias]="cuentasBancarias()"
+        />
+      }
 
       <!-- ========================================================================= -->
       <!-- PESTAÑA 1: CAJAS MENORES -->
@@ -149,7 +168,12 @@ import { CentroPasivosComponent } from '../pasivos/centro-pasivos.component';
                         {{ caja.cuenta_puc?.codigo || '110510' }}
                       </span>
                     </td>
-                    <td class="p-4 text-right font-bold text-white">\$ {{ Number(caja.monto_fondo_fijo) | number:'1.2-2' }}</td>
+                    <td class="p-4 text-right font-bold text-white">
+                      <div>\$ {{ Number(caja.monto_fondo_fijo) | number:'1.2-2' }}</div>
+                      @if (caja.tope_maximo_vale && Number(caja.tope_maximo_vale) > 0) {
+                        <div class="text-[10px] font-mono text-cyan-400">Tope Vale: \$ {{ Number(caja.tope_maximo_vale) | number:'1.0-0' }}</div>
+                      }
+                    </td>
                     <td class="p-4 text-right">
                       <div class="font-bold text-emerald-400 font-mono">$ {{ Number(caja.saldo_actual_efectivo) | number:'1.2-2' }}</div>
                       <div class="text-[10px] text-slate-400 font-mono">
@@ -199,6 +223,12 @@ import { CentroPasivosComponent } from '../pasivos/centro-pasivos.component';
                           class="px-2.5 py-1.5 bg-slate-800 hover:bg-slate-700 text-slate-300 rounded-lg text-xs font-semibold transition-all">
                           📜 Vales
                         </button>
+                        <button
+                          (click)="abrirModalEditarCaja(caja)"
+                          title="Editar Fondo / Tope Máximo Vale"
+                          class="px-2 py-1.5 bg-slate-800 hover:bg-slate-700 text-cyan-300 rounded-lg text-xs font-semibold transition-all cursor-pointer">
+                          ✏️
+                        </button>
                       </div>
                     </td>
                   </tr>
@@ -244,9 +274,23 @@ import { CentroPasivosComponent } from '../pasivos/centro-pasivos.component';
                   [class]="cuentaBancariaActiva()?.id === cta.id ? 'bg-slate-800/90 border-indigo-500 shadow-indigo-500/20 ring-1 ring-indigo-500' : 'bg-slate-800/40 border-slate-700/60 hover:border-slate-600'">
                   <div class="flex items-center justify-between">
                     <span class="text-xs font-bold uppercase tracking-wider text-indigo-400">{{ cta.tipo_cuenta }}</span>
-                    <span class="px-2 py-0.5 rounded text-[10px] font-bold" [class]="cta.activa ? 'bg-emerald-500/10 text-emerald-400' : 'bg-red-500/10 text-red-400'">
-                      {{ cta.activa ? 'ACTIVA' : 'INACTIVA' }}
-                    </span>
+                    <div class="flex items-center gap-1.5">
+                      <button
+                        type="button"
+                        (click)="abrirModalEditarCuenta($event, cta)"
+                        title="Editar Cuenta Bancaria"
+                        class="px-2 py-0.5 bg-slate-900 hover:bg-slate-700 text-cyan-300 rounded text-[11px] cursor-pointer">
+                        ✏️
+                      </button>
+                      <button
+                        type="button"
+                        (click)="toggleCuentaBancariaActiva($event, cta)"
+                        title="Activar / Desactivar"
+                        class="px-2 py-0.5 rounded text-[10px] font-bold cursor-pointer"
+                        [class]="cta.activa ? 'bg-emerald-500/10 text-emerald-400' : 'bg-red-500/10 text-red-400'">
+                        {{ cta.activa ? 'ACTIVA' : 'INACTIVA' }}
+                      </button>
+                    </div>
                   </div>
                   <div class="text-xl font-black text-white mt-2">{{ cta.banco_nombre }}</div>
                   <div class="font-mono text-sm text-slate-300 mt-1">No. {{ cta.numero_cuenta }}</div>
@@ -343,9 +387,17 @@ import { CentroPasivosComponent } from '../pasivos/centro-pasivos.component';
                   </button>
                 </div>
 
-                <span class="text-xs text-slate-400 font-mono">
-                  Mostrando {{ movimientosLibroFiltrados().length }} asientos contables
-                </span>
+                <div class="flex items-center gap-3">
+                  <span class="text-xs text-slate-400 font-mono">
+                    Mostrando {{ movimientosLibroFiltrados().length }} asientos contables
+                  </span>
+                  <button
+                    type="button"
+                    (click)="exportarLibroBancosCsv()"
+                    class="px-3 py-1 bg-emerald-600/20 hover:bg-emerald-600/30 text-emerald-300 border border-emerald-500/30 rounded-lg text-xs font-bold cursor-pointer">
+                    📥 Exportar CSV
+                  </button>
+                </div>
               </div>
 
               <!-- Tabla de Asientos Contables del Libro Auxiliar -->
@@ -691,7 +743,7 @@ import { CentroPasivosComponent } from '../pasivos/centro-pasivos.component';
           </div>
 
           <form [formGroup]="formCajaMenor" (ngSubmit)="guardarCajaMenor()" class="p-6 space-y-4">
-            <div class="grid grid-cols-2 gap-4">
+            <div class="grid grid-cols-3 gap-4">
               <div>
                 <label class="block text-xs font-semibold text-slate-400 mb-1">Código</label>
                 <input formControlName="codigo" placeholder="Ej: CM-01" class="w-full bg-slate-800 border border-slate-700 text-white rounded-xl px-3 py-2 text-sm focus:outline-none focus:border-indigo-500" />
@@ -699,6 +751,10 @@ import { CentroPasivosComponent } from '../pasivos/centro-pasivos.component';
               <div>
                 <label class="block text-xs font-semibold text-slate-400 mb-1">Monto Fondo Fijo ($)</label>
                 <input type="number" formControlName="monto_fondo_fijo" placeholder="1000000" class="w-full bg-slate-800 border border-slate-700 text-white rounded-xl px-3 py-2 text-sm font-mono focus:outline-none focus:border-indigo-500" />
+              </div>
+              <div>
+                <label class="block text-xs font-semibold text-slate-400 mb-1">Tope Máx. Vale ($)</label>
+                <input type="number" formControlName="tope_maximo_vale" placeholder="0 = sin tope" class="w-full bg-slate-800 border border-slate-700 text-cyan-300 rounded-xl px-3 py-2 text-sm font-mono focus:outline-none focus:border-indigo-500" />
               </div>
             </div>
 
@@ -1719,12 +1775,22 @@ import { CentroPasivosComponent } from '../pasivos/centro-pasivos.component';
                         </span>
                       </td>
                       <td class="py-2.5 px-3 text-right whitespace-nowrap">
-                        <button
-                          (click)="imprimirVale(v)"
-                          class="px-2.5 py-1 bg-indigo-600/20 hover:bg-indigo-600/30 text-indigo-300 border border-indigo-500/30 rounded-lg text-xs font-semibold inline-flex items-center gap-1 cursor-pointer transition">
-                          <span>🖨️</span>
-                          <span>Recibo</span>
-                        </button>
+                        <div class="inline-flex items-center gap-1.5">
+                          <button
+                            (click)="imprimirVale(v)"
+                            class="px-2.5 py-1 bg-indigo-600/20 hover:bg-indigo-600/30 text-indigo-300 border border-indigo-500/30 rounded-lg text-xs font-semibold inline-flex items-center gap-1 cursor-pointer transition">
+                            <span>🖨️</span>
+                            <span>Recibo</span>
+                          </button>
+                          @if (v.estado !== 'ANULADO' && v.estado !== 'REEMBOLSADO') {
+                            <button
+                              (click)="anularVale(v)"
+                              title="Anular Vale (LIFO - Reversa contable)"
+                              class="px-2 py-1 bg-rose-600/20 hover:bg-rose-600/30 text-rose-300 border border-rose-500/30 rounded-lg text-xs font-semibold cursor-pointer transition">
+                              🚫 Anular
+                            </button>
+                          }
+                        </div>
                       </td>
                     </tr>
                   } @empty {
@@ -1791,7 +1857,9 @@ export class TesoreriaAdminComponent implements OnInit {
   readonly Number = Number;
 
   // Estado reactivo con Signals
-  pestanaActiva = signal<'cajas' | 'bancos' | 'conciliacion' | 'programador' | 'pasivos'>('cajas');
+  pestanaActiva = signal<'cajas_mayores' | 'cajas' | 'bancos' | 'conciliacion' | 'programador' | 'pasivos'>('cajas');
+  cajaEditandoId = signal<string | null>(null);
+  cuentaEditandoId = signal<string | null>(null);
   cargando = signal<boolean>(false);
 
   cajas = signal<CajaMenorItem[]>([]);
@@ -1993,6 +2061,7 @@ export class TesoreriaAdminComponent implements OnInit {
       codigo: ['', Validators.required],
       nombre: ['', Validators.required],
       monto_fondo_fijo: [1000000, [Validators.required, Validators.min(1000)]],
+      tope_maximo_vale: [0],
       cuenta_banco_origen_id: [''],
     });
 
@@ -2026,7 +2095,7 @@ export class TesoreriaAdminComponent implements OnInit {
   ngOnInit() {
     this.route.queryParamMap.subscribe((params) => {
       const tab = params.get('tab');
-      if (tab === 'cajas' || tab === 'bancos' || tab === 'conciliacion' || tab === 'programador' || tab === 'pasivos') {
+      if (tab === 'cajas_mayores' || tab === 'cajas' || tab === 'bancos' || tab === 'conciliacion' || tab === 'programador' || tab === 'pasivos') {
         this.pestanaActiva.set(tab);
       }
     });
@@ -2034,7 +2103,7 @@ export class TesoreriaAdminComponent implements OnInit {
     this.cargarCatalogos();
   }
 
-  cambiarPestana(p: 'cajas' | 'bancos' | 'conciliacion' | 'programador' | 'pasivos') {
+  cambiarPestana(p: 'cajas_mayores' | 'cajas' | 'bancos' | 'conciliacion' | 'programador' | 'pasivos') {
     this.pestanaActiva.set(p);
   }
 
@@ -2088,9 +2157,24 @@ export class TesoreriaAdminComponent implements OnInit {
   // ==========================================
 
   abrirModalCrearCaja() {
-    this.formCajaMenor.reset({ monto_fondo_fijo: 1000000 });
+    this.cajaEditandoId.set(null);
+    this.formCajaMenor.reset({ monto_fondo_fijo: 1000000, tope_maximo_vale: 0 });
     this.responsableSeleccionado.set(null);
     this.cuentaPucCajaSeleccionada.set(null);
+    this.cuentaPucBancoDesembolsoSeleccionada.set(null);
+    this.modalCrearCajaAbierto.set(true);
+  }
+
+  abrirModalEditarCaja(caja: any) {
+    this.cajaEditandoId.set(caja.id);
+    this.formCajaMenor.patchValue({
+      codigo: caja.codigo,
+      nombre: caja.nombre,
+      monto_fondo_fijo: Number(caja.monto_fondo_fijo || 0),
+      tope_maximo_vale: Number(caja.tope_maximo_vale || 0),
+    });
+    this.responsableSeleccionado.set(caja.responsable || null);
+    this.cuentaPucCajaSeleccionada.set(caja.cuenta_puc || null);
     this.cuentaPucBancoDesembolsoSeleccionada.set(null);
     this.modalCrearCajaAbierto.set(true);
   }
@@ -2126,6 +2210,7 @@ export class TesoreriaAdminComponent implements OnInit {
       codigo: formVal.codigo?.trim(),
       nombre: formVal.nombre?.trim(),
       monto_fondo_fijo: Number(formVal.monto_fondo_fijo),
+      tope_maximo_vale: Number(formVal.tope_maximo_vale || 0),
       responsable_id: this.responsableSeleccionado()?.id,
       cuenta_puc_id: this.cuentaPucCajaSeleccionada()?.id,
     };
@@ -2136,6 +2221,25 @@ export class TesoreriaAdminComponent implements OnInit {
 
     if (bancoId && bancoId.trim() !== '') {
       payload.cuenta_banco_origen_id = bancoId.trim();
+    }
+
+    const editId = this.cajaEditandoId();
+    if (editId) {
+      this.tesoreriaService
+        .actualizarCajaMenor(editId, {
+          nombre: payload.nombre,
+          monto_fondo_fijo: payload.monto_fondo_fijo,
+          tope_maximo_vale: payload.tope_maximo_vale,
+        })
+        .subscribe({
+          next: () => {
+            this.notificaciones.success('Caja Menor Actualizada', 'Se actualizaron los parámetros del fondo fijo.');
+            this.modalCrearCajaAbierto.set(false);
+            this.cargarDatos();
+          },
+          error: (err) => this.notificaciones.error('Error al actualizar caja menor', err.error?.message || err.message),
+        });
+      return;
     }
 
     this.tesoreriaService.crearCajaMenor(payload).subscribe({
@@ -2228,6 +2332,25 @@ export class TesoreriaAdminComponent implements OnInit {
   imprimirVale(v: GastoCajaMenorItem) {
     this.valeParaImprimir.set(v);
     this.modalImprimirValeVisible.set(true);
+  }
+
+  async anularVale(v: GastoCajaMenorItem) {
+    const motivo = await this.notificaciones.prompt({
+      title: `Anular Vale ${v.consecutivo}`,
+      message: 'Ingresa el motivo de anulación del vale (se reintegrará el saldo al efectivo de caja y se reversará contablemente):',
+      confirmText: 'Anular Vale',
+      cancelText: 'Cancelar',
+      intent: 'danger',
+    });
+    if (!motivo || motivo.trim().length < 4) return;
+    this.tesoreriaService.anularGastoCajaMenor(v.id, motivo.trim()).subscribe({
+      next: () => {
+        this.notificaciones.success('Vale Anulado', `El vale ${v.consecutivo} fue anulado exitosamente.`);
+        if (this.cajaActiva()) this.verGastosCaja(this.cajaActiva()!);
+        this.cargarDatos();
+      },
+      error: (err) => this.notificaciones.error('Error al anular vale', err.error?.message || err.message),
+    });
   }
 
   abrirModalReembolsoDesdeVisor() {
@@ -2416,12 +2539,36 @@ export class TesoreriaAdminComponent implements OnInit {
   // ==========================================
 
   abrirModalCrearCuenta() {
+    this.cuentaEditandoId.set(null);
     this.formCuentaBancaria.reset({
       tipo_cuenta: 'CORRIENTE',
       moneda: 'COP',
     });
     this.cuentaPucNuevaCuentaSeleccionada.set(null);
     this.modalCrearCuentaBancariaAbierto.set(true);
+  }
+
+  abrirModalEditarCuenta(ev: Event, cta: CuentaBancariaItem) {
+    ev.stopPropagation();
+    this.cuentaEditandoId.set(cta.id);
+    this.formCuentaBancaria.patchValue({
+      banco_nombre: cta.banco_nombre,
+      tipo_cuenta: cta.tipo_cuenta,
+      numero_cuenta: cta.numero_cuenta,
+      moneda: cta.moneda || 'COP',
+      descripcion: cta.descripcion || '',
+      cuenta_puc_id: cta.cuenta_puc?.id || '',
+    });
+    this.cuentaPucNuevaCuentaSeleccionada.set((cta.cuenta_puc as any) || null);
+    this.modalCrearCuentaBancariaAbierto.set(true);
+  }
+
+  toggleCuentaBancariaActiva(ev: Event, cta: CuentaBancariaItem) {
+    ev.stopPropagation();
+    this.tesoreriaService.actualizarCuentaBancaria(cta.id, { activa: !cta.activa }).subscribe({
+      next: () => this.cargarDatos(),
+      error: (err) => this.notificaciones.error('Error al actualizar cuenta', err.error?.message || err.message),
+    });
   }
 
   onCuentaPucNuevaCuentaSeleccionada(p: CuentaPucLookupItem) {
@@ -2444,6 +2591,19 @@ export class TesoreriaAdminComponent implements OnInit {
 
     if (formVal.descripcion && formVal.descripcion.trim() !== '') {
       payload.descripcion = formVal.descripcion.trim();
+    }
+
+    const editId = this.cuentaEditandoId();
+    if (editId) {
+      this.tesoreriaService.actualizarCuentaBancaria(editId, payload).subscribe({
+        next: () => {
+          this.notificaciones.success('Cuenta Bancaria Actualizada', 'Se actualizaron los datos de la cuenta bancaria.');
+          this.modalCrearCuentaBancariaAbierto.set(false);
+          this.cargarDatos();
+        },
+        error: (err) => this.notificaciones.error('Error al actualizar cuenta bancaria', err.error?.message || err.message),
+      });
+      return;
     }
 
     this.tesoreriaService.crearCuentaBancaria(payload).subscribe({
@@ -2929,7 +3089,24 @@ export class TesoreriaAdminComponent implements OnInit {
     });
   }
 
+  exportarLibroBancosCsv() {
+    const cta = this.cuentaBancariaActiva();
+    if (!cta) return;
+    exportarCsv(
+      `libro_auxiliar_${cta.numero_cuenta}_${new Date().toISOString().slice(0, 10)}.csv`,
+      this.movimientosLibroFiltrados().map((m: any) => ({
+        Fecha: m.fecha_contable,
+        Comprobante: m.numero_comprobante,
+        Tipo: m.tipo_comprobante,
+        Concepto: m.glosa || m.descripcion || '',
+        Debito: Number(m.debito || 0),
+        Credito: Number(m.credito || 0),
+        Saldo: Number(m.saldo_acumulado || 0),
+      })),
+    );
+  }
+
   imprimirConciliacion() {
-    window.print();
+    imprimirElementoAislado('seccion-impresion-conciliacion', 'Hoja Oficial de Conciliación Bancaria');
   }
 }

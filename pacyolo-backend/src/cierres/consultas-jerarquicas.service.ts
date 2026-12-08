@@ -322,4 +322,102 @@ export class ConsultasJerarquicasService {
 
     return { cuenta, terceros };
   }
+
+  /**
+   * Balance de Prueba Global agrupado por Tercero (y opcionalmente por prefijo PUC)
+   */
+  async consultarBalancePorTerceros(
+    empresaId: string,
+    fechaInicio: string,
+    fechaFin: string,
+    prefijoPuc?: string,
+  ) {
+    const qbIni = this.lineaRepo
+      .createQueryBuilder('linea')
+      .innerJoin(Asiento, 'asiento', 'asiento.id = linea.asiento_id')
+      .innerJoin(PucCuenta, 'cta', 'cta.id = linea.cuenta_id')
+      .leftJoin(Tercero, 'tercero', 'tercero.id = linea.tercero_id')
+      .where('asiento.empresa_id = :empresaId', { empresaId })
+      .andWhere('asiento.estado = :estado', { estado: EstadoAsiento.CONTABILIZADO })
+      .andWhere("(asiento.origen_documento_tipo IS NULL OR asiento.origen_documento_tipo <> 'REVERSION_NIIF')")
+      .andWhere('asiento.fecha_contable < :fechaInicio', { fechaInicio });
+
+    const qbPer = this.lineaRepo
+      .createQueryBuilder('linea')
+      .innerJoin(Asiento, 'asiento', 'asiento.id = linea.asiento_id')
+      .innerJoin(PucCuenta, 'cta', 'cta.id = linea.cuenta_id')
+      .leftJoin(Tercero, 'tercero', 'tercero.id = linea.tercero_id')
+      .where('asiento.empresa_id = :empresaId', { empresaId })
+      .andWhere('asiento.estado = :estado', { estado: EstadoAsiento.CONTABILIZADO })
+      .andWhere("(asiento.origen_documento_tipo IS NULL OR asiento.origen_documento_tipo <> 'REVERSION_NIIF')")
+      .andWhere('asiento.fecha_contable >= :fechaInicio', { fechaInicio })
+      .andWhere('asiento.fecha_contable <= :fechaFin', { fechaFin });
+
+    if (prefijoPuc && prefijoPuc.trim()) {
+      const p = `${prefijoPuc.trim()}%`;
+      qbIni.andWhere('cta.codigo LIKE :p', { p });
+      qbPer.andWhere('cta.codigo LIKE :p', { p });
+    }
+
+    const [iniRows, perRows] = await Promise.all([
+      qbIni
+        .select('linea.tercero_id', 'tercero_id')
+        .addSelect("COALESCE(tercero.numero_identificacion, 'SIN-NIT')", 'nit')
+        .addSelect("COALESCE(NULLIF(tercero.razon_social, ''), NULLIF(tercero.nombre_completo, ''), 'Sin Tercero')", 'nombre')
+        .addSelect('COALESCE(SUM(linea.debito), 0)', 'deb')
+        .addSelect('COALESCE(SUM(linea.credito), 0)', 'cred')
+        .groupBy('linea.tercero_id')
+        .addGroupBy('tercero.numero_identificacion')
+        .addGroupBy('tercero.razon_social')
+        .addGroupBy('tercero.nombre_completo')
+        .getRawMany(),
+      qbPer
+        .select('linea.tercero_id', 'tercero_id')
+        .addSelect("COALESCE(tercero.numero_identificacion, 'SIN-NIT')", 'nit')
+        .addSelect("COALESCE(NULLIF(tercero.razon_social, ''), NULLIF(tercero.nombre_completo, ''), 'Sin Tercero')", 'nombre')
+        .addSelect('COALESCE(SUM(linea.debito), 0)', 'deb')
+        .addSelect('COALESCE(SUM(linea.credito), 0)', 'cred')
+        .groupBy('linea.tercero_id')
+        .addGroupBy('tercero.numero_identificacion')
+        .addGroupBy('tercero.razon_social')
+        .addGroupBy('tercero.nombre_completo')
+        .getRawMany(),
+    ]);
+
+    const mapa = new Map<string, any>();
+    for (const r of iniRows || []) {
+      const k = r.tercero_id || 'SIN_TERCERO';
+      mapa.set(k, {
+        tercero_id: r.tercero_id || null,
+        nit: r.nit,
+        nombre_tercero: r.nombre,
+        saldo_inicial: Number((Number(r.deb || 0) - Number(r.cred || 0)).toFixed(2)),
+        debitos: 0,
+        creditos: 0,
+      });
+    }
+    for (const r of perRows || []) {
+      const k = r.tercero_id || 'SIN_TERCERO';
+      const act = mapa.get(k) || {
+        tercero_id: r.tercero_id || null,
+        nit: r.nit,
+        nombre_tercero: r.nombre,
+        saldo_inicial: 0,
+        debitos: 0,
+        creditos: 0,
+      };
+      act.debitos = Number((act.debitos + Number(r.deb || 0)).toFixed(2));
+      act.creditos = Number((act.creditos + Number(r.cred || 0)).toFixed(2));
+      mapa.set(k, act);
+    }
+
+    const filas = Array.from(mapa.values())
+      .map((t) => ({
+        ...t,
+        saldo_final: Number((t.saldo_inicial + t.debitos - t.creditos).toFixed(2)),
+      }))
+      .sort((a, b) => a.nombre_tercero.localeCompare(b.nombre_tercero));
+
+    return { fecha_inicio: fechaInicio, fecha_fin: fechaFin, prefijo_puc: prefijoPuc || null, filas };
+  }
 }

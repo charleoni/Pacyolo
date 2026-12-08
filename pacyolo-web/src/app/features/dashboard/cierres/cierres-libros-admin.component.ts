@@ -2,7 +2,7 @@ import { Component, OnInit, signal, computed, inject } from '@angular/core';
 import { CommonModule } from '@angular/common';
 import { FormsModule } from '@angular/forms';
 import { HttpClient } from '@angular/common/http';
-import { RouterLink } from '@angular/router';
+import { RouterLink, ActivatedRoute } from '@angular/router';
 import {
   CierresService,
   PeriodoResumenItem,
@@ -15,6 +15,7 @@ import { NotificationService } from '../../../core/services/notification.service
 import { PucLookupModalComponent, CuentaPucLookupItem } from '../../../shared/components/puc-lookup-modal.component';
 import { DiferenciaCambioPanelComponent } from './diferencia-cambio-panel.component';
 import { imprimirElementoAislado } from '../../../core/utils/print.util';
+import { exportarCsv } from '../../../core/utils/export.util';
 
 @Component({
   selector: 'app-cierres-libros-admin',
@@ -491,6 +492,7 @@ import { imprimirElementoAislado } from '../../../core/utils/print.util';
                   <option value="diario_columnario">Libro Diario Columnario</option>
                   <option value="auxiliar_integral">Libro Auxiliar Integral</option>
                   <option value="inventarios_balances">Libro de Inventarios y Balances</option>
+                  <option value="balance_terceros">Balance de Prueba por Tercero (NIT)</option>
                 </select>
               </div>
 
@@ -525,7 +527,7 @@ import { imprimirElementoAislado } from '../../../core/utils/print.util';
                 </div>
               }
 
-              @if (tipoLibro() === 'puc_jerarquico' || tipoLibro() === 'auxiliar_integral') {
+              @if (tipoLibro() === 'puc_jerarquico' || tipoLibro() === 'auxiliar_integral' || tipoLibro() === 'balance_terceros') {
                 <div>
                   <label class="block text-xs text-slate-400 mb-1">Desde</label>
                   <input type="date" [(ngModel)]="fechaInicioFiltro" class="bg-slate-800 border border-slate-700 text-white rounded-xl px-2.5 py-2 text-xs font-mono" />
@@ -563,12 +565,20 @@ import { imprimirElementoAislado } from '../../../core/utils/print.util';
               </button>
             </div>
 
-            <button
-              (click)="imprimirSeccion('area-impresion-libro', 'Libro Oficial NIIF')"
-              class="px-4 py-2 bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-700 rounded-xl text-xs font-bold cursor-pointer"
-            >
-              🖨️ Imprimir Libro Oficial
-            </button>
+            <div class="flex items-center gap-2">
+              <button
+                (click)="exportarLibroCsv()"
+                class="px-4 py-2 bg-emerald-600/20 hover:bg-emerald-600/30 text-emerald-300 border border-emerald-500/30 rounded-xl text-xs font-bold cursor-pointer"
+              >
+                📥 Exportar CSV
+              </button>
+              <button
+                (click)="imprimirSeccion('area-impresion-libro', 'Libro Oficial NIIF')"
+                class="px-4 py-2 bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-700 rounded-xl text-xs font-bold cursor-pointer"
+              >
+                🖨️ Imprimir Libro Oficial
+              </button>
+            </div>
           </div>
 
           <!-- Área Imprimible de Libros -->
@@ -726,6 +736,35 @@ import { imprimirElementoAislado } from '../../../core/utils/print.util';
               </table>
             }
 
+            @if (tipoLibro() === 'balance_terceros' && datosLibro()) {
+              <table class="w-full text-xs border-collapse">
+                <thead>
+                  <tr class="bg-slate-900 text-white">
+                    <th class="py-2 px-2 text-left">NIT / ID</th>
+                    <th class="py-2 px-2 text-left">Tercero</th>
+                    <th class="py-2 px-2 text-right">Saldo Inicial</th>
+                    <th class="py-2 px-2 text-right">Débitos</th>
+                    <th class="py-2 px-2 text-right">Créditos</th>
+                    <th class="py-2 px-2 text-right">Saldo Final</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  @for (t of datosLibro()!.filas || []; track $index) {
+                    <tr class="border-b border-slate-200">
+                      <td class="py-1.5 px-2 font-mono">{{ t.nit }}</td>
+                      <td class="py-1.5 px-2 font-semibold">{{ t.nombre_tercero }}</td>
+                      <td class="py-1.5 px-2 text-right font-mono">$ {{ t.saldo_inicial || 0 | number:'1.2-2' }}</td>
+                      <td class="py-1.5 px-2 text-right font-mono">$ {{ t.debitos || 0 | number:'1.2-2' }}</td>
+                      <td class="py-1.5 px-2 text-right font-mono">$ {{ t.creditos || 0 | number:'1.2-2' }}</td>
+                      <td class="py-1.5 px-2 text-right font-mono font-bold">$ {{ t.saldo_final || 0 | number:'1.2-2' }}</td>
+                    </tr>
+                  } @empty {
+                    <tr><td colspan="6" class="py-6 text-center text-slate-500">Sin saldos por tercero en este rango.</td></tr>
+                  }
+                </tbody>
+              </table>
+            }
+
             @if (tipoLibro() === 'inventarios_balances' && datosLibro()) {
               <div class="mb-3 p-3 bg-slate-100 rounded text-xs flex justify-between font-mono">
                 <span>Total Activo: <strong>$ {{ datosLibro()!.resumen_ecuacion_patrimonial?.total_activo | number:'1.2-2' }}</strong></span>
@@ -796,12 +835,24 @@ import { imprimirElementoAislado } from '../../../core/utils/print.util';
               <button (click)="tipoEF.set('ecp'); consultarEF()" [class]="tipoEF() === 'ecp' ? 'bg-emerald-600 text-white' : 'bg-slate-800 text-slate-300'" class="px-3 py-1.5 rounded-lg text-xs font-bold cursor-pointer">3. Cambios Patrimonio</button>
               <button (click)="tipoEF.set('efe'); consultarEF()" [class]="tipoEF() === 'efe' ? 'bg-emerald-600 text-white' : 'bg-slate-800 text-slate-300'" class="px-3 py-1.5 rounded-lg text-xs font-bold cursor-pointer">4. Flujos de Efectivo</button>
               <button (click)="tipoEF.set('notas'); consultarEF()" [class]="tipoEF() === 'notas' ? 'bg-emerald-600 text-white' : 'bg-slate-800 text-slate-300'" class="px-3 py-1.5 rounded-lg text-xs font-bold cursor-pointer">5. Notas y Revelaciones</button>
+              <button (click)="tipoEF.set('comparativos'); consultarEF()" [class]="tipoEF() === 'comparativos' ? 'bg-cyan-600 text-white' : 'bg-slate-800 text-cyan-300'" class="px-3 py-1.5 rounded-lg text-xs font-bold cursor-pointer">6. Comparativos</button>
+              <button (click)="tipoEF.set('centro_costos'); consultarEF()" [class]="tipoEF() === 'centro_costos' ? 'bg-cyan-600 text-white' : 'bg-slate-800 text-cyan-300'" class="px-3 py-1.5 rounded-lg text-xs font-bold cursor-pointer">7. Por Centro Costos</button>
             </div>
 
-            <div class="flex items-center gap-2">
+            <div class="flex flex-wrap items-center gap-2">
+              @if (tipoEF() === 'comparativos') {
+                <select [(ngModel)]="tipoComparativo" (ngModelChange)="consultarEF()" class="bg-slate-800 border border-slate-700 text-white rounded-xl px-2.5 py-1.5 text-xs">
+                  <option value="esf">Comparativo ESF</option>
+                  <option value="eri">Comparativo ERI</option>
+                </select>
+                <span class="text-[11px] text-slate-400">Anterior:</span>
+                <input type="date" [(ngModel)]="fechaIniAnt" class="bg-slate-800 border border-slate-700 text-slate-200 rounded-xl px-2 py-1.5 text-xs font-mono" />
+                <input type="date" [(ngModel)]="fechaFinAnt" class="bg-slate-800 border border-slate-700 text-slate-200 rounded-xl px-2 py-1.5 text-xs font-mono" />
+              }
               <input type="date" [(ngModel)]="fechaInicioFiltro" class="bg-slate-800 border border-slate-700 text-white rounded-xl px-2.5 py-1.5 text-xs font-mono" />
               <input type="date" [(ngModel)]="fechaFinFiltro" class="bg-slate-800 border border-slate-700 text-white rounded-xl px-2.5 py-1.5 text-xs font-mono" />
               <button (click)="consultarEF()" class="px-3.5 py-1.5 bg-indigo-600 hover:bg-indigo-500 text-white rounded-xl text-xs font-bold cursor-pointer">Actualizar</button>
+              <button (click)="exportarEFCsv()" class="px-3.5 py-1.5 bg-emerald-600/20 hover:bg-emerald-600/30 text-emerald-300 border border-emerald-500/30 rounded-xl text-xs font-bold cursor-pointer">📥 CSV</button>
               <button (click)="imprimirSeccion('area-impresion-ef', 'Estado Financiero NIIF')" class="px-3.5 py-1.5 bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-700 rounded-xl text-xs font-bold cursor-pointer">🖨️ Imprimir EEFF</button>
             </div>
           </div>
@@ -956,36 +1007,135 @@ import { imprimirElementoAislado } from '../../../core/utils/print.util';
             @if (tipoEF() === 'efe' && datosEF()) {
               <div class="grid grid-cols-1 md:grid-cols-2 gap-6 text-xs">
                 <div class="border border-slate-200 rounded-lg p-4 space-y-2">
-                  <h4 class="font-black uppercase text-slate-900 border-b pb-1">Método Indirecto (NIC 7)</h4>
-                  <div class="flex justify-between"><span>Utilidad Neta del Período:</span><span class="font-mono font-bold">$ {{ datosEF()!.metodo_indirecto.utilidad_neta | number:'1.2-2' }}</span></div>
-                  <div class="flex justify-between"><span>(+) Depreciaciones / Amortizaciones:</span><span class="font-mono">$ {{ datosEF()!.metodo_indirecto.ajustes_no_monetarios.depreciaciones_y_amortizaciones | number:'1.2-2' }}</span></div>
-                  <div class="flex justify-between font-bold bg-slate-100 p-1.5"><span>Flujo Neto de Operación:</span><span class="font-mono">$ {{ datosEF()!.metodo_indirecto.flujo_neto_operacion | number:'1.2-2' }}</span></div>
-                  <div class="flex justify-between"><span>Flujo Neto de Inversión:</span><span class="font-mono">$ {{ datosEF()!.metodo_indirecto.flujo_neto_inversion | number:'1.2-2' }}</span></div>
-                  <div class="flex justify-between"><span>Flujo Neto de Financiación:</span><span class="font-mono">$ {{ datosEF()!.metodo_indirecto.flujo_neto_financiacion | number:'1.2-2' }}</span></div>
-                  <div class="flex justify-between font-black bg-slate-900 text-white p-2"><span>Variación Neta Calculada:</span><span class="font-mono">$ {{ datosEF()!.metodo_indirecto.flujo_neto_calculado | number:'1.2-2' }}</span></div>
+                  <h4 class="font-black uppercase text-slate-900 border-b pb-1">Método Indirecto (NIC 7 Integral)</h4>
+                  <div class="flex justify-between"><span>Utilidad Neta del Período:</span><span class="font-mono font-bold">$ {{ datosEF()!.metodo_indirecto?.utilidad_neta || 0 | number:'1.2-2' }}</span></div>
+                  <div class="flex justify-between"><span>(+) Depreciaciones, Provisiones y Amortizaciones:</span><span class="font-mono">$ {{ datosEF()!.metodo_indirecto?.ajustes_no_monetarios?.depreciaciones_y_amortizaciones || 0 | number:'1.2-2' }}</span></div>
+                  @if (datosEF()!.metodo_indirecto?.variaciones_capital_trabajo; as vct) {
+                    <div class="pl-3 border-l-2 border-slate-300 space-y-1 text-[11px] text-slate-700">
+                      <div class="font-bold text-slate-800">Variaciones Capital de Trabajo:</div>
+                      <div class="flex justify-between"><span>Δ Cuentas por Cobrar (13):</span><span class="font-mono">$ {{ vct.variacion_cxc || 0 | number:'1.2-2' }}</span></div>
+                      <div class="flex justify-between"><span>Δ Inventarios (14):</span><span class="font-mono">$ {{ vct.variacion_inventarios || 0 | number:'1.2-2' }}</span></div>
+                      <div class="flex justify-between"><span>Δ Proveedores y CxP (22-23):</span><span class="font-mono">$ {{ vct.variacion_cxp_proveedores || 0 | number:'1.2-2' }}</span></div>
+                      <div class="flex justify-between"><span>Δ Impuestos, Laborales y Anticipos (24-28):</span><span class="font-mono">$ {{ vct.variacion_obligaciones_impuestos_anticipos ?? vct.variacion_pasivos_operativos ?? 0 | number:'1.2-2' }}</span></div>
+                    </div>
+                  }
+                  <div class="flex justify-between font-bold bg-slate-100 p-1.5"><span>Flujo Neto de Operación:</span><span class="font-mono">$ {{ datosEF()!.metodo_indirecto?.flujo_neto_operacion || 0 | number:'1.2-2' }}</span></div>
+                  <div class="flex justify-between"><span>Flujo Neto de Inversión (PPYE / Intangibles):</span><span class="font-mono">$ {{ datosEF()!.metodo_indirecto?.flujo_neto_inversion || 0 | number:'1.2-2' }}</span></div>
+                  <div class="flex justify-between"><span>Flujo Neto de Financiación (Obligaciones/Capital):</span><span class="font-mono">$ {{ datosEF()!.metodo_indirecto?.flujo_neto_financiacion || 0 | number:'1.2-2' }}</span></div>
+                  <div class="flex justify-between font-black bg-slate-900 text-white p-2"><span>Variación Neta Calculada:</span><span class="font-mono">$ {{ datosEF()!.metodo_indirecto?.flujo_neto_calculado || 0 | number:'1.2-2' }}</span></div>
                 </div>
 
                 <div class="border border-slate-200 rounded-lg p-4 space-y-2">
-                  <h4 class="font-black uppercase text-slate-900 border-b pb-1">Método Directo & Conciliación Disponible</h4>
-                  <div class="flex justify-between"><span>Recaudos de Clientes y Operación:</span><span class="font-mono">$ {{ datosEF()!.metodo_directo.recaudos_clientes_y_operacion | number:'1.2-2' }}</span></div>
-                  <div class="flex justify-between"><span>Pagos Proveedores, Gastos y Nómina:</span><span class="font-mono">$ {{ datosEF()!.metodo_directo.pagos_proveedores_y_gastos | number:'1.2-2' }}</span></div>
-                  <div class="flex justify-between font-bold bg-slate-100 p-1.5"><span>Flujo Neto Operación (Directo):</span><span class="font-mono">$ {{ datosEF()!.metodo_directo.flujo_neto_operacion | number:'1.2-2' }}</span></div>
+                  <h4 class="font-black uppercase text-slate-900 border-b pb-1">Método Directo (Movimientos Reales 1105/1110)</h4>
+                  <div class="flex justify-between"><span>Recaudos de Clientes y Operación:</span><span class="font-mono text-emerald-700 font-semibold">$ {{ datosEF()!.metodo_directo?.recaudos_clientes_y_operacion || 0 | number:'1.2-2' }}</span></div>
+                  <div class="flex justify-between"><span>Pagos Proveedores, Gastos y Nómina:</span><span class="font-mono text-rose-700 font-semibold">$ {{ datosEF()!.metodo_directo?.pagos_proveedores_y_gastos || 0 | number:'1.2-2' }}</span></div>
+                  <div class="flex justify-between font-bold bg-slate-100 p-1.5"><span>Flujo Neto Operación (Directo):</span><span class="font-mono">$ {{ datosEF()!.metodo_directo?.flujo_neto_operacion || 0 | number:'1.2-2' }}</span></div>
                   <hr class="my-2" />
-                  <div class="flex justify-between"><span>Efectivo al Inicio del Período:</span><span class="font-mono">$ {{ datosEF()!.resumen_efectivo.efectivo_inicial | number:'1.2-2' }}</span></div>
-                  <div class="flex justify-between"><span>Efectivo al Final del Período:</span><span class="font-mono font-bold">$ {{ datosEF()!.resumen_efectivo.efectivo_final | number:'1.2-2' }}</span></div>
-                  <div class="flex justify-between font-black text-emerald-800"><span>Variación Real en Libros (11):</span><span class="font-mono">$ {{ datosEF()!.resumen_efectivo.variacion_neta_efectivo | number:'1.2-2' }}</span></div>
+                  <div class="flex justify-between"><span>Efectivo al Inicio del Período:</span><span class="font-mono">$ {{ datosEF()!.resumen_efectivo?.efectivo_inicial || 0 | number:'1.2-2' }}</span></div>
+                  <div class="flex justify-between"><span>Efectivo al Final del Período:</span><span class="font-mono font-bold">$ {{ datosEF()!.resumen_efectivo?.efectivo_final || 0 | number:'1.2-2' }}</span></div>
+                  <div class="flex justify-between font-black text-emerald-800"><span>Variación Real en Libros (11):</span><span class="font-mono">$ {{ datosEF()!.resumen_efectivo?.variacion_neta_efectivo || 0 | number:'1.2-2' }}</span></div>
                 </div>
               </div>
             }
 
             @if (tipoEF() === 'notas' && datosEF()) {
-              <div class="space-y-4 text-xs">
+              <div class="space-y-5 text-xs">
                 @for (pol of datosEF()!.politicas_contables_principales; track pol.nota) {
                   <div class="border border-slate-200 rounded-lg p-3 bg-slate-50">
                     <h4 class="font-bold text-slate-900">{{ pol.nota }}</h4>
                     <p class="text-slate-700 mt-1">{{ pol.detalle }}</p>
                   </div>
                 }
+
+                @if (revelacionesLista().length > 0) {
+                  <div class="space-y-3 pt-2 border-t border-slate-300">
+                    <h4 class="font-black uppercase text-slate-900">Revelaciones Analíticas por Rubro</h4>
+                    @for (rev of revelacionesLista(); track rev.titulo) {
+                      <div class="border border-slate-200 rounded-lg p-3">
+                        <div class="flex justify-between font-bold text-slate-900 mb-2">
+                          <span>{{ rev.titulo }}</span>
+                          <span class="font-mono">$ {{ rev.total | number:'1.2-2' }}</span>
+                        </div>
+                        <table class="w-full text-[11px] border-collapse">
+                          <tbody>
+                            @for (det of rev.cuentas; track $index) {
+                              <tr class="border-t border-slate-200">
+                                <td class="py-1 font-mono w-24">{{ det.codigo }}</td>
+                                <td class="py-1">{{ det.nombre }}</td>
+                                <td class="py-1 text-right font-mono font-semibold">$ {{ det.saldo_final | number:'1.2-2' }}</td>
+                              </tr>
+                            }
+                          </tbody>
+                        </table>
+                      </div>
+                    }
+                  </div>
+                }
+              </div>
+            }
+
+            @if (tipoEF() === 'comparativos' && datosEF()) {
+              <div class="space-y-3 text-xs">
+                <p class="text-slate-600 font-semibold">
+                  Comparativo {{ tipoComparativo.toUpperCase() }} — Actual ({{ fechaInicioFiltro }} a {{ fechaFinFiltro }}) vs Anterior ({{ fechaIniAnt }} a {{ fechaFinAnt }})
+                </p>
+                <table class="w-full border-collapse text-xs">
+                  <thead>
+                    <tr class="bg-slate-900 text-white">
+                      <th class="py-2 px-3 text-left">Rubro / Cuenta</th>
+                      <th class="py-2 px-3 text-right">Período Actual</th>
+                      <th class="py-2 px-3 text-right">Período Anterior</th>
+                      <th class="py-2 px-3 text-right">Variación ($)</th>
+                      <th class="py-2 px-3 text-right">Variación (%)</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    @for (r of filasComparativo(); track $index) {
+                      <tr class="border-b border-slate-200">
+                        <td class="py-1.5 px-3 font-semibold">{{ r.rubro }}</td>
+                        <td class="py-1.5 px-3 text-right font-mono">$ {{ r.actual | number:'1.2-2' }}</td>
+                        <td class="py-1.5 px-3 text-right font-mono">$ {{ r.anterior | number:'1.2-2' }}</td>
+                        <td class="py-1.5 px-3 text-right font-mono font-bold" [class]="r.variacion >= 0 ? 'text-emerald-700' : 'text-rose-700'">
+                          $ {{ r.variacion | number:'1.2-2' }}
+                        </td>
+                        <td class="py-1.5 px-3 text-right font-mono">{{ r.variacion_pct | number:'1.2-2' }}%</td>
+                      </tr>
+                    } @empty {
+                      <tr><td colspan="5" class="py-6 text-center text-slate-500">Sin movimientos comparativos en los rangos indicados.</td></tr>
+                    }
+                  </tbody>
+                </table>
+              </div>
+            }
+
+            @if (tipoEF() === 'centro_costos' && datosEF()) {
+              <div class="space-y-3 text-xs">
+                <table class="w-full border-collapse text-xs">
+                  <thead>
+                    <tr class="bg-slate-900 text-white">
+                      <th class="py-2 px-3 text-left">Centro de Costos</th>
+                      <th class="py-2 px-3 text-right">Ingresos (4)</th>
+                      <th class="py-2 px-3 text-right">Costos (6-7)</th>
+                      <th class="py-2 px-3 text-right">Gastos (5)</th>
+                      <th class="py-2 px-3 text-right">Resultado Neto</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    @for (cc of datosEF()!.centros || datosEF() || []; track $index) {
+                      <tr class="border-b border-slate-200">
+                        <td class="py-1.5 px-3 font-bold">{{ cc.codigo ? cc.codigo + ' - ' : '' }}{{ cc.nombre || cc.centro_costo_nombre }}</td>
+                        <td class="py-1.5 px-3 text-right font-mono text-emerald-700">$ {{ cc.ingresos || 0 | number:'1.2-2' }}</td>
+                        <td class="py-1.5 px-3 text-right font-mono">$ {{ cc.costos || 0 | number:'1.2-2' }}</td>
+                        <td class="py-1.5 px-3 text-right font-mono">$ {{ cc.gastos || 0 | number:'1.2-2' }}</td>
+                        <td class="py-1.5 px-3 text-right font-mono font-black" [class]="(cc.utilidad || cc.resultado_neto || 0) >= 0 ? 'text-emerald-800' : 'text-rose-700'">
+                          $ {{ cc.utilidad ?? cc.resultado_neto ?? 0 | number:'1.2-2' }}
+                        </td>
+                      </tr>
+                    } @empty {
+                      <tr><td colspan="5" class="py-6 text-center text-slate-500">Sin imputaciones a Centros de Costos en este período.</td></tr>
+                    }
+                  </tbody>
+                </table>
               </div>
             }
 
@@ -1069,6 +1219,7 @@ export class CierresLibrosAdminComponent implements OnInit {
   private readonly authService = inject(AuthService);
   private readonly notificaciones = inject(NotificationService);
   private readonly http = inject(HttpClient);
+  private readonly route = inject(ActivatedRoute);
 
   readonly Number = Number;
   readonly fechaHoy = new Date().toLocaleDateString('es-CO');
@@ -1087,7 +1238,7 @@ export class CierresLibrosAdminComponent implements OnInit {
   );
   previewCierreAnual = signal<any | null>(null);
 
-  tipoLibro = signal<'puc_jerarquico' | 'mayor_balances' | 'diario_columnario' | 'auxiliar_integral' | 'inventarios_balances'>('puc_jerarquico');
+  tipoLibro = signal<'puc_jerarquico' | 'mayor_balances' | 'diario_columnario' | 'auxiliar_integral' | 'inventarios_balances' | 'balance_terceros'>('puc_jerarquico');
   nivelPuc = signal<number>(5);
   anioFiltro = new Date().getFullYear();
   mesFiltro = new Date().getMonth() + 1;
@@ -1102,7 +1253,10 @@ export class CierresLibrosAdminComponent implements OnInit {
   modalPucVisible = signal<boolean>(false);
   cuentaAuxiliarSeleccionada = signal<CuentaPucLookupItem | null>(null);
 
-  tipoEF = signal<'esf' | 'eri' | 'ecp' | 'efe' | 'notas'>('esf');
+  tipoEF = signal<'esf' | 'eri' | 'ecp' | 'efe' | 'notas' | 'comparativos' | 'centro_costos'>('esf');
+  tipoComparativo: 'esf' | 'eri' = 'esf';
+  fechaIniAnt = `${new Date().getFullYear() - 1}-01-01`;
+  fechaFinAnt = `${new Date().getFullYear() - 1}-12-31`;
   datosEF = signal<any | null>(null);
 
   private readonly mesesNombres = [
@@ -1111,6 +1265,18 @@ export class CierresLibrosAdminComponent implements OnInit {
   ];
 
   ngOnInit(): void {
+    this.route.queryParamMap.subscribe((q) => {
+      const tab = q.get('tab');
+      const ef = q.get('ef');
+      if (tab === 'libros' || tab === 'estados_financieros' || tab === 'periodos' || tab === 'cierre_anual' || tab === 'diferencia_cambio') {
+        this.pestanaActiva.set(tab as any);
+      }
+      if (ef && ['esf', 'eri', 'ecp', 'efe', 'notas', 'comparativos', 'centro_costos'].includes(ef)) {
+        this.pestanaActiva.set('estados_financieros');
+        this.tipoEF.set(ef as any);
+        this.consultarEF();
+      }
+    });
     this.cargarPeriodos();
     this.cargarHistorialCierres();
     this.cargarCatalogoPuc();
@@ -1294,6 +1460,10 @@ export class CierresLibrosAdminComponent implements OnInit {
       this.cierresService.libroInventariosYBalances(this.anioFiltro).subscribe({
         next: (data) => this.datosLibro.set(data),
       });
+    } else if (tipo === 'balance_terceros') {
+      this.cierresService.balancePorTerceros(this.fechaInicioFiltro, this.fechaFinFiltro).subscribe({
+        next: (data) => this.datosLibro.set(data),
+      });
     }
   }
 
@@ -1315,7 +1485,11 @@ export class CierresLibrosAdminComponent implements OnInit {
             ? this.cierresService.estadoCambiosPatrimonio(this.fechaInicioFiltro, this.fechaFinFiltro)
             : tipo === 'efe'
               ? this.cierresService.estadoFlujosEfectivo(this.fechaInicioFiltro, this.fechaFinFiltro)
-              : this.cierresService.notasRevelaciones(this.fechaInicioFiltro, this.fechaFinFiltro);
+              : tipo === 'comparativos'
+                ? this.cierresService.estadosComparativos(this.fechaInicioFiltro, this.fechaFinFiltro, this.fechaIniAnt, this.fechaFinAnt)
+                : tipo === 'centro_costos'
+                  ? this.cierresService.resultadosPorCentroCostos(this.fechaInicioFiltro, this.fechaFinFiltro)
+                  : this.cierresService.notasRevelaciones(this.fechaInicioFiltro, this.fechaFinFiltro);
 
     obs.subscribe({
       next: (data) => this.datosEF.set(data),
@@ -1330,6 +1504,7 @@ export class CierresLibrosAdminComponent implements OnInit {
       case 'diario_columnario': return `Libro Diario Columnario — ${this.nombreMes(this.mesFiltro)} ${this.anioFiltro}`;
       case 'auxiliar_integral': return 'Libro Auxiliar Integral';
       case 'inventarios_balances': return `Libro de Inventarios y Balances — Año ${this.anioFiltro}`;
+      case 'balance_terceros': return `Balance de Prueba por Tercero (NIT) — ${this.fechaInicioFiltro} a ${this.fechaFinFiltro}`;
     }
   }
 
@@ -1340,6 +1515,68 @@ export class CierresLibrosAdminComponent implements OnInit {
       case 'ecp': return 'Estado de Cambios en el Patrimonio (ECP)';
       case 'efe': return 'Estado de Flujos de Efectivo (NIC 7)';
       case 'notas': return 'Notas y Revelaciones NIIF';
+      case 'comparativos': return `Estados Financieros Comparativos (${this.tipoComparativo.toUpperCase()})`;
+      case 'centro_costos': return 'Estado de Resultados por Centro de Costos';
+    }
+  }
+
+  readonly revelacionesLista = computed(() => {
+    const rev = this.datosEF()?.revelaciones_analiticas;
+    if (!rev || typeof rev !== 'object') return [];
+    const defs = [
+      { key: 'nota_efectivo_disponible_11', titulo: 'Efectivo y Equivalentes (Grupo 11)' },
+      { key: 'nota_deudores_cxc_13', titulo: 'Deudores y Cuentas por Cobrar (Grupo 13)' },
+      { key: 'nota_inventarios_14', titulo: 'Inventarios (Grupo 14)' },
+      { key: 'nota_proveedores_cxp_22_23', titulo: 'Proveedores y Cuentas por Pagar (Grupos 22-23)' },
+      { key: 'nota_impuestos_gravamenes_24', titulo: 'Impuestos y Gravámenes (Grupo 24)' },
+    ];
+    return defs
+      .map((d) => {
+        const cuentas: any[] = Array.isArray(rev[d.key]) ? rev[d.key] : [];
+        const total = cuentas.reduce((s, c) => s + Number(c.saldo_final || 0), 0);
+        return { titulo: d.titulo, cuentas, total };
+      })
+      .filter((x) => x.cuentas.length > 0);
+  });
+
+  readonly filasComparativo = computed(() => {
+    const d = this.datosEF();
+    if (!d) return [];
+    return this.tipoComparativo === 'esf' ? d.esf_comparativo || [] : d.eri_comparativo || [];
+  });
+
+  exportarLibroCsv(): void {
+    const tipo = this.tipoLibro();
+    if (tipo === 'puc_jerarquico') {
+      exportarCsv('balance_jerarquico_puc.csv', this.datosPucJerarquico().map((r) => ({ Codigo: r.codigo, Nombre: r.nombre, SaldoInicial: r.saldo_inicial, Debitos: r.debitos_periodo, Creditos: r.creditos_periodo, SaldoFinal: r.saldo_final })));
+      return;
+    }
+    const d = this.datosLibro();
+    if (!d) return;
+    if (tipo === 'balance_terceros') {
+      exportarCsv('balance_por_terceros.csv', (d.filas || []).map((t: any) => ({ NIT: t.nit, Tercero: t.nombre_tercero, SaldoInicial: t.saldo_inicial, Debitos: t.debitos, Creditos: t.creditos, SaldoFinal: t.saldo_final })));
+    } else if (d.movimientos) {
+      exportarCsv(`libro_${tipo}.csv`, d.movimientos);
+    } else if (d.cuentas || d.rubros || d.items) {
+      exportarCsv(`libro_${tipo}.csv`, d.cuentas || d.rubros || d.items);
+    }
+  }
+
+  exportarEFCsv(): void {
+    const d = this.datosEF();
+    if (!d) return;
+    const tipo = this.tipoEF();
+    if (tipo === 'comparativos') {
+      exportarCsv(`comparativo_${this.tipoComparativo}.csv`, this.filasComparativo());
+    } else if (tipo === 'centro_costos') {
+      exportarCsv('resultados_centro_costos.csv', d.centros || d || []);
+    } else if (tipo === 'esf') {
+      const filas = [...(d.activo?.corriente || []), ...(d.activo?.no_corriente || []), ...(d.pasivo?.corriente || []), ...(d.patrimonio?.cuentas || [])];
+      exportarCsv('estado_situacion_financiera.csv', filas.map((f: any) => ({ Codigo: f.codigo, Cuenta: f.nombre, Saldo: f.saldo })));
+    } else if (tipo === 'efe') {
+      exportarCsv('estado_flujos_efectivo_nic7.csv', [d.metodo_indirecto || {}, d.metodo_directo || {}, d.resumen_efectivo || {}]);
+    } else {
+      exportarCsv(`estado_${tipo}.csv`, Array.isArray(d) ? d : [d]);
     }
   }
 

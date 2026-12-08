@@ -53,6 +53,27 @@ export class ConsultasJerarquicasController {
     );
   }
 
+  @Get('balance-terceros')
+  @ApiOperation({ summary: 'Balance de prueba consolidado por tercero' })
+  async balanceTerceros(
+    @Request() req: any,
+    @Query('empresa_id') empresaIdQuery?: string,
+    @Query('fecha_inicio') fechaInicio?: string,
+    @Query('fecha_fin') fechaFin?: string,
+    @Query('prefijo_puc') prefijoPuc?: string,
+  ) {
+    const empresaId = empresaIdQuery || req.headers['x-empresa-id'] || req.user?.empresa_activa_id;
+    if (!empresaId) throw new BadRequestException('Debe especificar empresa_id.');
+    const hoy = new Date();
+    const anio = hoy.getFullYear();
+    return await this.consultasService.consultarBalancePorTerceros(
+      empresaId,
+      fechaInicio || `${anio}-01-01`,
+      fechaFin || hoy.toISOString().split('T')[0],
+      prefijoPuc,
+    );
+  }
+
   @Get(':cuentaId/terceros')
   @ApiOperation({
     summary: 'Drill-down analítico por tercero para una cuenta contable o prefijo PUC',

@@ -266,6 +266,9 @@ export class VentasService {
         reteiva,
         total_factura: totalFactura,
         costo_total_ventas: costoTotalGeneral,
+        caja_mayor_id: dto.caja_mayor_id || null,
+        turno_caja_id: dto.turno_caja_id || null,
+        monto_recibido: dto.monto_recibido ?? null,
         estado: EstadoFacturaVenta.EMITIDA,
         observaciones: dto.observaciones,
         usuario_id: usuario?.id,
@@ -459,9 +462,10 @@ export class VentasService {
           });
         }
 
-        // Débito: Cartera o Caja/Banco (Soporte medios de pago mixtos)
+        // Débito: Cartera o Caja/Banco (Soporte medios de pago mixtos y cuenta específica)
         let saldoCarteraInicial = 0;
         let esTotalmentePagado = false;
+        const pagosRegistrados: { cuentaId: string; monto: number; metodo: string }[] = [];
 
         if (dto.pagos_mixtos && dto.pagos_mixtos.length > 0) {
           const sumaPagos = dto.pagos_mixtos.reduce((acc, p) => acc + Number(p.monto), 0);
@@ -488,30 +492,44 @@ export class VentasService {
               const cuentaPago = pago.cuenta_id
                 ? await this.pucRepo.findOne({ where: { id: pago.cuenta_id, empresa_id: empresaId } })
                 : await this.buscarCuentaPuc(empresaId, codigos, ClaseCuenta.ACTIVO);
+              const cuentaFinalId = cuentaPago?.id || (await this.buscarCuentaPuc(empresaId, codigos, ClaseCuenta.ACTIVO)).id;
               lineasAsiento.push({
-                cuenta_id: cuentaPago?.id,
+                cuenta_id: cuentaFinalId,
                 tercero_id: cliente.id,
                 debito: montoPago,
                 credito: 0,
                 glosa_detalle: `Pago ${pago.medio} según ${consecutivo}`,
               });
+              pagosRegistrados.push({ cuentaId: cuentaFinalId, monto: montoPago, metodo: pago.medio });
             }
           }
           esTotalmentePagado = saldoCarteraInicial <= 0.01;
         } else {
           const esContado = dto.condicion_pago === CondicionPagoVenta.CONTADO;
-          const codigosCobro = esContado ? ['110505', '1105', '111005', '1110'] : ['130505', '1305'];
-          const cuentaCobro = await this.buscarCuentaPuc(empresaId, codigosCobro, ClaseCuenta.ACTIVO);
+          const medio = (dto.medio_pago || 'EFECTIVO').toUpperCase();
+          const codigosCobro = esContado
+            ? medio === 'EFECTIVO'
+              ? ['110505', '1105', '111005']
+              : ['111005', '1110', '110505']
+            : ['130505', '1305'];
+          const cuentaExplicita =
+            esContado && dto.cuenta_recaudo_id
+              ? await this.pucRepo.findOne({ where: { id: dto.cuenta_recaudo_id, empresa_id: empresaId } })
+              : null;
+          const cuentaCobro = cuentaExplicita || (await this.buscarCuentaPuc(empresaId, codigosCobro, ClaseCuenta.ACTIVO));
 
           lineasAsiento.push({
             cuenta_id: cuentaCobro.id,
             tercero_id: cliente.id,
             debito: totalFactura,
             credito: 0,
-            glosa_detalle: esContado ? `Ingreso de contado ${consecutivo}` : `Cartera clientes ${consecutivo}`,
+            glosa_detalle: esContado ? `Ingreso de contado (${medio}) ${consecutivo}` : `Cartera clientes ${consecutivo}`,
           });
           saldoCarteraInicial = esContado ? 0 : totalFactura;
           esTotalmentePagado = esContado;
+          if (esContado && totalFactura > 0) {
+            pagosRegistrados.push({ cuentaId: cuentaCobro.id, monto: totalFactura, metodo: medio });
+          }
         }
 
         const asientoVenta = await this.asientosService.create({
@@ -549,23 +567,36 @@ export class VentasService {
         });
         const cxcGuardada = await this.cxcRepo.save(cxc);
 
-        // Si fue de contado o pagado total, registrar el RecaudoCxc formal con su comprobante
-        if (esTotalmentePagado) {
-          const cuentaRecaudo = await this.buscarCuentaPuc(empresaId, ['110505', '1105', '111005'], ClaseCuenta.ACTIVO);
-          const recaudo = this.recaudoRepo.create({
-            empresa_id: empresaId,
-            cuenta_por_cobrar_id: cxcGuardada.id,
-            asiento_id: asientoVentaId,
-            cuenta_banco_id: cuentaRecaudo.id,
-            monto_recaudo: totalFactura,
-            fecha_recaudo: dto.fecha_emision,
-            metodo_recaudo: MetodoRecaudo.EFECTIVO,
-            referencia_transaccion: consecutivo,
-            origen_sistema: 'VENTAS_CONTADO',
-            origen_documento_id: facturaGuardada.id,
-            glosa: `Recaudo de contado de venta ${consecutivo}`,
-          });
-          await this.recaudoRepo.save(recaudo);
+        // Si recibió pagos inmediatos (contado o abono mixto), registrar Recibo(s) de Caja RC-XXXX formales
+        if (pagosRegistrados.length > 0) {
+          let seqRc = await this.recaudoRepo.count({ where: { empresa_id: empresaId } });
+          const mapMetodo = (m: string): MetodoRecaudo => {
+            if (m === 'EFECTIVO') return MetodoRecaudo.EFECTIVO;
+            if (m === 'TARJETA' || m === 'PASARELA_PAGO') return MetodoRecaudo.PASARELA_PAGO;
+            if (m === 'CONSIGNACION') return MetodoRecaudo.CONSIGNACION;
+            if (m === 'CHEQUE') return MetodoRecaudo.CHEQUE;
+            return MetodoRecaudo.TRANSFERENCIA;
+          };
+          for (const leg of pagosRegistrados) {
+            seqRc += 1;
+            const numRc = `RC-${String(seqRc).padStart(4, '0')}`;
+            const recaudo = this.recaudoRepo.create({
+              empresa_id: empresaId,
+              cuenta_por_cobrar_id: cxcGuardada.id,
+              asiento_id: asientoVentaId,
+              cuenta_banco_id: leg.cuentaId,
+              numero_recibo: numRc,
+              monto_recaudo: leg.monto,
+              fecha_recaudo: dto.fecha_emision,
+              metodo_recaudo: mapMetodo(leg.metodo),
+              referencia_transaccion: consecutivo,
+              origen_sistema: 'VENTAS_CONTADO',
+              origen_documento_id: facturaGuardada.id,
+              estado: 'APLICADO',
+              glosa: `Recibo de caja ${numRc} por venta ${consecutivo} (${leg.metodo})`,
+            });
+            await this.recaudoRepo.save(recaudo);
+          }
         }
       } catch (err: any) {
         console.warn(`[VentasService] Advertencia en contabilización de venta: ${err.message}`);
@@ -1192,6 +1223,143 @@ export class VentasService {
     } finally {
       await queryRunner.release();
     }
+  }
+
+  async obtenerReporteComercial(empresaId: string, fechaInicio?: string, fechaFin?: string) {
+    const hoy = new Date().toISOString().slice(0, 10);
+    const inicio = fechaInicio || `${hoy.slice(0, 7)}-01`;
+    const fin = fechaFin || hoy;
+
+    const facturas = await this.facturaRepo
+      .createQueryBuilder('f')
+      .leftJoinAndSelect('f.cliente', 'c')
+      .leftJoinAndSelect('f.lineas', 'l')
+      .leftJoinAndSelect('l.articulo', 'art')
+      .where('f.empresa_id = :empresaId', { empresaId })
+      .andWhere('f.estado != :anulada', { anulada: EstadoFacturaVenta.ANULADA })
+      .andWhere('f.fecha_emision >= :inicio AND f.fecha_emision <= :fin', { inicio, fin })
+      .orderBy('f.fecha_emision', 'ASC')
+      .getMany();
+
+    const notas = await this.ncRepo
+      .createQueryBuilder('nc')
+      .where('nc.empresa_id = :empresaId', { empresaId })
+      .andWhere('nc.fecha_emision >= :inicio AND nc.fecha_emision <= :fin', { inicio, fin })
+      .getMany();
+
+    let ventasBrutas = 0;
+    let descuentos = 0;
+    let ivaTotal = 0;
+    let incTotal = 0;
+    let totalFacturado = 0;
+    let costoTotal = 0;
+
+    const porMedioMap = new Map<string, { medio: string; cantidad: number; total: number }>();
+    const porTipoMap = new Map<string, { tipo: string; cantidad: number; total: number }>();
+    const porClienteMap = new Map<string, { cliente_id: string; nit: string; nombre: string; facturas: number; neto: number; total: number }>();
+    const porArticuloMap = new Map<string, { articulo_id: string; codigo: string; nombre: string; cantidad: number; venta_neta: number; costo: number; margen: number; margen_pct: number }>();
+    const porDiaMap = new Map<string, { fecha: string; facturas: number; venta_neta: number; total: number; costo: number }>();
+
+    for (const f of facturas) {
+      const sub = Number(f.subtotal || 0);
+      const desc = Number(f.total_descuentos || 0);
+      const net = Number((sub - desc).toFixed(2));
+      const iva = Number(f.total_iva || 0);
+      const inc = Number(f.total_inc || 0);
+      const tot = Number(f.total_factura || 0);
+      const cost = Number(f.costo_total_ventas || 0);
+
+      ventasBrutas += sub;
+      descuentos += desc;
+      ivaTotal += iva;
+      incTotal += inc;
+      totalFacturado += tot;
+      costoTotal += cost;
+
+      const medioKey = (f.medio_pago || 'EFECTIVO').toUpperCase();
+      const prevMedio = porMedioMap.get(medioKey) || { medio: medioKey, cantidad: 0, total: 0 };
+      prevMedio.cantidad += 1;
+      prevMedio.total = Number((prevMedio.total + tot).toFixed(2));
+      porMedioMap.set(medioKey, prevMedio);
+
+      const tipoKey = f.tipo_documento || 'FACTURA_VENTA';
+      const prevTipo = porTipoMap.get(tipoKey) || { tipo: tipoKey, cantidad: 0, total: 0 };
+      prevTipo.cantidad += 1;
+      prevTipo.total = Number((prevTipo.total + tot).toFixed(2));
+      porTipoMap.set(tipoKey, prevTipo);
+
+      const cliKey = f.cliente_id;
+      const prevCli = porClienteMap.get(cliKey) || {
+        cliente_id: cliKey,
+        nit: f.cliente?.numero_identificacion || '',
+        nombre: f.cliente?.razon_social || f.cliente?.nombre_completo || 'Cliente',
+        facturas: 0,
+        neto: 0,
+        total: 0,
+      };
+      prevCli.facturas += 1;
+      prevCli.neto = Number((prevCli.neto + net).toFixed(2));
+      prevCli.total = Number((prevCli.total + tot).toFixed(2));
+      porClienteMap.set(cliKey, prevCli);
+
+      const diaKey = String(f.fecha_emision).slice(0, 10);
+      const prevDia = porDiaMap.get(diaKey) || { fecha: diaKey, facturas: 0, venta_neta: 0, total: 0, costo: 0 };
+      prevDia.facturas += 1;
+      prevDia.venta_neta = Number((prevDia.venta_neta + net).toFixed(2));
+      prevDia.total = Number((prevDia.total + tot).toFixed(2));
+      prevDia.costo = Number((prevDia.costo + cost).toFixed(2));
+      porDiaMap.set(diaKey, prevDia);
+
+      for (const l of f.lineas || []) {
+        const artKey = l.articulo_id;
+        const lineaVenta = Number(l.subtotal || 0) - Number(l.monto_descuento || 0);
+        const lineaCosto = Number(l.costo_total || 0);
+        const prevArt = porArticuloMap.get(artKey) || {
+          articulo_id: artKey,
+          codigo: l.articulo?.codigo || '',
+          nombre: l.articulo?.nombre || 'Artículo',
+          cantidad: 0,
+          venta_neta: 0,
+          costo: 0,
+          margen: 0,
+          margen_pct: 0,
+        };
+        prevArt.cantidad = Number((prevArt.cantidad + Number(l.cantidad || 0)).toFixed(2));
+        prevArt.venta_neta = Number((prevArt.venta_neta + lineaVenta).toFixed(2));
+        prevArt.costo = Number((prevArt.costo + lineaCosto).toFixed(2));
+        prevArt.margen = Number((prevArt.venta_neta - prevArt.costo).toFixed(2));
+        prevArt.margen_pct = prevArt.venta_neta > 0 ? Number(((prevArt.margen / prevArt.venta_neta) * 100).toFixed(2)) : 0;
+        porArticuloMap.set(artKey, prevArt);
+      }
+    }
+
+    const totalNotasCredito = Number(notas.reduce((s, n) => s + Number(n.total_nota || 0), 0).toFixed(2));
+    const ventasNetas = Number((ventasBrutas - descuentos).toFixed(2));
+    const margenBruto = Number((ventasNetas - costoTotal).toFixed(2));
+    const margenPct = ventasNetas > 0 ? Number(((margenBruto / ventasNetas) * 100).toFixed(2)) : 0;
+
+    return {
+      fecha_inicio: inicio,
+      fecha_fin: fin,
+      kpis: {
+        cantidad_facturas: facturas.length,
+        ventas_brutas: Number(ventasBrutas.toFixed(2)),
+        descuentos: Number(descuentos.toFixed(2)),
+        ventas_netas: ventasNetas,
+        iva_generado: Number(ivaTotal.toFixed(2)),
+        inc_generado: Number(incTotal.toFixed(2)),
+        total_facturado: Number(totalFacturado.toFixed(2)),
+        notas_credito_total: totalNotasCredito,
+        costo_ventas: Number(costoTotal.toFixed(2)),
+        margen_bruto: margenBruto,
+        margen_pct: margenPct,
+      },
+      por_medio_pago: Array.from(porMedioMap.values()),
+      por_tipo_documento: Array.from(porTipoMap.values()),
+      top_clientes: Array.from(porClienteMap.values()).sort((a, b) => b.total - a.total),
+      por_articulo: Array.from(porArticuloMap.values()).sort((a, b) => b.venta_neta - a.venta_neta),
+      por_dia: Array.from(porDiaMap.values()),
+    };
   }
 
   private async buscarCuentaPuc(

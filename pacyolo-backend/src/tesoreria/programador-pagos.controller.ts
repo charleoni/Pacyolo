@@ -6,6 +6,7 @@ import {
   Delete,
   Body,
   Param,
+  Query,
   ParseUUIDPipe,
   Request,
   UseGuards,
@@ -40,6 +41,20 @@ export class ProgramadorPagosController {
   @ApiOperation({ summary: 'Agenda unificada de obligaciones por vencer vs liquidez disponible en bancos' })
   async obtenerAgenda(@Request() req: any) {
     return await this.programadorService.obtenerAgendaPagos(this.resolverEmpresaId(req));
+  }
+
+  @Get('flujo-caja-proyectado')
+  @ApiOperation({ summary: 'Flujo de caja proyectado 360 (CxC vs Pasivos/Nómina/Créditos) y flujo diario real 1105/1110' })
+  async flujoCajaProyectado(
+    @Request() req: any,
+    @Query('fecha_inicio') fechaInicio?: string,
+    @Query('fecha_fin') fechaFin?: string,
+  ) {
+    return await this.programadorService.obtenerFlujoCajaProyectado360(
+      this.resolverEmpresaId(req),
+      fechaInicio,
+      fechaFin,
+    );
   }
 
   // ---- Compromisos Recurrentes ----

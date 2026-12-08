@@ -2,6 +2,7 @@ import {
   Injectable,
   NotFoundException,
   BadRequestException,
+  Optional,
 } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { Repository, DataSource, Like } from 'typeorm';
@@ -10,12 +11,13 @@ import {
   EstadoCuentaPorCobrar,
 } from './entities/cuenta-por-cobrar.entity.js';
 import { RecaudoCxc } from './entities/recaudo-cxc.entity.js';
+import { AnticipoCliente } from './entities/anticipo-cliente.entity.js';
 import { Tercero } from '../terceros/entities/tercero.entity.js';
 import { PucCuenta, ClaseCuenta } from '../puc/entities/puc.entity.js';
 import { AsientosService } from '../asientos/asientos.service.js';
 import { AuditoriaService } from '../auditoria/auditoria.service.js';
 import { TipoComprobante } from '../asientos/entities/asiento.entity.js';
-import { RegistrarRecaudoDto } from './dto/cxc.dto.js';
+import { RegistrarRecaudoDto, CreateAnticipoClienteDto, CruzarAnticipoCxcDto } from './dto/cxc.dto.js';
 
 @Injectable()
 export class CxcService {
@@ -31,6 +33,9 @@ export class CxcService {
     private readonly asientosService: AsientosService,
     private readonly auditoriaService: AuditoriaService,
     private readonly dataSource: DataSource,
+    @Optional()
+    @InjectRepository(AnticipoCliente)
+    private readonly anticipoRepo?: Repository<AnticipoCliente>,
   ) {}
 
   async listarCartera(
@@ -175,20 +180,25 @@ export class CxcService {
       lineas: lineasAsiento,
     });
 
-    // 2. Registrar el Recaudo
+    // 2. Registrar el Recaudo con consecutivo oficial RC-XXXX
+    const seqRc = (await this.recaudoRepo.count({ where: { empresa_id: empresaId } })) + 1;
+    const numeroRecibo = `RC-${String(seqRc).padStart(4, '0')}`;
+
     const recaudo = this.recaudoRepo.create({
       empresa_id: empresaId,
       cuenta_por_cobrar_id: cxc.id,
       asiento_id: asiento.id,
       cuenta_banco_id: cuentaBanco.id,
+      numero_recibo: numeroRecibo,
       monto_recaudo: monto,
       descuento_pronto_pago: descuento,
       fecha_recaudo: dto.fecha_recaudo,
       metodo_recaudo: dto.metodo_recaudo,
-      referencia_transaccion: dto.referencia_transaccion || `ING-${cxc.numero_factura}`,
+      referencia_transaccion: dto.referencia_transaccion || numeroRecibo,
       origen_sistema: 'CXC_PACYOLO',
       origen_documento_id: cxc.id,
-      glosa: dto.glosa || `Recaudo factura ${cxc.numero_factura}`,
+      estado: 'APLICADO',
+      glosa: dto.glosa || `Recibo de caja ${numeroRecibo} - factura ${cxc.numero_factura}`,
     });
     const recaudoGuardado = await this.recaudoRepo.save(recaudo);
 
@@ -222,6 +232,23 @@ export class CxcService {
     }
 
     return recaudoGuardado;
+  }
+
+  async listarTodosRecaudos(empresaId: string, fechaInicio?: string, fechaFin?: string): Promise<RecaudoCxc[]> {
+    const qb = this.recaudoRepo
+      .createQueryBuilder('r')
+      .leftJoinAndSelect('r.cuenta_por_cobrar', 'cxc')
+      .leftJoinAndSelect('cxc.tercero', 't')
+      .leftJoinAndSelect('r.cuenta_banco', 'cb')
+      .leftJoinAndSelect('r.asiento', 'a')
+      .leftJoinAndSelect('a.lineas', 'al')
+      .leftJoinAndSelect('al.cuenta', 'alc')
+      .where('r.empresa_id = :empresaId', { empresaId });
+
+    if (fechaInicio) qb.andWhere('r.fecha_recaudo >= :fechaInicio', { fechaInicio });
+    if (fechaFin) qb.andWhere('r.fecha_recaudo <= :fechaFin', { fechaFin });
+
+    return await qb.orderBy('r.fecha_recaudo', 'DESC').addOrderBy('r.created_at', 'DESC').getMany();
   }
 
   async listarRecaudosPorFactura(empresaId: string, cxcId: string): Promise<RecaudoCxc[]> {
@@ -484,6 +511,180 @@ export class CxcService {
       },
       clientes: filas,
     };
+  }
+
+  // =========================================================================
+  // ANTICIPOS DE CLIENTES (PUC 280505) & CRUCE CONTRA CARTERA CXC
+  // =========================================================================
+
+  async listarAnticipos(empresaId: string): Promise<AnticipoCliente[]> {
+    if (!this.anticipoRepo) return [];
+    return await this.anticipoRepo.find({
+      where: { empresa_id: empresaId },
+      relations: { tercero: true, cuenta_banco: true, cuenta_anticipo: true, asiento_ingreso: true },
+      order: { created_at: 'DESC' },
+    });
+  }
+
+  async crearAnticipoCliente(empresaId: string, dto: CreateAnticipoClienteDto, usuario?: any): Promise<AnticipoCliente> {
+    if (!this.anticipoRepo) throw new BadRequestException('Módulo de anticipos de clientes no inicializado.');
+    const tercero = await this.terceroRepo.findOne({ where: { id: dto.tercero_id, empresa_id: empresaId } });
+    if (!tercero) throw new NotFoundException('El cliente seleccionado no existe en esta empresa.');
+
+    const ctaBanco = await this.pucRepo.findOne({ where: { id: dto.cuenta_banco_id, empresa_id: empresaId, permite_movimiento: true } });
+    if (!ctaBanco) throw new BadRequestException('La cuenta de Caja/Banco receptora no es auxiliar válida.');
+
+    const ctaAnticipo = dto.cuenta_anticipo_id
+      ? await this.pucRepo.findOne({ where: { id: dto.cuenta_anticipo_id, empresa_id: empresaId, permite_movimiento: true } })
+      : await this.buscarCuentaPuc(empresaId, ['280505', '2805', '28'], ClaseCuenta.PASIVO);
+    if (!ctaAnticipo) throw new BadRequestException('No se encontró cuenta PUC auxiliar 280505 de Anticipos de Clientes.');
+
+    const seq = (await this.anticipoRepo.count({ where: { empresa_id: empresaId } })) + 1;
+    const numeroAnticipo = `ANC-${String(seq).padStart(4, '0')}`;
+
+    const asiento = await this.asientosService.create({
+      empresa_id: empresaId,
+      tipo_comprobante: TipoComprobante.ING,
+      fecha_contable: dto.fecha_anticipo,
+      glosa_general: `Anticipo recibido de cliente ${numeroAnticipo} - ${tercero.razon_social || tercero.nombre_completo}`,
+      origen_sistema: 'CXC',
+      origen_documento_tipo: 'ANTICIPO_CLIENTE',
+      origen_documento_id: `ANC-${empresaId}-${seq}`,
+      created_by: usuario?.id || usuario?.sub,
+      lineas: [
+        {
+          cuenta_id: ctaBanco.id,
+          tercero_id: tercero.id,
+          debito: Number(dto.monto),
+          credito: 0,
+          glosa_detalle: `Ingreso anticipo ${numeroAnticipo}`,
+          documento_referencia: dto.referencia_pago || numeroAnticipo,
+        },
+        {
+          cuenta_id: ctaAnticipo.id,
+          tercero_id: tercero.id,
+          debito: 0,
+          credito: Number(dto.monto),
+          glosa_detalle: `Anticipo recibido de cliente ${numeroAnticipo}`,
+          documento_referencia: dto.referencia_pago || numeroAnticipo,
+        },
+      ],
+    });
+
+    const entity = this.anticipoRepo.create({
+      empresa_id: empresaId,
+      numero_anticipo: numeroAnticipo,
+      tercero_id: tercero.id,
+      cuenta_banco_id: ctaBanco.id,
+      cuenta_anticipo_id: ctaAnticipo.id,
+      asiento_ingreso_id: asiento.id,
+      fecha_anticipo: dto.fecha_anticipo,
+      monto_original: Number(dto.monto),
+      saldo_disponible: Number(dto.monto),
+      referencia_pago: dto.referencia_pago || null,
+      observaciones: dto.observaciones || null,
+      estado: 'DISPONIBLE',
+      creado_por_id: usuario?.id || usuario?.sub || null,
+    });
+    const guardado = await this.anticipoRepo.save(entity);
+
+    try {
+      await this.auditoriaService.registrarLog({
+        empresa_id: empresaId,
+        usuario_id: usuario?.id,
+        usuario_email: usuario?.email || 'sistema',
+        accion: 'CREAR_ANTICIPO_CLIENTE',
+        modulo: 'CXC',
+        entidad_id: guardado.id,
+        datos_nuevos: { numero_anticipo: numeroAnticipo, monto: dto.monto, cliente: tercero.nombre_completo },
+      });
+    } catch {
+      // ignore
+    }
+    return guardado;
+  }
+
+  async cruzarAnticipoConCxc(empresaId: string, anticipoId: string, dto: CruzarAnticipoCxcDto, usuario?: any) {
+    if (!this.anticipoRepo) throw new BadRequestException('Módulo de anticipos no disponible.');
+    const anticipo = await this.anticipoRepo.findOne({ where: { id: anticipoId, empresa_id: empresaId }, relations: { tercero: true } });
+    if (!anticipo) throw new NotFoundException('Anticipo de cliente no encontrado.');
+    if (anticipo.estado === 'ANULADO' || Number(anticipo.saldo_disponible) <= 0) {
+      throw new BadRequestException('El anticipo no tiene saldo disponible para cruzar.');
+    }
+
+    const cxc = await this.cxcRepo.findOne({ where: { id: dto.cuenta_por_cobrar_id, empresa_id: empresaId }, relations: { tercero: true } });
+    if (!cxc) throw new NotFoundException('Factura CxC no encontrada.');
+    if (cxc.tercero_id !== anticipo.tercero_id) {
+      throw new BadRequestException('El anticipo y la factura CxC deben pertenecer al mismo cliente.');
+    }
+    if (cxc.estado === EstadoCuentaPorCobrar.ANULADA || Number(cxc.saldo_pendiente) <= 0) {
+      throw new BadRequestException('La factura CxC no tiene saldo pendiente por cruzar.');
+    }
+
+    const monto = Number(Number(dto.monto_aplicar).toFixed(2));
+    if (monto > Number(anticipo.saldo_disponible) + 0.01) {
+      throw new BadRequestException('El monto excede el saldo disponible del anticipo.');
+    }
+    if (monto > Number(cxc.saldo_pendiente) + 0.01) {
+      throw new BadRequestException('El monto excede el saldo pendiente de la factura CxC.');
+    }
+
+    await this.asientosService.create({
+      empresa_id: empresaId,
+      tipo_comprobante: TipoComprobante.AJU,
+      fecha_contable: dto.fecha_cruce,
+      glosa_general: `Cruce Anticipo Cliente ${anticipo.numero_anticipo} vs Factura ${cxc.numero_factura}`,
+      origen_sistema: 'CXC',
+      origen_documento_tipo: 'CRUCE_ANTICIPO_CXC',
+      origen_documento_id: `CRU-CXC-${anticipo.id}-${cxc.id}-${Date.now()}`,
+      created_by: usuario?.id || usuario?.sub,
+      lineas: [
+        {
+          cuenta_id: anticipo.cuenta_anticipo_id,
+          tercero_id: anticipo.tercero_id,
+          debito: monto,
+          credito: 0,
+          glosa_detalle: `Aplicación anticipo ${anticipo.numero_anticipo}`,
+          documento_referencia: cxc.numero_factura,
+        },
+        {
+          cuenta_id: cxc.cuenta_activo_id,
+          tercero_id: cxc.tercero_id,
+          debito: 0,
+          credito: monto,
+          glosa_detalle: `Abono cartera Fac ${cxc.numero_factura} por anticipo`,
+          documento_referencia: anticipo.numero_anticipo,
+        },
+      ],
+    });
+
+    anticipo.saldo_disponible = Math.max(0, Number((Number(anticipo.saldo_disponible) - monto).toFixed(2)));
+    anticipo.estado = anticipo.saldo_disponible === 0 ? 'APLICADO_TOTAL' : 'APLICADO_PARCIAL';
+    await this.anticipoRepo.save(anticipo);
+
+    cxc.saldo_pendiente = Math.max(0, Number((Number(cxc.saldo_pendiente) - monto).toFixed(2)));
+    cxc.estado = cxc.saldo_pendiente <= 0.01 ? EstadoCuentaPorCobrar.COBRADA_TOTAL : EstadoCuentaPorCobrar.COBRADA_PARCIAL;
+    await this.cxcRepo.save(cxc);
+
+    return { anticipo, cuenta_por_cobrar: cxc, monto_cruzado: monto };
+  }
+
+  async anularAnticipoCliente(empresaId: string, id: string, motivo: string, usuario?: any): Promise<AnticipoCliente> {
+    if (!this.anticipoRepo) throw new BadRequestException('Módulo de anticipos no disponible.');
+    const ant = await this.anticipoRepo.findOne({ where: { id, empresa_id: empresaId } });
+    if (!ant) throw new NotFoundException('Anticipo no encontrado.');
+    if (ant.estado === 'ANULADO') throw new BadRequestException('El anticipo ya está anulado.');
+    if (Number(ant.saldo_disponible) < Number(ant.monto_original) - 0.01) {
+      throw new BadRequestException(
+        'Bloqueo LIFO (Pilar 5): No es posible anular un anticipo que ya fue aplicado parcial o totalmente contra facturas.',
+      );
+    }
+    if (ant.asiento_ingreso_id) {
+      await this.asientosService.anular(ant.asiento_ingreso_id, motivo, usuario?.id, true);
+    }
+    ant.saldo_disponible = 0;
+    ant.estado = 'ANULADO';
+    return await this.anticipoRepo.save(ant);
   }
 
   private async buscarCuentaPuc(

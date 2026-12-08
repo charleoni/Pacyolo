@@ -2,6 +2,7 @@ import { Component, OnInit, inject, signal, computed } from '@angular/core';
 import { CommonModule } from '@angular/common';
 import { FormsModule } from '@angular/forms';
 import { HttpClient } from '@angular/common/http';
+import { ActivatedRoute } from '@angular/router';
 import { CxcService, CuentaPorCobrarItem, RecaudoCxcItem } from '../../../core/services/cxc.service';
 import { ParametrosService } from '../../../core/services/parametros.service';
 import { AuthService } from '../../../core/services/auth.service';
@@ -10,6 +11,7 @@ import { TerceroLookupModalComponent, TerceroItem } from '../../../shared/compon
 import { PucLookupModalComponent, CuentaPucLookupItem } from '../../../shared/components/puc-lookup-modal.component';
 import { TablePaginationComponent } from '../../../shared/components/table-pagination.component';
 import { ComprobanteImpresionModalComponent } from '../../../shared/components/comprobante-impresion-modal.component';
+import { exportarCsv } from '../../../core/utils/export.util';
 
 @Component({
   selector: 'app-cxc-admin',
@@ -20,6 +22,7 @@ import { ComprobanteImpresionModalComponent } from '../../../shared/components/c
     TerceroLookupModalComponent,
     PucLookupModalComponent,
     TablePaginationComponent,
+    ComprobanteImpresionModalComponent,
   ],
   template: `
     <div class="space-y-6">
@@ -38,7 +41,7 @@ import { ComprobanteImpresionModalComponent } from '../../../shared/components/c
         </div>
 
         <!-- Pestañas de Navegación -->
-        <div class="flex items-center gap-1.5 bg-slate-950 p-1.5 rounded-xl border border-slate-800 text-xs">
+        <div class="flex flex-wrap items-center gap-1.5 bg-slate-950 p-1.5 rounded-xl border border-slate-800 text-xs">
           <button
             type="button"
             (click)="cambiarPestana('CARTERA')"
@@ -46,6 +49,22 @@ import { ComprobanteImpresionModalComponent } from '../../../shared/components/c
             class="px-3 py-1.5 rounded-lg transition cursor-pointer"
           >
             💰 Cartera Abierta
+          </button>
+          <button
+            type="button"
+            (click)="cambiarPestana('RECIBOS')"
+            [class]="pestanaActiva() === 'RECIBOS' ? 'bg-indigo-600 text-white font-bold' : 'text-slate-400 hover:text-white'"
+            class="px-3 py-1.5 rounded-lg transition cursor-pointer"
+          >
+            🧾 Recibos (RC)
+          </button>
+          <button
+            type="button"
+            (click)="cambiarPestana('ANTICIPOS')"
+            [class]="pestanaActiva() === 'ANTICIPOS' ? 'bg-indigo-600 text-white font-bold' : 'text-slate-400 hover:text-white'"
+            class="px-3 py-1.5 rounded-lg transition cursor-pointer"
+          >
+            💵 Anticipos 2805
           </button>
           <button
             type="button"
@@ -119,7 +138,7 @@ import { ComprobanteImpresionModalComponent } from '../../../shared/components/c
               />
             </div>
 
-            <!-- Filtro de Estado -->
+            <!-- Filtro de Estado + Exportación CSV -->
             <div class="flex items-center gap-2">
               <span class="text-xs text-slate-400">Estado:</span>
               <select
@@ -132,6 +151,13 @@ import { ComprobanteImpresionModalComponent } from '../../../shared/components/c
                 <option value="COBRADA_PARCIAL">Cobrada Parcial</option>
                 <option value="COBRADA_TOTAL">Cobrada Total</option>
               </select>
+              <button
+                type="button"
+                (click)="exportarCarteraCsv()"
+                class="px-3 py-1.5 bg-emerald-600/20 hover:bg-emerald-600/30 text-emerald-300 border border-emerald-500/30 rounded-xl text-xs font-bold cursor-pointer"
+              >
+                📥 Exportar CSV
+              </button>
             </div>
           </div>
 
@@ -408,14 +434,24 @@ import { ComprobanteImpresionModalComponent } from '../../../shared/components/c
               <h2 class="text-base font-bold text-white">Matriz de Antigüedad de Cartera por Edades (NIIF 9)</h2>
               <p class="text-xs text-slate-400">Distribución de saldos vencidos en franjas de 30 días para análisis de riesgo crediticio.</p>
             </div>
-            <button
-              type="button"
-              (click)="imprimirMatriz()"
-              class="px-3 py-1.5 bg-slate-800 hover:bg-slate-700 text-slate-200 rounded-xl text-xs font-bold transition cursor-pointer flex items-center gap-1.5"
-            >
-              <span>🖨️</span>
-              <span>Imprimir Matriz</span>
-            </button>
+            <div class="flex items-center gap-2">
+              <button
+                type="button"
+                (click)="exportarMatrizEdadesCsv()"
+                class="px-3 py-1.5 bg-emerald-600/20 hover:bg-emerald-600/30 text-emerald-300 border border-emerald-500/30 rounded-xl text-xs font-bold transition cursor-pointer flex items-center gap-1.5"
+              >
+                <span>📥</span>
+                <span>Exportar CSV</span>
+              </button>
+              <button
+                type="button"
+                (click)="imprimirMatriz()"
+                class="px-3 py-1.5 bg-slate-800 hover:bg-slate-700 text-slate-200 rounded-xl text-xs font-bold transition cursor-pointer flex items-center gap-1.5"
+              >
+                <span>🖨️</span>
+                <span>Imprimir Matriz</span>
+              </button>
+            </div>
           </div>
 
           <!-- Totales en Franjas Horizontales -->
@@ -480,6 +516,185 @@ import { ComprobanteImpresionModalComponent } from '../../../shared/components/c
               </table>
             </div>
           }
+        </div>
+      }
+
+      <!-- PESTAÑA 5: RECIBOS DE CAJA (RC-XXXX) -->
+      @if (pestanaActiva() === 'RECIBOS') {
+        <div class="bg-slate-900 border border-slate-800 rounded-2xl p-6 shadow-xl space-y-4">
+          <div class="flex flex-wrap items-center justify-between gap-3 border-b border-slate-800 pb-4">
+            <div>
+              <h2 class="text-base font-bold text-white">🧾 Recibos de Caja Oficiales (RC-XXXX)</h2>
+              <p class="text-xs text-slate-400">Historial global de recaudos en caja y bancos con impresión membretada y anulación auditada.</p>
+            </div>
+            <div class="flex items-center gap-2">
+              <input
+                type="text"
+                [(ngModel)]="filtroRecibos"
+                placeholder="Buscar RC, factura, cliente..."
+                class="bg-slate-950 border border-slate-800 rounded-xl px-3 py-1.5 text-xs text-white"
+              />
+              <button
+                type="button"
+                (click)="exportarRecibosCsv()"
+                class="px-3 py-1.5 bg-emerald-600/20 hover:bg-emerald-600/30 text-emerald-300 border border-emerald-500/30 rounded-xl text-xs font-bold cursor-pointer"
+              >
+                📥 CSV
+              </button>
+              <button type="button" (click)="cargarTodosRecaudos()" class="px-3 py-1.5 bg-slate-800 hover:bg-slate-700 text-white rounded-xl text-xs cursor-pointer">
+                🔄 Actualizar
+              </button>
+            </div>
+          </div>
+
+          <div class="overflow-x-auto border border-slate-800/80 rounded-xl">
+            <table class="w-full text-left border-collapse text-xs">
+              <thead class="bg-slate-950 text-slate-400 border-b border-slate-800 text-[10px] uppercase font-bold">
+                <tr>
+                  <th class="p-3">Recibo / Ref</th>
+                  <th class="p-3">Fecha</th>
+                  <th class="p-3">Factura</th>
+                  <th class="p-3">Cliente</th>
+                  <th class="p-3">Método</th>
+                  <th class="p-3">Cuenta Destino</th>
+                  <th class="p-3 text-right">Monto Recaudado</th>
+                  <th class="p-3 text-center">Estado</th>
+                  <th class="p-3 text-center">Acciones</th>
+                </tr>
+              </thead>
+              <tbody class="divide-y divide-slate-800/60">
+                @for (r of recaudosFiltrados(); track r.id) {
+                  <tr class="hover:bg-slate-800/30">
+                    <td class="p-3 font-mono font-bold text-indigo-300">{{ r.numero_recibo || r.referencia_transaccion || 'RC' }}</td>
+                    <td class="p-3 font-mono text-slate-300">{{ r.fecha_recaudo }}</td>
+                    <td class="p-3 font-mono text-cyan-300">{{ r.cuenta_por_cobrar?.numero_factura || '-' }}</td>
+                    <td class="p-3 text-white">{{ r.cuenta_por_cobrar?.tercero?.razon_social || r.cuenta_por_cobrar?.tercero?.nombre_completo || '-' }}</td>
+                    <td class="p-3 text-slate-300">{{ r.metodo_recaudo }}</td>
+                    <td class="p-3 font-mono text-slate-400">{{ r.cuenta_banco?.codigo }} {{ r.cuenta_banco?.nombre }}</td>
+                    <td class="p-3 text-right font-mono font-bold text-emerald-400">\${{ Number(r.monto_recaudo || 0).toLocaleString('es-CO', { minimumFractionDigits: 2 }) }}</td>
+                    <td class="p-3 text-center">
+                      <span class="px-2 py-0.5 rounded text-[10px] font-bold" [class]="r.estado === 'ANULADO' ? 'bg-rose-500/20 text-rose-300' : 'bg-emerald-500/20 text-emerald-300'">
+                        {{ r.estado || 'ACTIVO' }}
+                      </span>
+                    </td>
+                    <td class="p-3 text-center">
+                      <div class="flex items-center justify-center gap-1.5">
+                        <button type="button" (click)="imprimirRecibo(r)" class="px-2 py-1 bg-indigo-600/20 hover:bg-indigo-600/40 text-indigo-300 rounded-lg font-semibold cursor-pointer">
+                          🖨️ Recibo
+                        </button>
+                        @if (r.estado !== 'ANULADO') {
+                          <button type="button" (click)="anularRecaudo(r)" class="px-2 py-1 bg-rose-600/20 hover:bg-rose-600/40 text-rose-300 rounded-lg font-semibold cursor-pointer">
+                            ✕ Anular
+                          </button>
+                        }
+                      </div>
+                    </td>
+                  </tr>
+                } @empty {
+                  <tr><td colspan="9" class="p-8 text-center text-slate-500">Sin recibos de caja registrados.</td></tr>
+                }
+              </tbody>
+            </table>
+          </div>
+        </div>
+      }
+
+      <!-- PESTAÑA 6: ANTICIPOS DE CLIENTES (PUC 280505) -->
+      @if (pestanaActiva() === 'ANTICIPOS') {
+        <div class="grid grid-cols-1 lg:grid-cols-3 gap-5">
+          <div class="bg-slate-900 border border-slate-800 rounded-2xl p-5 space-y-3 text-xs">
+            <h3 class="text-sm font-bold text-white">💰 Recibir Anticipo de Cliente (280505)</h3>
+            <p class="text-[11px] text-slate-400">Ingresa el dinero a Caja o Bancos acreditando Pasivo por Anticipo de Clientes.</p>
+
+            <div>
+              <label class="block text-slate-400 mb-1">Cliente *</label>
+              <button type="button" (click)="abrirLookupTercero('ANTICIPO')" class="w-full text-left bg-slate-950 border border-slate-700 rounded-xl px-3 py-2 text-white cursor-pointer">
+                {{ clienteAnticipo() ? (clienteAnticipo()!.numero_identificacion + ' - ' + (clienteAnticipo()!.razon_social || clienteAnticipo()!.nombre_completo)) : '🔍 Seleccionar Cliente...' }}
+              </button>
+            </div>
+            <div>
+              <label class="block text-slate-400 mb-1">Cuenta Caja/Banco Destino (1105/1110) *</label>
+              <button type="button" (click)="abrirLookupPuc('ANTICIPO')" class="w-full text-left bg-slate-950 border border-slate-700 rounded-xl px-3 py-2 text-white cursor-pointer font-mono">
+                {{ cuentaAnticipo() ? (cuentaAnticipo()!.codigo + ' - ' + cuentaAnticipo()!.nombre) : '🔍 Seleccionar Cuenta Caja/Banco...' }}
+              </button>
+            </div>
+            <div class="grid grid-cols-2 gap-2">
+              <div>
+                <label class="block text-slate-400 mb-1">Fecha *</label>
+                <input type="date" [(ngModel)]="anticipoForm.fecha_anticipo" class="w-full bg-slate-950 border border-slate-700 rounded-xl px-3 py-2 text-white" />
+              </div>
+              <div>
+                <label class="block text-slate-400 mb-1">Monto *</label>
+                <input type="number" min="1" [(ngModel)]="anticipoForm.monto_original" class="w-full bg-slate-950 border border-slate-700 rounded-xl px-3 py-2 text-emerald-400 font-mono font-bold" />
+              </div>
+            </div>
+            <div class="grid grid-cols-2 gap-2">
+              <div>
+                <label class="block text-slate-400 mb-1">Método</label>
+                <select [(ngModel)]="anticipoForm.metodo_pago" class="w-full bg-slate-950 border border-slate-700 rounded-xl px-3 py-2 text-white">
+                  <option value="TRANSFERENCIA">TRANSFERENCIA</option>
+                  <option value="EFECTIVO">EFECTIVO</option>
+                  <option value="TARJETA">TARJETA</option>
+                  <option value="CHEQUE">CHEQUE</option>
+                </select>
+              </div>
+              <div>
+                <label class="block text-slate-400 mb-1">Referencia</label>
+                <input type="text" [(ngModel)]="anticipoForm.referencia" class="w-full bg-slate-950 border border-slate-700 rounded-xl px-3 py-2 text-white" />
+              </div>
+            </div>
+            <input type="text" [(ngModel)]="anticipoForm.observaciones" placeholder="Concepto u observaciones" class="w-full bg-slate-950 border border-slate-700 rounded-xl px-3 py-2 text-white" />
+            <button type="button" (click)="crearAnticipo()" [disabled]="guardandoAnticipo()" class="w-full py-2.5 bg-emerald-600 hover:bg-emerald-500 text-white rounded-xl font-bold cursor-pointer">
+              ✅ Registrar & Contabilizar Anticipo
+            </button>
+          </div>
+
+          <div class="lg:col-span-2 bg-slate-900 border border-slate-800 rounded-2xl p-5 overflow-x-auto">
+            <h3 class="text-sm font-bold text-white mb-3">Listado de Anticipos de Clientes</h3>
+            <table class="w-full text-left border-collapse text-xs">
+              <thead class="bg-slate-950 text-slate-400 text-[10px] uppercase border-b border-slate-800">
+                <tr>
+                  <th class="p-2.5">Consecutivo</th>
+                  <th class="p-2.5">Fecha</th>
+                  <th class="p-2.5">Cliente</th>
+                  <th class="p-2.5 text-right">Original</th>
+                  <th class="p-2.5 text-right">Disponible</th>
+                  <th class="p-2.5 text-center">Estado</th>
+                  <th class="p-2.5 text-center">Acciones</th>
+                </tr>
+              </thead>
+              <tbody class="divide-y divide-slate-800/60">
+                @for (a of anticipos(); track a.id) {
+                  <tr class="hover:bg-slate-800/30">
+                    <td class="p-2.5 font-mono font-bold text-indigo-300">{{ a.consecutivo }}</td>
+                    <td class="p-2.5 font-mono text-slate-300">{{ a.fecha_anticipo }}</td>
+                    <td class="p-2.5 text-white">{{ a.tercero?.razon_social || a.tercero?.nombre_completo }}</td>
+                    <td class="p-2.5 text-right font-mono text-slate-300">\${{ Number(a.monto_original || 0).toLocaleString('es-CO') }}</td>
+                    <td class="p-2.5 text-right font-mono font-bold text-emerald-400">\${{ Number(a.saldo_disponible || 0).toLocaleString('es-CO') }}</td>
+                    <td class="p-2.5 text-center">
+                      <span class="px-2 py-0.5 rounded text-[10px] font-bold bg-slate-800 text-slate-200">{{ a.estado }}</span>
+                    </td>
+                    <td class="p-2.5 text-center">
+                      <div class="flex items-center justify-center gap-1.5">
+                        @if (Number(a.saldo_disponible) > 0.01 && a.estado !== 'ANULADO') {
+                          <button type="button" (click)="abrirCruceAnticipo(a)" class="px-2 py-1 bg-cyan-600/20 text-cyan-300 rounded-lg font-semibold cursor-pointer">
+                            🔗 Cruzar CxC
+                          </button>
+                        }
+                        @if (a.estado !== 'ANULADO' && Number(a.saldo_disponible) >= Number(a.monto_original) - 0.01) {
+                          <button type="button" (click)="anularAnticipo(a)" class="px-2 py-1 bg-rose-600/20 text-rose-300 rounded-lg font-semibold cursor-pointer">
+                            ✕ Anular
+                          </button>
+                        }
+                      </div>
+                    </td>
+                  </tr>
+                } @empty {
+                  <tr><td colspan="7" class="p-8 text-center text-slate-500">Sin anticipos registrados.</td></tr>
+                }
+              </tbody>
+            </table>
+          </div>
         </div>
       }
     </div>
@@ -687,31 +902,67 @@ import { ComprobanteImpresionModalComponent } from '../../../shared/components/c
       </div>
     }
 
+    <!-- MODAL CRUZAR ANTICIPO CON CXC -->
+    @if (modalCruceAnticipoVisible() && anticipoParaCruzar()) {
+      <div class="fixed inset-0 bg-slate-950/85 backdrop-blur-sm z-50 flex items-center justify-center p-4">
+        <div class="bg-slate-900 border border-slate-800 rounded-2xl w-full max-w-lg p-5 space-y-4 text-xs">
+          <div class="flex justify-between items-center border-b border-slate-800 pb-3">
+            <h3 class="font-bold text-white">🔗 Cruzar Anticipo {{ anticipoParaCruzar()?.consecutivo }} contra Factura CxC</h3>
+            <button type="button" (click)="modalCruceAnticipoVisible.set(false)" class="text-slate-400 hover:text-white cursor-pointer">✕</button>
+          </div>
+          <div>
+            <label class="block text-slate-400 mb-1">Factura CxC con Saldo *</label>
+            <select [(ngModel)]="cxcParaCruceId" class="w-full bg-slate-950 border border-slate-700 rounded-xl px-3 py-2 text-white">
+              <option value="">-- Seleccionar Factura --</option>
+              @for (c of cxcDisponiblesCruce(); track c.id) {
+                <option [value]="c.id">{{ c.numero_factura }} (Saldo: \${{ Number(c.saldo_pendiente).toLocaleString('es-CO') }})</option>
+              }
+            </select>
+          </div>
+          <div>
+            <label class="block text-slate-400 mb-1">Monto a Aplicar (Máx disponible: \${{ Number(anticipoParaCruzar()?.saldo_disponible || 0).toLocaleString('es-CO') }})</label>
+            <input type="number" min="0.01" [(ngModel)]="montoCruceAnticipo" class="w-full bg-slate-950 border border-slate-700 rounded-xl px-3 py-2 text-emerald-400 font-mono font-bold" />
+          </div>
+          <div class="flex justify-end gap-2">
+            <button type="button" (click)="modalCruceAnticipoVisible.set(false)" class="px-3 py-2 bg-slate-800 text-slate-300 rounded-xl cursor-pointer">Cancelar</button>
+            <button type="button" (click)="confirmarCruceAnticipo()" class="px-4 py-2 bg-emerald-600 text-white rounded-xl font-bold cursor-pointer">✅ Aplicar Cruce 2805 ↔ 1305</button>
+          </div>
+        </div>
+      </div>
+    }
+
+    <!-- IMPRESION OFICIAL DE RECIBO DE CAJA / ANTICIPO -->
+    <app-comprobante-impresion-modal
+      [(visible)]="mostrarModalImprimirRecibo"
+      [asiento]="asientoReciboParaImprimir()"
+    />
+
     <!-- LOOKUPS -->
     <app-tercero-lookup-modal
       [(visible)]="modalClienteLookupVisible"
-      titulo="Seleccionar Cliente para Reporte de Cartera"
+      titulo="Seleccionar Cliente"
       [terceros]="clientesDisponibles()"
-      (seleccionado)="onClienteSeleccionadoParaReporte($event)"
+      (seleccionado)="onClienteLookupCxc($event)"
     />
 
     <app-puc-lookup-modal
       [(visible)]="modalPucLookupVisible"
-      titulo="Seleccionar Cuenta de Caja o Banco para el Recaudo"
+      titulo="Seleccionar Cuenta de Caja o Banco"
       [cuentas]="cuentasDisponibles()"
-      (cuentaSeleccionada)="onCuentaBancoSeleccionada($event)"
+      (cuentaSeleccionada)="onCuentaPucLookupCxc($event)"
     />
   `,
 })
 export class CxcAdminComponent implements OnInit {
   private readonly cxcService = inject(CxcService);
   private readonly http = inject(HttpClient);
+  private readonly route = inject(ActivatedRoute);
   public readonly authService = inject(AuthService);
   private readonly notification = inject(NotificationService);
 
   readonly Number = Number;
 
-  pestanaActiva = signal<'CARTERA' | 'ESTADO_CUENTA' | 'EXTRACTO' | 'EDADES'>('CARTERA');
+  pestanaActiva = signal<'CARTERA' | 'RECIBOS' | 'ANTICIPOS' | 'ESTADO_CUENTA' | 'EXTRACTO' | 'EDADES'>('CARTERA');
   cartera = signal<CuentaPorCobrarItem[]>([]);
   resumenCartera = signal<{ totalCartera: number; totalCorriente: number; totalVencido: number }>({
     totalCartera: 0,
@@ -753,6 +1004,45 @@ export class CxcAdminComponent implements OnInit {
   clientesDisponibles = signal<TerceroItem[]>([]);
   cuentasDisponibles = signal<CuentaPucLookupItem[]>([]);
 
+  // Recibos Globales & Anticipos (Sprint 19)
+  todosRecaudos = signal<RecaudoCxcItem[]>([]);
+  filtroRecibos = '';
+  anticipos = signal<any[]>([]);
+  guardandoAnticipo = signal<boolean>(false);
+  clienteAnticipo = signal<TerceroItem | null>(null);
+  cuentaAnticipo = signal<CuentaPucLookupItem | null>(null);
+  anticipoForm = {
+    fecha_anticipo: new Date().toISOString().split('T')[0],
+    monto_original: 0,
+    metodo_pago: 'TRANSFERENCIA',
+    referencia: '',
+    observaciones: '',
+  };
+  modalCruceAnticipoVisible = signal<boolean>(false);
+  anticipoParaCruzar = signal<any | null>(null);
+  cxcParaCruceId = '';
+  montoCruceAnticipo = 0;
+  lookupTerceroModo = signal<'REPORTE' | 'ANTICIPO'>('REPORTE');
+  lookupPucModo = signal<'RECAUDO' | 'ANTICIPO'>('RECAUDO');
+
+  readonly recaudosFiltrados = computed(() => {
+    const q = this.filtroRecibos.toLowerCase().trim();
+    const list = this.todosRecaudos();
+    if (!q) return list;
+    return list.filter((r) =>
+      (r.numero_recibo || '').toLowerCase().includes(q) ||
+      (r.referencia_transaccion || '').toLowerCase().includes(q) ||
+      (r.cuenta_por_cobrar?.numero_factura || '').toLowerCase().includes(q) ||
+      (r.cuenta_por_cobrar?.tercero?.razon_social || '').toLowerCase().includes(q),
+    );
+  });
+
+  readonly cxcDisponiblesCruce = computed(() => {
+    const ant = this.anticipoParaCruzar();
+    if (!ant) return [];
+    return this.cartera().filter((c) => (c.tercero?.id || c.tercero_id) === ant.tercero_id && Number(c.saldo_pendiente) > 0.01 && c.estado !== 'ANULADA');
+  });
+
   readonly carteraPaginada = computed(() => {
     const list = this.carteraFiltrada();
     const page = this.paginaActual();
@@ -762,13 +1052,24 @@ export class CxcAdminComponent implements OnInit {
   });
 
   ngOnInit(): void {
+    this.route.queryParamMap.subscribe((q) => {
+      const tab = q.get('tab');
+      if (tab && ['CARTERA', 'RECIBOS', 'ANTICIPOS', 'ESTADO_CUENTA', 'EXTRACTO', 'EDADES'].includes(tab)) {
+        this.cambiarPestana(tab as any);
+      }
+    });
     this.cargarCartera();
     this.cargarCatalogos();
   }
 
-  cambiarPestana(pestana: 'CARTERA' | 'ESTADO_CUENTA' | 'EXTRACTO' | 'EDADES'): void {
+  cambiarPestana(pestana: 'CARTERA' | 'RECIBOS' | 'ANTICIPOS' | 'ESTADO_CUENTA' | 'EXTRACTO' | 'EDADES'): void {
     this.pestanaActiva.set(pestana);
     if (pestana === 'CARTERA') {
+      this.cargarCartera();
+    } else if (pestana === 'RECIBOS') {
+      this.cargarTodosRecaudos();
+    } else if (pestana === 'ANTICIPOS') {
+      this.cargarAnticipos();
       this.cargarCartera();
     } else if (pestana === 'EDADES') {
       this.cargarMatrizEdades();
@@ -891,19 +1192,197 @@ export class CxcAdminComponent implements OnInit {
     });
   }
 
-  anularRecaudo(r: RecaudoCxcItem): void {
-    this.cxcService.anularRecaudo(r.id, 'Anulación solicitada por usuario').subscribe({
+  async anularRecaudo(r: RecaudoCxcItem): Promise<void> {
+    const motivo = await this.notification.prompt({
+      title: `Anular Recibo de Caja ${r.numero_recibo || r.referencia_transaccion || ''}`,
+      message: 'Indique el motivo contable de la anulación (quedará registrado en aud_pistas):',
+      placeholder: 'Ej: Error en valor recaudado o cheque devuelto...',
+      confirmText: 'Anular Recaudo',
+      cancelText: 'Cancelar',
+      intent: 'danger',
+    });
+    if (!motivo || motivo.trim().length < 4) return;
+
+    this.cxcService.anularRecaudo(r.id, motivo.trim()).subscribe({
       next: () => {
         this.notification.success('Recaudo Anulado', 'El recibo ha sido anulado y el saldo reintegrado a la cartera.');
         if (this.cxcSeleccionada()) {
           this.abrirHistorialRecaudos(this.cxcSeleccionada()!);
         }
         this.cargarCartera();
+        this.cargarTodosRecaudos();
       },
       error: (err) => {
         this.notification.error('Error al anular recaudo', err.error?.message || 'No se pudo anular.');
       },
     });
+  }
+
+  abrirLookupTercero(modo: 'REPORTE' | 'ANTICIPO'): void {
+    this.lookupTerceroModo.set(modo);
+    this.modalClienteLookupVisible.set(true);
+  }
+
+  abrirLookupPuc(modo: 'RECAUDO' | 'ANTICIPO'): void {
+    this.lookupPucModo.set(modo);
+    this.modalPucLookupVisible.set(true);
+  }
+
+  onClienteLookupCxc(cliente: TerceroItem): void {
+    if (this.lookupTerceroModo() === 'ANTICIPO') {
+      this.clienteAnticipo.set(cliente);
+    } else {
+      this.onClienteSeleccionadoParaReporte(cliente);
+    }
+  }
+
+  onCuentaPucLookupCxc(cuenta: CuentaPucLookupItem): void {
+    if (this.lookupPucModo() === 'ANTICIPO') {
+      this.cuentaAnticipo.set(cuenta);
+    } else {
+      this.onCuentaBancoSeleccionada(cuenta);
+    }
+  }
+
+  cargarTodosRecaudos(): void {
+    this.cxcService.listarTodosRecaudos().subscribe({
+      next: (data) => this.todosRecaudos.set(data || []),
+    });
+  }
+
+  cargarAnticipos(): void {
+    this.cxcService.listarAnticipos().subscribe({
+      next: (data) => this.anticipos.set(data || []),
+    });
+  }
+
+  crearAnticipo(): void {
+    const cli = this.clienteAnticipo();
+    const cta = this.cuentaAnticipo();
+    if (!cli || !cta || Number(this.anticipoForm.monto_original) <= 0) {
+      this.notification.warning('Atención', 'Selecciona cliente, cuenta de caja/banco y monto positivo.');
+      return;
+    }
+    this.guardandoAnticipo.set(true);
+    this.cxcService
+      .crearAnticipo({
+        tercero_id: cli.id,
+        cuenta_banco_id: cta.id,
+        fecha_anticipo: this.anticipoForm.fecha_anticipo,
+        monto_original: Number(this.anticipoForm.monto_original),
+        metodo_pago: this.anticipoForm.metodo_pago,
+        referencia: this.anticipoForm.referencia,
+        observaciones: this.anticipoForm.observaciones,
+      })
+      .subscribe({
+        next: (ant) => {
+          this.guardandoAnticipo.set(false);
+          this.notification.success(`Anticipo ${ant.consecutivo} contabilizado (1105/1110 ↔ 280505).`);
+          this.anticipoForm.monto_original = 0;
+          this.anticipoForm.referencia = '';
+          this.cargarAnticipos();
+        },
+        error: (err) => {
+          this.guardandoAnticipo.set(false);
+          this.notification.error('Error registrando anticipo', err.error?.message || 'Error inesperado');
+        },
+      });
+  }
+
+  abrirCruceAnticipo(ant: any): void {
+    this.anticipoParaCruzar.set(ant);
+    this.cxcParaCruceId = '';
+    this.montoCruceAnticipo = Number(ant.saldo_disponible || 0);
+    this.modalCruceAnticipoVisible.set(true);
+  }
+
+  confirmarCruceAnticipo(): void {
+    const ant = this.anticipoParaCruzar();
+    if (!ant || !this.cxcParaCruceId || Number(this.montoCruceAnticipo) <= 0) {
+      this.notification.warning('Atención', 'Selecciona la factura CxC y el monto a cruzar.');
+      return;
+    }
+    this.cxcService
+      .cruzarAnticipo(ant.id, {
+        cuenta_por_cobrar_id: this.cxcParaCruceId,
+        monto_aplicar: Number(this.montoCruceAnticipo),
+      })
+      .subscribe({
+      next: () => {
+        this.notification.success('Anticipo cruzado contra CxC y contabilizado (280505 ↔ 130505).');
+        this.modalCruceAnticipoVisible.set(false);
+        this.cargarAnticipos();
+        this.cargarCartera();
+      },
+      error: (err) => this.notification.error('Error en cruce', err.error?.message || 'No se pudo cruzar'),
+    });
+  }
+
+  async anularAnticipo(ant: any): Promise<void> {
+    const motivo = await this.notification.prompt({
+      title: `Anular Anticipo ${ant.consecutivo}`,
+      message: 'Ingresa el motivo de anulación (solo posible si no tiene cruces aplicados):',
+      confirmText: 'Anular Anticipo',
+      cancelText: 'Cancelar',
+      intent: 'danger',
+    });
+    if (!motivo || motivo.trim().length < 4) return;
+    this.cxcService.anularAnticipo(ant.id, motivo.trim()).subscribe({
+      next: () => {
+        this.notification.success(`Anticipo ${ant.consecutivo} anulado.`);
+        this.cargarAnticipos();
+      },
+      error: (err) => this.notification.error('Error al anular', err.error?.message || 'No se pudo anular'),
+    });
+  }
+
+  exportarCarteraCsv(): void {
+    exportarCsv(
+      `cartera_cxc_${new Date().toISOString().slice(0, 10)}.csv`,
+      this.carteraFiltrada().map((c) => ({
+        Factura: c.numero_factura,
+        Cliente: c.tercero?.razon_social || c.tercero?.nombre_completo || '',
+        NIT: c.tercero?.numero_identificacion || '',
+        Emision: c.fecha_emision,
+        Vencimiento: c.fecha_vencimiento,
+        Total: Number(c.total_factura || 0),
+        SaldoPendiente: Number(c.saldo_pendiente || 0),
+        Estado: c.estado,
+      })),
+    );
+  }
+
+  exportarMatrizEdadesCsv(): void {
+    const md = this.matrizEdadesData();
+    if (!md) return;
+    exportarCsv(
+      `matriz_edades_cxc_${new Date().toISOString().slice(0, 10)}.csv`,
+      (md.clientes || []).map((c: any) => ({
+        Cliente: c.razon_social,
+        NIT: c.nit,
+        Corriente: Number(c.corriente || 0),
+        Dias_1_30: Number(c.dias_1_30 || 0),
+        Dias_31_60: Number(c.dias_31_60 || 0),
+        Dias_61_90: Number(c.dias_61_90 || 0),
+        Mas_90: Number(c.mas_90 || 0),
+        Total: Number(c.total || 0),
+      })),
+    );
+  }
+
+  exportarRecibosCsv(): void {
+    exportarCsv(
+      `recibos_caja_${new Date().toISOString().slice(0, 10)}.csv`,
+      this.recaudosFiltrados().map((r) => ({
+        Recibo: r.numero_recibo || r.referencia_transaccion || '',
+        Fecha: r.fecha_recaudo,
+        Factura: r.cuenta_por_cobrar?.numero_factura || '',
+        Cliente: r.cuenta_por_cobrar?.tercero?.razon_social || '',
+        Metodo: r.metodo_recaudo,
+        Monto: Number(r.monto_recaudo || 0),
+        Estado: r.estado || 'ACTIVO',
+      })),
+    );
   }
 
   onClienteSeleccionadoParaReporte(cliente: TerceroItem): void {

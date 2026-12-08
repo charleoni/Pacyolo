@@ -109,6 +109,23 @@ export class CreateFacturaVentaDto {
   @IsOptional()
   observaciones?: string;
 
+  @IsUUID()
+  @IsOptional()
+  cuenta_recaudo_id?: string;
+
+  @IsUUID()
+  @IsOptional()
+  caja_mayor_id?: string;
+
+  @IsUUID()
+  @IsOptional()
+  turno_caja_id?: string;
+
+  @IsNumber()
+  @IsOptional()
+  @Min(0)
+  monto_recibido?: number;
+
   @IsArray()
   @ValidateNested({ each: true })
   @Type(() => CreateFacturaVentaLineaDto)
@@ -171,6 +188,23 @@ export class CreateNotaCreditoDto {
   @IsString()
   @IsOptional()
   observaciones?: string;
+
+  @IsUUID()
+  @IsOptional()
+  cuenta_recaudo_id?: string;
+
+  @IsUUID()
+  @IsOptional()
+  caja_mayor_id?: string;
+
+  @IsUUID()
+  @IsOptional()
+  turno_caja_id?: string;
+
+  @IsNumber()
+  @IsOptional()
+  @Min(0)
+  monto_recibido?: number;
 
   @IsArray()
   @ValidateNested({ each: true })

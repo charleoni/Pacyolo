@@ -4,6 +4,7 @@ import {
   IsOptional,
   IsNumber,
   IsEnum,
+  IsDateString,
   Min,
   IsNotEmpty,
 } from 'class-validator';
@@ -42,4 +43,48 @@ export class RegistrarRecaudoDto {
   @IsString()
   @IsOptional()
   glosa?: string;
+}
+
+export class CreateAnticipoClienteDto {
+  @IsUUID()
+  @IsNotEmpty()
+  tercero_id: string;
+
+  @IsUUID()
+  @IsNotEmpty()
+  cuenta_banco_id: string;
+
+  @IsUUID()
+  @IsOptional()
+  cuenta_anticipo_id?: string; // Opcional 280505
+
+  @IsDateString()
+  @IsNotEmpty()
+  fecha_anticipo: string;
+
+  @IsNumber()
+  @Min(1)
+  monto: number;
+
+  @IsString()
+  @IsOptional()
+  referencia_pago?: string;
+
+  @IsString()
+  @IsOptional()
+  observaciones?: string;
+}
+
+export class CruzarAnticipoCxcDto {
+  @IsUUID()
+  @IsNotEmpty()
+  cuenta_por_cobrar_id: string;
+
+  @IsNumber()
+  @Min(0.01)
+  monto_aplicar: number;
+
+  @IsDateString()
+  @IsNotEmpty()
+  fecha_cruce: string;
 }

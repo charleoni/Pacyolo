@@ -10,7 +10,7 @@ import {
   Request,
 } from '@nestjs/common';
 import { CxcService } from './cxc.service.js';
-import { RegistrarRecaudoDto } from './dto/cxc.dto.js';
+import { RegistrarRecaudoDto, CreateAnticipoClienteDto, CruzarAnticipoCxcDto } from './dto/cxc.dto.js';
 import { JwtAuthGuard } from '../auth/jwt-auth.guard.js';
 import { RolesGuard } from '../auth/roles.guard.js';
 
@@ -29,6 +29,16 @@ export class CxcController {
     return await this.cxcService.listarCartera(empresaId, search, estado);
   }
 
+  @Get('recaudos')
+  async listarTodosRecaudos(
+    @Request() req: any,
+    @Query('fecha_inicio') fechaInicio?: string,
+    @Query('fecha_fin') fechaFin?: string,
+  ) {
+    const empresaId = req.headers['x-empresa-id'] || req.user?.empresa_activa_id;
+    return await this.cxcService.listarTodosRecaudos(empresaId, fechaInicio, fechaFin);
+  }
+
   @Post('recaudos')
   async registrarRecaudo(@Request() req: any, @Body() dto: RegistrarRecaudoDto) {
     const empresaId = req.headers['x-empresa-id'] || req.user?.empresa_activa_id;
@@ -39,6 +49,38 @@ export class CxcController {
   async listarRecaudosPorFactura(@Request() req: any, @Param('cxcId') cxcId: string) {
     const empresaId = req.headers['x-empresa-id'] || req.user?.empresa_activa_id;
     return await this.cxcService.listarRecaudosPorFactura(empresaId, cxcId);
+  }
+
+  @Get('anticipos')
+  async listarAnticipos(@Request() req: any) {
+    const empresaId = req.headers['x-empresa-id'] || req.user?.empresa_activa_id;
+    return await this.cxcService.listarAnticipos(empresaId);
+  }
+
+  @Post('anticipos')
+  async crearAnticipo(@Request() req: any, @Body() dto: CreateAnticipoClienteDto) {
+    const empresaId = req.headers['x-empresa-id'] || req.user?.empresa_activa_id;
+    return await this.cxcService.crearAnticipoCliente(empresaId, dto, req.user);
+  }
+
+  @Post('anticipos/:id/cruzar')
+  async cruzarAnticipo(
+    @Request() req: any,
+    @Param('id') id: string,
+    @Body() dto: CruzarAnticipoCxcDto,
+  ) {
+    const empresaId = req.headers['x-empresa-id'] || req.user?.empresa_activa_id;
+    return await this.cxcService.cruzarAnticipoConCxc(empresaId, id, dto, req.user);
+  }
+
+  @Post('anticipos/:id/anular')
+  async anularAnticipo(
+    @Request() req: any,
+    @Param('id') id: string,
+    @Body('motivo') motivo: string,
+  ) {
+    const empresaId = req.headers['x-empresa-id'] || req.user?.empresa_activa_id;
+    return await this.cxcService.anularAnticipoCliente(empresaId, id, motivo || 'Anulación solicitada por usuario', req.user);
   }
 
   @Delete('recaudos/:id')

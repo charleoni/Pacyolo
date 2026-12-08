@@ -379,16 +379,16 @@ export class PasivosService {
       acumular(cxpBucket, f.fecha_vencimiento, Number(f.saldo_pendiente || 0));
     }
 
-    // 2) Nómina liquidada pendiente de pago
+    // 2) Nómina causada pendiente de pago
     try {
       const nominas: any[] = await this.dataSource.query(
-        `SELECT id, fecha_fin, total_neto_pagar
+        `SELECT id, fecha_pago, fecha_fin, total_neto_pagar
          FROM contabilidad.nom_periodos
-         WHERE empresa_id = $1 AND estado = 'LIQUIDADA' AND total_neto_pagar > 0`,
+         WHERE empresa_id = $1 AND estado IN ('CAUSADA', 'LIQUIDADA') AND total_neto_pagar > 0`,
         [empresaId],
       );
       for (const n of nominas || []) {
-        acumular(nominaBucket, String(n.fecha_fin || hoy).slice(0, 10), Number(n.total_neto_pagar || 0));
+        acumular(nominaBucket, String(n.fecha_pago || n.fecha_fin || hoy).slice(0, 10), Number(n.total_neto_pagar || 0));
       }
     } catch {
       // Sin periodos de nómina
@@ -531,7 +531,7 @@ export class PasivosService {
     let auxNom = 0;
     try {
       const noms: any[] = await this.dataSource.query(
-        `SELECT COALESCE(SUM(total_neto_pagar), 0) AS total FROM contabilidad.nom_periodos WHERE empresa_id = $1 AND estado = 'LIQUIDADA'`,
+        `SELECT COALESCE(SUM(total_neto_pagar), 0) AS total FROM contabilidad.nom_periodos WHERE empresa_id = $1 AND estado IN ('CAUSADA', 'LIQUIDADA')`,
         [empresaId],
       );
       auxNom = Number(Number(noms?.[0]?.total || 0).toFixed(2));

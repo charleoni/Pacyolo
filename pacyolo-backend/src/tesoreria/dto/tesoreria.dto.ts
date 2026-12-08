@@ -5,6 +5,7 @@ import {
   IsOptional,
   IsEnum,
   IsDateString,
+  IsBoolean,
   Min,
   ValidateNested,
   IsArray,
@@ -38,6 +39,35 @@ export class CreateCajaMenorDto {
   @IsOptional()
   @IsUUID()
   cuenta_banco_origen_id?: string; // Para generar el comprobante de apertura inicial
+
+  @IsOptional()
+  @IsNumber()
+  @Min(0)
+  tope_maximo_vale?: number;
+
+  @IsOptional()
+  @IsString()
+  observaciones?: string;
+}
+
+export class UpdateCajaMenorDto {
+  @IsOptional()
+  @IsString()
+  nombre?: string;
+
+  @IsOptional()
+  @IsNumber()
+  @Min(0)
+  tope_maximo_vale?: number;
+
+  @IsOptional()
+  @IsNumber()
+  @Min(1)
+  monto_fondo_fijo?: number;
+
+  @IsOptional()
+  @IsString()
+  estado?: 'ABIERTA' | 'EN_REPOSICION' | 'CERRADA';
 
   @IsOptional()
   @IsString()
@@ -149,6 +179,20 @@ export class CreateCuentaBancariaDto {
   @IsOptional()
   @IsString()
   moneda?: string;
+
+  @IsOptional()
+  @IsString()
+  descripcion?: string;
+}
+
+export class UpdateCuentaBancariaDto {
+  @IsOptional()
+  @IsString()
+  banco_nombre?: string;
+
+  @IsOptional()
+  @IsBoolean()
+  activa?: boolean;
 
   @IsOptional()
   @IsString()

@@ -20,6 +20,8 @@ import {
   TerceroLookupModalComponent,
   TerceroItem,
 } from '../../../shared/components/tercero-lookup-modal.component';
+import { exportarCsv } from '../../../core/utils/export.util';
+import { imprimirElementoAislado } from '../../../core/utils/print.util';
 
 @Component({
   selector: 'app-programador-pagos',
@@ -61,6 +63,14 @@ import {
             class="px-3.5 py-2 rounded-xl text-xs font-semibold transition cursor-pointer"
           >
             🧾 Anticipos 133005 ({{ anticipos().length }})
+          </button>
+          <button
+            type="button"
+            (click)="abrirFlujoProyectado()"
+            [class]="subtab() === 'flujo_caja' ? 'bg-cyan-600 text-white' : 'bg-slate-800 text-cyan-300 hover:bg-slate-700'"
+            class="px-3.5 py-2 rounded-xl text-xs font-semibold transition cursor-pointer"
+          >
+            💧 Flujo de Caja Proyectado 360°
           </button>
         </div>
         <button
@@ -108,7 +118,7 @@ import {
         <div class="bg-slate-900/80 border border-slate-800 rounded-2xl p-4 space-y-4">
           <div class="flex flex-wrap items-center justify-between gap-3">
             <div>
-              <h3 class="text-sm font-bold text-white">Programador Multi-Pasivo (CxP, Recurrentes, Impuestos y Créditos)</h3>
+              <h3 class="text-sm font-bold text-white">Programador Multi-Pasivo (CxP, Nómina, Recurrentes, Impuestos y Créditos)</h3>
               <p class="text-xs text-slate-400">
                 Seleccionados: {{ seleccionadosCount() }} | Total Bruto: {{ totalSeleccionadoBruto() | currency:'COP':'symbol-narrow':'1.0-0' }} |
                 Descuento Pronto Pago (421040): {{ totalDescuentoSeleccionado() | currency:'COP':'symbol-narrow':'1.0-0' }} |
@@ -175,7 +185,10 @@ import {
                       />
                     </td>
                     <td class="p-3">
-                      <span class="px-2 py-0.5 rounded-md bg-slate-800 text-slate-300 font-semibold">
+                      <span
+                        class="px-2 py-0.5 rounded-md font-semibold"
+                        [class]="item.tipo_origen === 'NOMINA' ? 'bg-cyan-500/20 text-cyan-300' : (item.tipo_origen === 'IMPUESTO' ? 'bg-amber-500/20 text-amber-300' : 'bg-slate-800 text-slate-300')"
+                      >
                         {{ item.tipo_origen }}
                       </span>
                     </td>
@@ -522,6 +535,119 @@ import {
           </div>
         </div>
       }
+
+      <!-- TAB 5: FLUJO DE CAJA PROYECTADO 360 Y FLUJO DIARIO REAL -->
+      @if (subtab() === 'flujo_caja') {
+        <div id="printable-flujo-360" class="bg-slate-900/80 border border-slate-800 rounded-2xl p-5 space-y-5 text-xs">
+          <div class="flex flex-wrap items-center justify-between gap-3 border-b border-slate-800 pb-4">
+            <div>
+              <h3 class="text-base font-bold text-white">💧 Flujo de Caja Proyectado 360° (CxC vs CxP + Nómina + Impuestos + Créditos)</h3>
+              <p class="text-slate-400">Proyección de tesorería por horizonte y comportamiento diario real en cuentas de efectivo/bancos (1105/1110).</p>
+            </div>
+            <div class="flex flex-wrap items-center gap-2">
+              <input type="date" [(ngModel)]="flujoFechaInicio" class="bg-slate-950 border border-slate-700 rounded-xl px-2.5 py-1.5 text-white font-mono" />
+              <input type="date" [(ngModel)]="flujoFechaFin" class="bg-slate-950 border border-slate-700 rounded-xl px-2.5 py-1.5 text-white font-mono" />
+              <button type="button" (click)="cargarFlujoProyectado()" class="px-3 py-1.5 bg-cyan-600 hover:bg-cyan-500 text-white rounded-xl font-bold cursor-pointer">
+                🔍 Consultar
+              </button>
+              <button type="button" (click)="exportarFlujoCsv()" class="px-3 py-1.5 bg-emerald-600/20 text-emerald-300 border border-emerald-500/30 rounded-xl font-bold cursor-pointer">
+                📥 CSV
+              </button>
+              <button type="button" (click)="imprimirFlujo360()" class="px-3 py-1.5 bg-indigo-600/20 text-indigo-300 border border-indigo-500/30 rounded-xl font-bold cursor-pointer">
+                🖨️ Imprimir
+              </button>
+            </div>
+          </div>
+
+          @if (flujoProyectado(); as fp) {
+            <div class="grid grid-cols-2 md:grid-cols-4 gap-3">
+              <div class="bg-slate-950 border border-slate-800 rounded-xl p-3">
+                <div class="text-slate-400">Saldo Actual 1105/1110</div>
+                <div class="text-lg font-black text-emerald-400 font-mono mt-0.5">{{ fp.saldo_inicial_bancos_cajas || 0 | currency:'COP':'symbol-narrow':'1.0-0' }}</div>
+              </div>
+              <div class="bg-slate-950 border border-slate-800 rounded-xl p-3">
+                <div class="text-slate-400">Entradas Proyectadas (CxC)</div>
+                <div class="text-lg font-black text-cyan-400 font-mono mt-0.5">+{{ fp.total_entradas_cxc_proyectadas || 0 | currency:'COP':'symbol-narrow':'1.0-0' }}</div>
+              </div>
+              <div class="bg-slate-950 border border-slate-800 rounded-xl p-3">
+                <div class="text-slate-400">Salidas Proyectadas (Pasivos)</div>
+                <div class="text-lg font-black text-rose-400 font-mono mt-0.5">-{{ fp.total_salidas_proyectadas || 0 | currency:'COP':'symbol-narrow':'1.0-0' }}</div>
+              </div>
+              <div class="bg-slate-950 border border-slate-800 rounded-xl p-3">
+                <div class="text-slate-400">Saldo Proyectado Final</div>
+                <div class="text-lg font-black font-mono mt-0.5" [class]="(fp.saldo_final_proyectado || 0) >= 0 ? 'text-indigo-300' : 'text-rose-400'">
+                  {{ fp.saldo_final_proyectado || 0 | currency:'COP':'symbol-narrow':'1.0-0' }}
+                </div>
+              </div>
+            </div>
+
+            <div class="overflow-x-auto border border-slate-800 rounded-xl">
+              <table class="w-full text-left border-collapse">
+                <thead class="bg-slate-950 text-slate-400 text-[10px] uppercase">
+                  <tr>
+                    <th class="p-2.5">Horizonte</th>
+                    <th class="p-2.5 text-right">CxC (+)</th>
+                    <th class="p-2.5 text-right">CxP (-)</th>
+                    <th class="p-2.5 text-right">Nómina (-)</th>
+                    <th class="p-2.5 text-right">Impuestos (-)</th>
+                    <th class="p-2.5 text-right">Recurrentes (-)</th>
+                    <th class="p-2.5 text-right">Créditos (-)</th>
+                    <th class="p-2.5 text-right">Flujo Neto</th>
+                    <th class="p-2.5 text-right">Saldo Acumulado</th>
+                  </tr>
+                </thead>
+                <tbody class="divide-y divide-slate-800/70">
+                  @for (h of fp.horizontes || []; track h.horizonte) {
+                    <tr class="hover:bg-slate-800/30">
+                      <td class="p-2.5 font-bold text-white">{{ h.etiqueta }}</td>
+                      <td class="p-2.5 text-right font-mono text-emerald-400">{{ h.entradas_cxc | currency:'COP':'symbol-narrow':'1.0-0' }}</td>
+                      <td class="p-2.5 text-right font-mono text-rose-300">{{ h.salidas_cxp | currency:'COP':'symbol-narrow':'1.0-0' }}</td>
+                      <td class="p-2.5 text-right font-mono text-rose-300">{{ h.salidas_nomina | currency:'COP':'symbol-narrow':'1.0-0' }}</td>
+                      <td class="p-2.5 text-right font-mono text-rose-300">{{ h.salidas_impuestos | currency:'COP':'symbol-narrow':'1.0-0' }}</td>
+                      <td class="p-2.5 text-right font-mono text-rose-300">{{ h.salidas_recurrentes | currency:'COP':'symbol-narrow':'1.0-0' }}</td>
+                      <td class="p-2.5 text-right font-mono text-rose-300">{{ h.salidas_creditos | currency:'COP':'symbol-narrow':'1.0-0' }}</td>
+                      <td class="p-2.5 text-right font-mono font-bold" [class]="h.flujo_neto >= 0 ? 'text-cyan-300' : 'text-amber-400'">
+                        {{ h.flujo_neto | currency:'COP':'symbol-narrow':'1.0-0' }}
+                      </td>
+                      <td class="p-2.5 text-right font-mono font-black text-white">{{ h.saldo_proyectado_acumulado | currency:'COP':'symbol-narrow':'1.0-0' }}</td>
+                    </tr>
+                  }
+                </tbody>
+              </table>
+            </div>
+
+            <div class="space-y-2">
+              <h4 class="font-bold text-white">📆 Flujo Diario Real (Libro Mayor 1105/1110 en Rango)</h4>
+              <div class="overflow-x-auto border border-slate-800 rounded-xl">
+                <table class="w-full text-left border-collapse">
+                  <thead class="bg-slate-950 text-slate-400 text-[10px] uppercase">
+                    <tr>
+                      <th class="p-2.5">Fecha</th>
+                      <th class="p-2.5 text-right">Entradas Reales (Débito)</th>
+                      <th class="p-2.5 text-right">Salidas Reales (Crédito)</th>
+                      <th class="p-2.5 text-right">Variación Neta Día</th>
+                    </tr>
+                  </thead>
+                  <tbody class="divide-y divide-slate-800/60">
+                    @for (d of fp.flujo_diario_real || []; track d.fecha) {
+                      <tr>
+                        <td class="p-2.5 font-mono text-slate-300">{{ d.fecha }}</td>
+                        <td class="p-2.5 text-right font-mono text-emerald-400">{{ d.entradas | currency:'COP':'symbol-narrow':'1.0-0' }}</td>
+                        <td class="p-2.5 text-right font-mono text-rose-400">{{ d.salidas | currency:'COP':'symbol-narrow':'1.0-0' }}</td>
+                        <td class="p-2.5 text-right font-mono font-bold" [class]="d.neto_dia >= 0 ? 'text-cyan-300' : 'text-amber-400'">
+                          {{ d.neto_dia | currency:'COP':'symbol-narrow':'1.0-0' }}
+                        </td>
+                      </tr>
+                    } @empty {
+                      <tr><td colspan="4" class="p-4 text-center text-slate-500">Sin movimientos recientes registrados en cuentas 1105/1110.</td></tr>
+                    }
+                  </tbody>
+                </table>
+              </div>
+            </div>
+          }
+        </div>
+      }
     </div>
 
     <!-- Modal Cruce Anticipo -> CxP -->
@@ -582,8 +708,11 @@ export class ProgramadorPagosComponent implements OnInit {
   private readonly http = inject(HttpClient);
   private readonly route = inject(ActivatedRoute);
 
-  readonly subtab = signal<'agenda' | 'lotes' | 'recurrentes' | 'anticipos'>('agenda');
+  readonly subtab = signal<'agenda' | 'lotes' | 'recurrentes' | 'anticipos' | 'flujo_caja'>('agenda');
   readonly guardando = signal(false);
+  readonly flujoProyectado = signal<any>(null);
+  flujoFechaInicio = new Date(new Date().getFullYear(), new Date().getMonth(), 1).toISOString().slice(0, 10);
+  flujoFechaFin = new Date().toISOString().slice(0, 10);
 
   readonly agenda = signal<any>(null);
   readonly lotes = signal<any[]>([]);
@@ -651,11 +780,47 @@ export class ProgramadorPagosComponent implements OnInit {
   ngOnInit(): void {
     this.route.queryParamMap.subscribe((params) => {
       const sub = params.get('sub');
-      if (sub === 'agenda' || sub === 'lotes' || sub === 'recurrentes' || sub === 'anticipos') {
+      if (sub === 'agenda' || sub === 'lotes' || sub === 'recurrentes' || sub === 'anticipos' || sub === 'flujo_caja') {
         this.subtab.set(sub);
+        if (sub === 'flujo_caja') this.cargarFlujoProyectado();
       }
     });
     this.cargarTodo();
+  }
+
+  abrirFlujoProyectado(): void {
+    this.subtab.set('flujo_caja');
+    this.cargarFlujoProyectado();
+  }
+
+  cargarFlujoProyectado(): void {
+    this.pasivosService.obtenerFlujoCajaProyectado(this.flujoFechaInicio, this.flujoFechaFin).subscribe({
+      next: (d) => this.flujoProyectado.set(d),
+    });
+  }
+
+  exportarFlujoCsv(): void {
+    const fp = this.flujoProyectado();
+    if (!fp) return;
+    exportarCsv(
+      `flujo_caja_proyectado_${this.flujoFechaInicio}_${this.flujoFechaFin}.csv`,
+      (fp.horizontes || []).map((h: any) => ({
+        Horizonte: h.etiqueta,
+        Entradas_CxC: Number(h.entradas_cxc || 0),
+        Salidas_CxP: Number(h.salidas_cxp || 0),
+        Salidas_Nomina: Number(h.salidas_nomina || 0),
+        Salidas_Impuestos: Number(h.salidas_impuestos || 0),
+        Salidas_Recurrentes: Number(h.salidas_recurrentes || 0),
+        Salidas_Creditos: Number(h.salidas_creditos || 0),
+        Total_Salidas: Number(h.total_salidas || 0),
+        Flujo_Neto: Number(h.flujo_neto || 0),
+        Saldo_Acumulado: Number(h.saldo_proyectado_acumulado || 0),
+      })),
+    );
+  }
+
+  imprimirFlujo360(): void {
+    imprimirElementoAislado('printable-flujo-360', 'Flujo de Caja Proyectado 360°');
   }
 
   cargarTodo(): void {

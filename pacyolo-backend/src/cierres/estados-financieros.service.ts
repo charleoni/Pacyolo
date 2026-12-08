@@ -1,9 +1,13 @@
-import { Injectable } from '@nestjs/common';
+import { Injectable, Optional } from '@nestjs/common';
+import { DataSource } from 'typeorm';
 import { ConsultasJerarquicasService, NodoPucJerarquico } from './consultas-jerarquicas.service.js';
 
 @Injectable()
 export class EstadosFinancierosService {
-  constructor(private readonly consultasService: ConsultasJerarquicasService) {}
+  constructor(
+    private readonly consultasService: ConsultasJerarquicasService,
+    @Optional() private readonly dataSource?: DataSource,
+  ) {}
 
   private sumarGrupos(nodos: NodoPucJerarquico[], prefijos: string[]): number {
     const nivel2 = nodos.filter((n) => n.nivel_profundidad === 2);
@@ -275,7 +279,8 @@ export class EstadosFinancierosService {
       nodos
         .filter(
           (n) =>
-            n.nivel_profundidad === 3 && (n.codigo === '5160' || n.codigo === '5260'),
+            n.nivel_profundidad === 3 &&
+            ['5160', '5260', '5165', '5265', '5199', '5299'].includes(n.codigo),
         )
         .reduce((a, n) => a + (n.saldo_final - n.saldo_inicial), 0)
         .toFixed(2),
@@ -287,6 +292,7 @@ export class EstadosFinancierosService {
     const varCxPOtras = this.sumarMovimientosPeriodoPorPrefijo(nodos, '23');
     const varImpuestos = this.sumarMovimientosPeriodoPorPrefijo(nodos, '24');
     const varLaborales = this.sumarMovimientosPeriodoPorPrefijo(nodos, '25');
+    const varAnticiposDiferidos = this.sumarMovimientosPeriodoPorPrefijo(nodos, '28');
 
     const flujoOperacionIndirecto = Number(
       (
@@ -297,7 +303,8 @@ export class EstadosFinancierosService {
         varProveedores +
         varCxPOtras +
         varImpuestos +
-        varLaborales
+        varLaborales +
+        varAnticiposDiferidos
       ).toFixed(2),
     );
 
@@ -321,11 +328,9 @@ export class EstadosFinancierosService {
       ).toFixed(2),
     );
 
-    // Método Directo (aproximación analítica por entradas y salidas operativas)
-    const recaudosClientes = Number(
-      (eri.secciones.ingresos_operacionales + varCxC).toFixed(2),
-    );
-    const pagosProveedoresYOperacion = Number(
+    // Método Directo: lectura real de movimientos de efectivo (1105/1110) si existe DataSource, o analítico
+    let recaudosClientes = Number((eri.secciones.ingresos_operacionales + varCxC).toFixed(2));
+    let pagosProveedoresYOperacion = Number(
       (
         -eri.secciones.costos_ventas_y_produccion -
         eri.secciones.gastos_administracion -
@@ -337,7 +342,66 @@ export class EstadosFinancierosService {
         varLaborales
       ).toFixed(2),
     );
-    const pagosImpuestos = Number((-eri.secciones.impuesto_renta_corriente + varImpuestos).toFixed(2));
+    let pagosImpuestos = Number((-eri.secciones.impuesto_renta_corriente + varImpuestos).toFixed(2));
+    let origenMetodoDirecto: 'MOVIMIENTOS_EFECTIVO_REALES' | 'ANALITICO_BALANCE' = 'ANALITICO_BALANCE';
+
+    if (this.dataSource) {
+      try {
+        const movsEfectivo: Array<{
+          asiento_id: string;
+          efecto_caja: string;
+          contrapartida_codigo: string;
+        }> = await this.dataSource.query(
+          `SELECT a.id AS asiento_id,
+                  (l.debito - l.credito) AS efecto_caja,
+                  (
+                    SELECT p2.codigo
+                    FROM contabilidad.cont_asientos_lineas l2
+                    INNER JOIN contabilidad.cont_puc_cuentas p2 ON p2.id = l2.cuenta_id
+                    WHERE l2.asiento_id = a.id
+                      AND p2.codigo NOT LIKE '1105%'
+                      AND p2.codigo NOT LIKE '1110%'
+                    ORDER BY ABS(l2.debito - l2.credito) DESC
+                    LIMIT 1
+                  ) AS contrapartida_codigo
+           FROM contabilidad.cont_asientos_lineas l
+           INNER JOIN contabilidad.cont_asientos a ON a.id = l.asiento_id
+           INNER JOIN contabilidad.cont_puc_cuentas p ON p.id = l.cuenta_id
+           WHERE a.empresa_id = $1
+             AND a.estado = 'CONTABILIZADO'
+             AND (a.origen_documento_tipo IS NULL OR a.origen_documento_tipo <> 'REVERSION_NIIF')
+             AND (p.codigo LIKE '1105%' OR p.codigo LIKE '1110%')
+             AND a.fecha_contable >= $2 AND a.fecha_contable <= $3`,
+          [empresaId, fechaInicio, fechaFin],
+        );
+
+        if (movsEfectivo && movsEfectivo.length > 0) {
+          let cobrosReales = 0;
+          let pagosProvNomOp = 0;
+          let pagosImpReales = 0;
+          for (const m of movsEfectivo) {
+            const val = Number(m.efecto_caja || 0);
+            const cod = String(m.contrapartida_codigo || '');
+            if (!cod) continue;
+            if (cod.startsWith('12') || cod.startsWith('15') || cod.startsWith('16')) continue;
+            if (cod.startsWith('21') || cod.startsWith('29') || cod.startsWith('31') || cod.startsWith('32') || cod.startsWith('33')) continue;
+            if (cod.startsWith('24') || cod.startsWith('2365') || cod.startsWith('2367') || cod.startsWith('2368') || cod.startsWith('54')) {
+              pagosImpReales += val;
+            } else if (cod.startsWith('1305') || cod.startsWith('2805') || cod.startsWith('41') || cod.startsWith('42')) {
+              cobrosReales += val;
+            } else {
+              pagosProvNomOp += val;
+            }
+          }
+          recaudosClientes = Number(cobrosReales.toFixed(2));
+          pagosProveedoresYOperacion = Number(pagosProvNomOp.toFixed(2));
+          pagosImpuestos = Number(pagosImpReales.toFixed(2));
+          origenMetodoDirecto = 'MOVIMIENTOS_EFECTIVO_REALES';
+        }
+      } catch {
+        // Fallback analítico si hay error o mock sin SQL
+      }
+    }
 
     return {
       estado_financiero: 'ESTADO_FLUJOS_EFECTIVO_NIC7',
@@ -359,6 +423,7 @@ export class EstadosFinancierosService {
           cuentas_por_pagar: varCxPOtras,
           impuestos_por_pagar: varImpuestos,
           obligaciones_laborales: varLaborales,
+          anticipos_y_otros_pasivos: varAnticiposDiferidos,
         },
         flujo_neto_operacion: flujoOperacionIndirecto,
         flujo_neto_inversion: flujoInversion,
@@ -368,6 +433,7 @@ export class EstadosFinancierosService {
         ),
       },
       metodo_directo: {
+        origen: origenMetodoDirecto,
         recaudos_clientes_y_operacion: recaudosClientes,
         pagos_proveedores_y_gastos: pagosProveedoresYOperacion,
         pagos_impuestos: pagosImpuestos,
@@ -437,5 +503,138 @@ export class EstadosFinancierosService {
         nota_impuestos_gravamenes_24: extraerSubcuentas('24'),
       },
     };
+  }
+
+  /**
+   * 6. Estados Financieros Comparativos (Actual vs Período Comparativo)
+   */
+  async estadosComparativos(
+    empresaId: string,
+    fechaIniActual: string,
+    fechaFinActual: string,
+    fechaIniComp: string,
+    fechaFinComp: string,
+  ) {
+    const [esfAct, esfComp, eriAct, eriComp] = await Promise.all([
+      this.estadoSituacionFinanciera(empresaId, fechaIniActual, fechaFinActual),
+      this.estadoSituacionFinanciera(empresaId, fechaIniComp, fechaFinComp),
+      this.estadoResultadoIntegral(empresaId, fechaIniActual, fechaFinActual),
+      this.estadoResultadoIntegral(empresaId, fechaIniComp, fechaFinComp),
+    ]);
+
+    const filaComp = (rubro: string, actual: number, anterior: number) => {
+      const variacion = Number((actual - anterior).toFixed(2));
+      const pct = anterior !== 0 ? Number(((variacion / Math.abs(anterior)) * 100).toFixed(2)) : actual !== 0 ? 100 : 0;
+      return { rubro, actual, anterior, variacion, variacion_pct: pct };
+    };
+
+    const filasEri = [
+      filaComp('Ingresos Operacionales (41)', eriAct.secciones.ingresos_operacionales, eriComp.secciones.ingresos_operacionales),
+      filaComp('Costos de Ventas y Producción (6/7)', eriAct.secciones.costos_ventas_y_produccion, eriComp.secciones.costos_ventas_y_produccion),
+      filaComp('Utilidad Bruta', eriAct.secciones.utilidad_bruta, eriComp.secciones.utilidad_bruta),
+      filaComp('Gastos de Administración (51)', eriAct.secciones.gastos_administracion, eriComp.secciones.gastos_administracion),
+      filaComp('Gastos de Ventas (52)', eriAct.secciones.gastos_ventas, eriComp.secciones.gastos_ventas),
+      filaComp('Utilidad Operacional', eriAct.secciones.utilidad_operacional, eriComp.secciones.utilidad_operacional),
+      filaComp('Otros Ingresos (42)', eriAct.secciones.otros_ingresos_no_operacionales, eriComp.secciones.otros_ingresos_no_operacionales),
+      filaComp('Gastos Financieros y Otros (53)', eriAct.secciones.otros_gastos_financieros, eriComp.secciones.otros_gastos_financieros),
+      filaComp('Utilidad Neta del Período', eriAct.secciones.utilidad_neta_periodo, eriComp.secciones.utilidad_neta_periodo),
+    ];
+
+    const filasEsf = [
+      filaComp('Activo Corriente', esfAct.activo.total_corriente, esfComp.activo.total_corriente),
+      filaComp('Activo No Corriente', esfAct.activo.total_no_corriente, esfComp.activo.total_no_corriente),
+      filaComp('TOTAL ACTIVO', esfAct.activo.total_activo, esfComp.activo.total_activo),
+      filaComp('Pasivo Corriente', esfAct.pasivo.total_corriente, esfComp.pasivo.total_corriente),
+      filaComp('Pasivo No Corriente', esfAct.pasivo.total_no_corriente, esfComp.pasivo.total_no_corriente),
+      filaComp('TOTAL PASIVO', esfAct.pasivo.total_pasivo, esfComp.pasivo.total_pasivo),
+      filaComp('TOTAL PATRIMONIO', esfAct.patrimonio.total_patrimonio, esfComp.patrimonio.total_patrimonio),
+    ];
+
+    return {
+      periodo_actual: { inicio: fechaIniActual, fin: fechaFinActual },
+      periodo_comparativo: { inicio: fechaIniComp, fin: fechaFinComp },
+      eri_comparativo: filasEri,
+      esf_comparativo: filasEsf,
+    };
+  }
+
+  /**
+   * 7. Estado de Resultados por Centro de Costos
+   */
+  async resultadosPorCentroCostos(empresaId: string, fechaInicio: string, fechaFin: string) {
+    if (!this.dataSource) {
+      return { fecha_inicio: fechaInicio, fecha_fin: fechaFin, centros: [] };
+    }
+    const rows: Array<{
+      centro_costo_id: string | null;
+      codigo_cc: string;
+      nombre_cc: string;
+      clase_puc: string;
+      deb: string;
+      cred: string;
+    }> = await this.dataSource.query(
+      `SELECT l.centro_costo_id,
+              COALESCE(cc.codigo, 'SIN_CC') AS codigo_cc,
+              COALESCE(cc.nombre, 'Sin Centro de Costos Asignado') AS nombre_cc,
+              LEFT(p.codigo, 1) AS clase_puc,
+              COALESCE(SUM(l.debito), 0) AS deb,
+              COALESCE(SUM(l.credito), 0) AS cred
+       FROM contabilidad.cont_asientos_lineas l
+       INNER JOIN contabilidad.cont_asientos a ON a.id = l.asiento_id
+       INNER JOIN contabilidad.cont_puc_cuentas p ON p.id = l.cuenta_id
+       LEFT JOIN core.core_centros_costo cc ON cc.id = l.centro_costo_id
+       WHERE a.empresa_id = $1
+         AND a.estado = 'CONTABILIZADO'
+         AND (a.origen_documento_tipo IS NULL OR a.origen_documento_tipo <> 'REVERSION_NIIF')
+         AND a.fecha_contable >= $2 AND a.fecha_contable <= $3
+         AND LEFT(p.codigo, 1) IN ('4', '5', '6', '7')
+       GROUP BY l.centro_costo_id, cc.codigo, cc.nombre, LEFT(p.codigo, 1)`,
+      [empresaId, fechaInicio, fechaFin],
+    );
+
+    const mapa = new Map<
+      string,
+      {
+        centro_costo_id: string | null;
+        codigo: string;
+        nombre: string;
+        ingresos: number;
+        costos: number;
+        gastos: number;
+        resultado_neto: number;
+        margen_pct: number;
+      }
+    >();
+
+    for (const r of rows || []) {
+      const k = r.centro_costo_id || 'SIN_CC';
+      const acc = mapa.get(k) || {
+        centro_costo_id: r.centro_costo_id,
+        codigo: r.codigo_cc,
+        nombre: r.nombre_cc,
+        ingresos: 0,
+        costos: 0,
+        gastos: 0,
+        resultado_neto: 0,
+        margen_pct: 0,
+      };
+      const deb = Number(r.deb || 0);
+      const cred = Number(r.cred || 0);
+      if (r.clase_puc === '4') acc.ingresos += cred - deb;
+      else if (r.clase_puc === '6' || r.clase_puc === '7') acc.costos += deb - cred;
+      else if (r.clase_puc === '5') acc.gastos += deb - cred;
+      mapa.set(k, acc);
+    }
+
+    const centros = Array.from(mapa.values()).map((c) => {
+      c.ingresos = Number(c.ingresos.toFixed(2));
+      c.costos = Number(c.costos.toFixed(2));
+      c.gastos = Number(c.gastos.toFixed(2));
+      c.resultado_neto = Number((c.ingresos - c.costos - c.gastos).toFixed(2));
+      c.margen_pct = c.ingresos > 0 ? Number(((c.resultado_neto / c.ingresos) * 100).toFixed(2)) : 0;
+      return c;
+    });
+
+    return { fecha_inicio: fechaInicio, fecha_fin: fechaFin, centros };
   }
 }

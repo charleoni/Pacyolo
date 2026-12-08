@@ -121,4 +121,37 @@ export class EstadosFinancierosController {
     );
     return await this.efService.notasRevelaciones(empresaId, inicio, fin);
   }
+
+  @Get('comparativos')
+  @ApiOperation({ summary: '6. Estados Financieros Comparativos (ESF y ERI entre 2 períodos)' })
+  async comparativos(
+    @Request() req: any,
+    @Query('empresa_id') empresaIdQuery?: string,
+    @Query('fecha_inicio') fechaInicio?: string,
+    @Query('fecha_fin') fechaFin?: string,
+    @Query('fecha_inicio_comp') fechaInicioComp?: string,
+    @Query('fecha_fin_comp') fechaFinComp?: string,
+  ) {
+    const { empresaId, inicio, fin } = this.resolverParametros(req, empresaIdQuery, fechaInicio, fechaFin);
+    const anioPrev = new Date(inicio).getFullYear() - 1;
+    return await this.efService.estadosComparativos(
+      empresaId,
+      inicio,
+      fin,
+      fechaInicioComp || `${anioPrev}-01-01`,
+      fechaFinComp || `${anioPrev}-12-31`,
+    );
+  }
+
+  @Get('centro-costos')
+  @ApiOperation({ summary: '7. Estado de Resultados por Centro de Costos' })
+  async centroCostos(
+    @Request() req: any,
+    @Query('empresa_id') empresaIdQuery?: string,
+    @Query('fecha_inicio') fechaInicio?: string,
+    @Query('fecha_fin') fechaFin?: string,
+  ) {
+    const { empresaId, inicio, fin } = this.resolverParametros(req, empresaIdQuery, fechaInicio, fechaFin);
+    return await this.efService.resultadosPorCentroCostos(empresaId, inicio, fin);
+  }
 }

@@ -182,6 +182,26 @@ import { EmpresaSesion } from '../../core/models/auth.model';
               </a>
 
               <a
+                routerLink="/dashboard/cierres"
+                [queryParams]="{ tab: 'estados_financieros', ef: 'efe' }"
+                (click)="cerrarMenus()"
+                class="flex items-center gap-2.5 px-3 py-2 text-xs text-cyan-300 hover:bg-slate-800/80 hover:text-white transition cursor-pointer"
+              >
+                <span>💧</span>
+                <span>Flujos de Efectivo (NIC 7)</span>
+              </a>
+
+              <a
+                routerLink="/dashboard/cierres"
+                [queryParams]="{ tab: 'estados_financieros', ef: 'comparativos' }"
+                (click)="cerrarMenus()"
+                class="flex items-center gap-2.5 px-3 py-2 text-xs text-slate-300 hover:bg-slate-800/80 hover:text-white transition cursor-pointer"
+              >
+                <span>⚖️</span>
+                <span>Comparativos & C. Costos</span>
+              </a>
+
+              <a
                 routerLink="/dashboard/activos-fijos"
                 routerLinkActive="bg-indigo-600/20 text-indigo-300 font-semibold border-l-2 border-indigo-500"
                 (click)="cerrarMenus()"
@@ -337,12 +357,42 @@ import { EmpresaSesion } from '../../core/models/auth.model';
 
               <a
                 routerLink="/dashboard/ventas"
+                [queryParams]="{ tab: 'POS' }"
+                (click)="cerrarMenus()"
+                class="flex items-center gap-2.5 px-3 py-2 text-xs text-amber-300 hover:bg-slate-800/80 hover:text-white transition cursor-pointer font-medium"
+              >
+                <span>⚡</span>
+                <span>POS Caja Rápida</span>
+              </a>
+
+              <a
+                routerLink="/dashboard/ventas"
                 routerLinkActive="bg-indigo-600/20 text-indigo-300 font-semibold border-l-2 border-indigo-500"
                 (click)="cerrarMenus()"
                 class="flex items-center gap-2.5 px-3 py-2 text-xs text-slate-300 hover:bg-slate-800/80 hover:text-white transition cursor-pointer"
               >
                 <span>🧾</span>
                 <span>Facturación & POS</span>
+              </a>
+
+              <a
+                routerLink="/dashboard/ventas"
+                [queryParams]="{ tab: 'INFORMES' }"
+                (click)="cerrarMenus()"
+                class="flex items-center gap-2.5 px-3 py-2 text-xs text-cyan-300 hover:bg-slate-800/80 hover:text-white transition cursor-pointer"
+              >
+                <span>📈</span>
+                <span>Informes & Márgenes</span>
+              </a>
+
+              <a
+                routerLink="/dashboard/cxc"
+                [queryParams]="{ tab: 'RECIBOS' }"
+                (click)="cerrarMenus()"
+                class="flex items-center gap-2.5 px-3 py-2 text-xs text-emerald-300 hover:bg-slate-800/80 hover:text-white transition cursor-pointer"
+              >
+                <span>🧾</span>
+                <span>Recibos de Caja & Anticipos</span>
               </a>
 
               <a
@@ -387,6 +437,9 @@ import { EmpresaSesion } from '../../core/models/auth.model';
                 <span class="text-[10px] uppercase font-bold text-slate-400 tracking-wider">Tesorería & Dispersión</span>
               </div>
 
+              <a routerLink="/dashboard/tesoreria" [queryParams]="{ tab: 'cajas_mayores' }" (click)="cerrarMenus()" class="flex items-center gap-2.5 px-3 py-2 text-xs text-amber-300 hover:bg-slate-800/80 hover:text-white transition cursor-pointer font-medium">
+                <span>🏪</span><span>Cajas Mayores & Cuadre Z</span>
+              </a>
               <a routerLink="/dashboard/tesoreria" [queryParams]="{ tab: 'cajas' }" (click)="cerrarMenus()" class="flex items-center gap-2.5 px-3 py-2 text-xs text-slate-300 hover:bg-slate-800/80 hover:text-white transition cursor-pointer">
                 <span>💵</span><span>Cajas Menores & Arqueos</span>
               </a>
@@ -401,6 +454,9 @@ import { EmpresaSesion } from '../../core/models/auth.model';
               </div>
               <a routerLink="/dashboard/tesoreria" [queryParams]="{ tab: 'programador', sub: 'agenda' }" (click)="cerrarMenus()" class="flex items-center gap-2.5 px-3 py-2 text-xs text-slate-300 hover:bg-slate-800/80 hover:text-white transition cursor-pointer">
                 <span>📅</span><span>Programador de Pagos & ACH</span>
+              </a>
+              <a routerLink="/dashboard/tesoreria" [queryParams]="{ tab: 'programador', sub: 'flujo_caja' }" (click)="cerrarMenus()" class="flex items-center gap-2.5 px-3 py-2 text-xs text-cyan-300 hover:bg-slate-800/80 hover:text-white transition cursor-pointer font-medium">
+                <span>💧</span><span>Flujo de Caja Proyectado 360°</span>
               </a>
               <a routerLink="/dashboard/tesoreria" [queryParams]="{ tab: 'programador', sub: 'recurrentes' }" (click)="cerrarMenus()" class="flex items-center gap-2.5 px-3 py-2 text-xs text-slate-300 hover:bg-slate-800/80 hover:text-white transition cursor-pointer">
                 <span>🔁</span><span>Compromisos Recurrentes</span>
