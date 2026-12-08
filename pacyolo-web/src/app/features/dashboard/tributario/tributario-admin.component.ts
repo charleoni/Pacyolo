@@ -7,12 +7,13 @@ import { AuthService } from '../../../core/services/auth.service';
 import { NotificationService } from '../../../core/services/notification.service';
 import { PucLookupModalComponent, CuentaPucLookupItem } from '../../../shared/components/puc-lookup-modal.component';
 import { TerceroLookupModalComponent, TerceroItem } from '../../../shared/components/tercero-lookup-modal.component';
+import { ImpuestosReglasCatalogoComponent } from '../configuracion/impuestos-reglas-catalogo.component';
 import { imprimirElementoAislado } from '../../../core/utils/print.util';
 
 @Component({
   selector: 'app-tributario-admin',
   standalone: true,
-  imports: [CommonModule, FormsModule, PucLookupModalComponent, TerceroLookupModalComponent],
+  imports: [CommonModule, FormsModule, PucLookupModalComponent, TerceroLookupModalComponent, ImpuestosReglasCatalogoComponent],
   template: `
     <div class="space-y-6">
       <!-- HEADER -->
@@ -31,6 +32,7 @@ import { imprimirElementoAislado } from '../../../core/utils/print.util';
           <button (click)="pestana.set('exogena')" [class]="pestana() === 'exogena' ? 'bg-indigo-600 text-white' : 'bg-slate-800 text-slate-300'" class="px-3.5 py-2 rounded-xl text-xs font-bold cursor-pointer">📤 Exógena DIAN</button>
           <button (click)="pestana.set('mapeos')" [class]="pestana() === 'mapeos' ? 'bg-indigo-600 text-white' : 'bg-slate-800 text-slate-300'" class="px-3.5 py-2 rounded-xl text-xs font-bold cursor-pointer">🔗 Mapeo PUC DIAN</button>
           <button (click)="pestana.set('certificados')" [class]="pestana() === 'certificados' ? 'bg-emerald-600 text-white' : 'bg-slate-800 text-slate-300'" class="px-3.5 py-2 rounded-xl text-xs font-bold cursor-pointer">📜 Certificados</button>
+          <button (click)="pestana.set('reglas')" [class]="pestana() === 'reglas' ? 'bg-amber-600 text-white' : 'bg-slate-800 text-slate-300'" class="px-3.5 py-2 rounded-xl text-xs font-bold cursor-pointer">⚖️ Reglas y UVT</button>
         </div>
       </div>
 
@@ -131,6 +133,10 @@ import { imprimirElementoAislado } from '../../../core/utils/print.util';
             </table>
           </div>
         </div>
+      }
+
+      @if (pestana() === 'reglas') {
+        <app-impuestos-reglas-catalogo />
       }
 
       <!-- PESTAÑA 2: EXÓGENA DIAN -->
@@ -387,7 +393,7 @@ export class TributarioAdminComponent implements OnInit {
   private readonly http = inject(HttpClient);
 
   readonly Number = Number;
-  pestana = signal<'declaraciones' | 'exogena' | 'mapeos' | 'certificados'>('declaraciones');
+  pestana = signal<'declaraciones' | 'exogena' | 'mapeos' | 'certificados' | 'reglas'>('declaraciones');
 
   declaraciones = signal<any[]>([]);
   declaracionVisor = signal<any | null>(null);

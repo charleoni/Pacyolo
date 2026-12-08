@@ -344,6 +344,44 @@ describe('ImpuestosService — Reglas Tributarias e Impuestos', () => {
       expect(resComun.total_iva).toBe(247000); // 19% de 1.300.000
       expect(resComun.total_retenciones).toBe(37050); // 15% de 247.000
     });
+
+    it('debe actualizar la UVT del año y recalcular automáticamente base_minima en reglas configuradas por UVT', async () => {
+      mockEmpresaRepo.findOne.mockResolvedValue({ id: mockEmpresaId });
+      const paramExistente = { id: 'p1', empresa_id: mockEmpresaId, anio: 2026, uvt: 49799 };
+      const mockParamNominaRepo: any = {
+        findOne: vi.fn().mockResolvedValue(paramExistente),
+        save: vi.fn().mockImplementation((v: any) => Promise.resolve(v)),
+      };
+      const reglasMock = [
+        { id: 'r1', codigo: 'RETE_COMPRAS_2.5', uvt_base_minima: 27, base_minima: 1344573 },
+        { id: 'r2', codigo: 'IVA_19', uvt_base_minima: 0, base_minima: 0 },
+      ];
+      const impuestoRepoMock = {
+        ...mockImpuestoRepo,
+        find: vi.fn().mockResolvedValue(reglasMock),
+        save: vi.fn().mockImplementation((v: any) => Promise.resolve(v)),
+      };
+
+      const srv = new ImpuestosService(
+        impuestoRepoMock as any,
+        mockEmpresaRepo as any,
+        mockPucRepo as any,
+        undefined,
+        mockParamNominaRepo,
+      );
+
+      const res = await srv.actualizarUvtVigente({
+        empresa_id: mockEmpresaId,
+        anio: 2026,
+        uvt: 52374,
+      });
+
+      expect(res.uvt).toBe(52374);
+      expect(res.reglas_recalculadas).toBe(1);
+      expect(paramExistente.uvt).toBe(52374);
+      expect(reglasMock[0].base_minima).toBe(Math.round(27 * 52374));
+      expect(reglasMock[1].base_minima).toBe(0);
+    });
   });
 });
 

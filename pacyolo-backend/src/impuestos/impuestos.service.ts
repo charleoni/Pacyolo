@@ -15,6 +15,7 @@ import { NominaParametroAnual } from '../nomina/entities/nomina-maestros.entity.
 import { CreateImpuestoReglaDto } from './dto/create-impuesto-regla.dto.js';
 import { UpdateImpuestoReglaDto } from './dto/update-impuesto-regla.dto.js';
 import { FilterImpuestoReglaDto } from './dto/filter-impuesto-regla.dto.js';
+import { UpdateUvtDto } from './dto/update-uvt.dto.js';
 import {
   CalcularImpuestosDto,
   TipoOperacionTributaria,
@@ -42,18 +43,101 @@ export class ImpuestosService {
     private readonly paramNominaRepo?: Repository<NominaParametroAnual>,
   ) {}
 
-  private async resolverUvtVigente(empresaId: string, anio?: number): Promise<number> {
-    if (!this.paramNominaRepo?.findOne) return 49799;
+  private async resolverUvtDetalle(
+    empresaId: string,
+    anio?: number,
+  ): Promise<{ anio: number; uvt: number; origen: 'PARAMETRO_ANUAL' | 'ULTIMO_CONFIGURADO' | 'DEFAULT' }> {
     const targetAnio = anio || new Date().getFullYear();
+    if (!this.paramNominaRepo?.findOne) {
+      return { anio: targetAnio, uvt: 49799, origen: 'DEFAULT' };
+    }
     const exacto = await this.paramNominaRepo.findOne({
       where: { empresa_id: empresaId, anio: targetAnio },
     });
-    if (exacto && Number(exacto.uvt) > 0) return Number(exacto.uvt);
+    if (exacto && Number(exacto.uvt) > 0) {
+      return { anio: targetAnio, uvt: Number(exacto.uvt), origen: 'PARAMETRO_ANUAL' };
+    }
     const ultimo = await this.paramNominaRepo.findOne({
       where: { empresa_id: empresaId },
       order: { anio: 'DESC' },
     });
-    return ultimo && Number(ultimo.uvt) > 0 ? Number(ultimo.uvt) : 49799;
+    if (ultimo && Number(ultimo.uvt) > 0) {
+      return { anio: targetAnio, uvt: Number(ultimo.uvt), origen: 'ULTIMO_CONFIGURADO' };
+    }
+    return { anio: targetAnio, uvt: 49799, origen: 'DEFAULT' };
+  }
+
+  private async resolverUvtVigente(empresaId: string, anio?: number): Promise<number> {
+    const detalle = await this.resolverUvtDetalle(empresaId, anio);
+    return detalle.uvt;
+  }
+
+  async obtenerUvtVigente(
+    empresa_id: string,
+    anio?: number,
+  ): Promise<{ empresa_id: string; anio: number; uvt: number; origen: 'PARAMETRO_ANUAL' | 'ULTIMO_CONFIGURADO' | 'DEFAULT' }> {
+    const empresa = await this.empresaRepo.findOne({ where: { id: empresa_id } });
+    if (!empresa) {
+      throw new NotFoundException(`La empresa con ID ${empresa_id} no existe.`);
+    }
+    const detalle = await this.resolverUvtDetalle(empresa_id, anio);
+    return { empresa_id, ...detalle };
+  }
+
+  async actualizarUvtVigente(dto: UpdateUvtDto): Promise<{
+    empresa_id: string;
+    anio: number;
+    uvt: number;
+    reglas_recalculadas: number;
+  }> {
+    const empresa = await this.empresaRepo.findOne({ where: { id: dto.empresa_id } });
+    if (!empresa) {
+      throw new NotFoundException(`La empresa con ID ${dto.empresa_id} no existe.`);
+    }
+    if (!this.paramNominaRepo) {
+      throw new BadRequestException('Repositorio de parámetros anuales no disponible.');
+    }
+
+    let param = await this.paramNominaRepo.findOne({
+      where: { empresa_id: dto.empresa_id, anio: dto.anio },
+    });
+    if (param) {
+      param.uvt = dto.uvt;
+    } else {
+      const ultimo = await this.paramNominaRepo.findOne({
+        where: { empresa_id: dto.empresa_id },
+        order: { anio: 'DESC' },
+      });
+      param = this.paramNominaRepo.create({
+        empresa_id: dto.empresa_id,
+        anio: dto.anio,
+        smmlv: ultimo ? Number(ultimo.smmlv) : 1423500,
+        auxilio_transporte: ultimo ? Number(ultimo.auxilio_transporte) : 200000,
+        aplica_exoneracion_art_114_1: ultimo ? ultimo.aplica_exoneracion_art_114_1 : true,
+        horas_mensuales_jornada: ultimo ? Number(ultimo.horas_mensuales_jornada) : 220,
+        porcentaje_limite_no_salarial: ultimo ? Number(ultimo.porcentaje_limite_no_salarial) : 40,
+        tope_ibc_smmlv: ultimo ? Number(ultimo.tope_ibc_smmlv) : 25,
+        uvt: dto.uvt,
+      });
+    }
+    await this.paramNominaRepo.save(param);
+
+    const reglasConUvt = (await this.impuestoRepo.find({ where: { empresa_id: dto.empresa_id } })).filter(
+      (r) => Number((r as any).uvt_base_minima || 0) > 0,
+    );
+    for (const r of reglasConUvt) {
+      r.base_minima = Math.round(Number((r as any).uvt_base_minima) * Number(dto.uvt));
+    }
+    if (reglasConUvt.length > 0) {
+      await this.impuestoRepo.save(reglasConUvt);
+    }
+
+    return {
+      empresa_id: dto.empresa_id,
+      anio: dto.anio,
+      uvt: Number(dto.uvt),
+      reglas_recalculadas: reglasConUvt.length,
+    };
   }
 
   async create(createDto: CreateImpuestoReglaDto): Promise<ImpuestoRegla> {
@@ -77,9 +161,16 @@ export class ImpuestosService {
       await this.validarCuentaAuxiliar(createDto.cuenta_debito_id, createDto.empresa_id, 'débito');
     }
 
+    const uvtBase = Number(createDto.uvt_base_minima ?? 0);
+    const baseCalculada =
+      uvtBase > 0
+        ? Math.round(uvtBase * (await this.resolverUvtVigente(createDto.empresa_id)))
+        : (createDto.base_minima ?? 0);
+
     const regla = this.impuestoRepo.create({
       ...createDto,
-      base_minima: createDto.base_minima ?? 0,
+      uvt_base_minima: uvtBase,
+      base_minima: baseCalculada,
       activo: createDto.activo ?? true,
     });
 
@@ -135,6 +226,10 @@ export class ImpuestosService {
     }
 
     Object.assign(regla, updateDto);
+    if (Number((regla as any).uvt_base_minima || 0) > 0) {
+      const uvtActual = await this.resolverUvtVigente(regla.empresa_id);
+      regla.base_minima = Math.round(Number((regla as any).uvt_base_minima) * uvtActual);
+    }
     return await this.impuestoRepo.save(regla);
   }
 

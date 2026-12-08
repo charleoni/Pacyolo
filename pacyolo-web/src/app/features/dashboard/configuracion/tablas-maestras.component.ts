@@ -11,6 +11,7 @@ import {
 import { AuthService } from '../../../core/services/auth.service';
 import { NotificationService } from '../../../core/services/notification.service';
 import { NominaParametrosCatalogoComponent } from './nomina-parametros-catalogo.component';
+import { ImpuestosReglasCatalogoComponent } from './impuestos-reglas-catalogo.component';
 
 export type CatalogoTipo =
   | 'tipos-identificacion'
@@ -28,11 +29,12 @@ export type CatalogoTipo =
   | 'categorias-activos'
   | 'ubicaciones-activos'
   | 'conceptos-nomina'
-  | 'tipos-contrato-nomina';
+  | 'tipos-contrato-nomina'
+  | 'reglas-impuestos';
 
 export interface CatalogoConfig {
   id: CatalogoTipo;
-  grupoId: 'terceros' | 'contabilidad' | 'geografia' | 'inventarios' | 'activos-fijos' | 'nomina';
+  grupoId: 'terceros' | 'contabilidad' | 'geografia' | 'inventarios' | 'activos-fijos' | 'nomina' | 'tributario';
   nombre: string;
   descripcion: string;
   icono: string;
@@ -40,7 +42,7 @@ export interface CatalogoConfig {
 }
 
 export interface GrupoConfig {
-  id: 'terceros' | 'contabilidad' | 'geografia' | 'inventarios' | 'activos-fijos' | 'nomina';
+  id: 'terceros' | 'contabilidad' | 'geografia' | 'inventarios' | 'activos-fijos' | 'nomina' | 'tributario';
   nombre: string;
   icono: string;
   descripcion: string;
@@ -49,7 +51,7 @@ export interface GrupoConfig {
 @Component({
   selector: 'app-tablas-maestras',
   standalone: true,
-  imports: [CommonModule, FormsModule, NominaParametrosCatalogoComponent],
+  imports: [CommonModule, FormsModule, NominaParametrosCatalogoComponent, ImpuestosReglasCatalogoComponent],
   template: `
     <div class="space-y-6">
       <!-- Encabezado Principal del Módulo de Parámetros -->
@@ -144,6 +146,10 @@ export interface GrupoConfig {
           <app-nomina-parametros-catalogo
             class="flex-1 min-w-0"
             [catalogo]="catalogoActivo"
+          />
+        } @else if (catalogoActivo === 'reglas-impuestos') {
+          <app-impuestos-reglas-catalogo
+            class="flex-1 min-w-0"
           />
         } @else {
         <main class="flex-1 min-w-0 bg-slate-900 border border-slate-800 rounded-2xl p-6 shadow-xl space-y-6">
@@ -728,6 +734,12 @@ export class TablasMaestrasComponent implements OnInit {
       icono: '🧾',
       descripcion: 'Conceptos de devengos/deducciones y reglas por tipo de contrato sin datos quemados',
     },
+    {
+      id: 'tributario',
+      nombre: 'Tributario & Impuestos DIAN',
+      icono: '⚖️',
+      descripcion: 'Valor UVT anual, tarifas y topes de IVA, Retefuente, ReteICA y ReteIVA',
+    },
   ];
 
   catalogos: CatalogoConfig[] = [
@@ -845,6 +857,13 @@ export class TablasMaestrasComponent implements OnInit {
       descripcion: 'Reglas de prestaciones, auxilio de transporte, aportes SS e IBC por tipo de contrato',
       icono: '📋',
     },
+    {
+      id: 'reglas-impuestos',
+      grupoId: 'tributario',
+      nombre: 'Reglas de Impuestos & UVT',
+      descripcion: 'Tarifas (%), bases mínimas dinámicas en UVT y cuentas PUC de retenciones e IVA',
+      icono: '⚖️',
+    },
   ];
 
   nuevoRegistro: any = {
@@ -919,7 +938,11 @@ export class TablasMaestrasComponent implements OnInit {
   }
 
   cargarDatos(): void {
-    if (this.catalogoActivo === 'conceptos-nomina' || this.catalogoActivo === 'tipos-contrato-nomina') {
+    if (
+      this.catalogoActivo === 'conceptos-nomina' ||
+      this.catalogoActivo === 'tipos-contrato-nomina' ||
+      this.catalogoActivo === 'reglas-impuestos'
+    ) {
       return;
     }
     if (this.catalogoActivo === 'departamentos-dane') {
