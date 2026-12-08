@@ -231,6 +231,18 @@ export class NominaContrato {
   @Column({ type: 'date', nullable: true })
   ultimo_corte_prima?: Date | null;
 
+  @Column({ type: 'varchar', length: 100, nullable: true })
+  banco_pago_nombre?: string | null;
+
+  @Column({ type: 'varchar', length: 30, nullable: true })
+  tipo_cuenta_pago?: string | null; // AHORROS | CORRIENTE
+
+  @Column({ type: 'varchar', length: 50, nullable: true })
+  numero_cuenta_pago?: string | null;
+
+  @Column({ type: 'varchar', length: 20, nullable: true })
+  codigo_banco_ach?: string | null;
+
   @Column({ type: 'enum', enum: EstadoContratoLaboral, default: EstadoContratoLaboral.ACTIVO })
   estado: EstadoContratoLaboral;
 

@@ -124,6 +124,32 @@ export class NominaService {
     });
   }
 
+  importarNovedadesMasivo(payload: any): Observable<any> {
+    return this.http.post<any>(`${this.apiUrl}/periodos/importar-novedades`, {
+      ...payload,
+      empresa_id: this.getEmpresaId(),
+    });
+  }
+
+  generarPila(periodoId: string, operador = '88'): Observable<any> {
+    const params = new HttpParams()
+      .set('empresa_id', this.getEmpresaId())
+      .set('operador', operador);
+    return this.http.get<any>(`${this.apiUrl}/periodos/${periodoId}/pila`, { params });
+  }
+
+  generarDispersionBancaria(
+    periodoId: string,
+    formato: 'ACH_COLOMBIA' | 'BANCOLOMBIA_PAB' | 'CSV_TESORERIA' = 'ACH_COLOMBIA',
+    cuentaOrigen = '',
+  ): Observable<any> {
+    let params = new HttpParams()
+      .set('empresa_id', this.getEmpresaId())
+      .set('formato', formato);
+    if (cuentaOrigen) params = params.set('cuenta_origen', cuentaOrigen);
+    return this.http.get<any>(`${this.apiUrl}/periodos/${periodoId}/dispersion-bancaria`, { params });
+  }
+
   obtenerXmlDetalle(detalleId: string): Observable<any> {
     const params = new HttpParams().set('empresa_id', this.getEmpresaId());
     return this.http.get<any>(`${this.apiUrl}/detalles/${detalleId}/xml`, { params });

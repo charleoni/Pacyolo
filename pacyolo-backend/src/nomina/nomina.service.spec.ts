@@ -9,6 +9,10 @@ import {
   calcularIndemnizacionArt64Cst,
   calcularLiquidacionDefinitivaExacta,
 } from './nomina-liquidacion-contratos.helper.js';
+import {
+  generarArchivoPilaRes2388,
+  generarArchivoDispersionAch,
+} from './nomina-export.helper.js';
 import { EstadoLibranzaPrestamo } from './entities/nomina-novedades-contratos.entity.js';
 import {
   NivelRiesgoArl,
@@ -644,5 +648,152 @@ describe('NominaService & Motor de Cálculo UGPP/DIAN (Sprint 13)', () => {
     expect(contratoMock.dias_vacaciones_disfrutados).toBe(0);
     expect(libranzaRow.saldo_pendiente).toBe(300000);
     expect(libranzaRow.cuotas_pagadas).toBe(1);
+  });
+
+  it('debe generar archivo plano PILA (Res. 2388) y archivos de Dispersión Bancaria ACH/PAB detectando cuentas faltantes', () => {
+    const empresa: any = { nit: '900123456', digito_verificacion: 7, razon_social: 'MEGA EMPRESA SAS' };
+    const periodo: any = {
+      anio: 2026,
+      mes: 11,
+      numero_periodo: 1,
+      fecha_fin: new Date('2026-11-30'),
+      fecha_pago: new Date('2026-11-30'),
+    };
+    const detalles: any[] = [
+      {
+        dias_trabajados: 25,
+        dias_cotizados_pila: 30,
+        dias_incapacidad_eps: 5,
+        ibc_seguridad_social: 3000000,
+        deduccion_salud: 120000,
+        deduccion_pension: 120000,
+        deduccion_fsp: 0,
+        aporte_salud_patronal: 0,
+        aporte_pension_patronal: 360000,
+        aporte_arl: 13050,
+        aporte_caja: 100000,
+        aporte_sena: 0,
+        aporte_icbf: 0,
+        neto_pagar: 2760000,
+        contrato: {
+          codigo_contrato: 'CTR-01',
+          tipo_contrato: 'TERMINO_INDEFINIDO',
+          salario_basico: 3000000,
+          eps_nombre: 'SURA',
+          afp_nombre: 'PORVENIR',
+          banco_pago_nombre: 'BANCOLOMBIA',
+          tipo_cuenta_pago: 'AHORROS',
+          numero_cuenta_pago: '12345678901',
+          codigo_banco_ach: '1007',
+          empleado: {
+            tipo_identificacion: 'CC',
+            numero_identificacion: '10203040',
+            nombre_completo: 'María Pérez',
+          },
+        },
+      },
+      {
+        dias_trabajados: 30,
+        dias_cotizados_pila: 30,
+        ibc_seguridad_social: 1500000,
+        deduccion_salud: 60000,
+        deduccion_pension: 60000,
+        deduccion_fsp: 0,
+        aporte_salud_patronal: 0,
+        aporte_pension_patronal: 180000,
+        aporte_arl: 7830,
+        aporte_caja: 60000,
+        aporte_sena: 0,
+        aporte_icbf: 0,
+        neto_pagar: 1380000,
+        contrato: {
+          codigo_contrato: 'CTR-02',
+          tipo_contrato: 'TERMINO_FIJO',
+          salario_basico: 1500000,
+          empleado: {
+            tipo_identificacion: 'CC',
+            numero_identificacion: '50607080',
+            nombre_completo: 'Pedro Gómez',
+          },
+        },
+      },
+    ];
+
+    const pila = generarArchivoPilaRes2388({ empresa, periodo, detalles });
+    expect(pila.filename).toBe('PILA_2388_202611_P1.txt');
+    const lineasPila = pila.contenido.split('\r\n');
+    expect(lineasPila.length).toBe(3); // 01 encabezado + 2 registros tipo 02
+    expect(lineasPila[0].startsWith('01')).toBe(true);
+    expect(lineasPila[1].startsWith('0200001')).toBe(true);
+    expect(pila.resumen_pila.total_cotizantes).toBe(2);
+    expect(pila.resumen_pila.total_general_pila).toBeGreaterThan(1000000);
+
+    const pab = generarArchivoDispersionAch({
+      empresa,
+      periodo,
+      detalles,
+      formato: 'BANCOLOMBIA_PAB',
+      cuentaOrigen: '555666777',
+    });
+    expect(pab.filename).toContain('BANCOLOMBIA_PAB');
+    expect(pab.total_registros).toBe(2);
+    expect(pab.total_dispersion).toBe(4140000);
+    expect(pab.sin_cuenta_bancaria.length).toBe(1);
+    expect(pab.sin_cuenta_bancaria[0].codigo_contrato).toBe('CTR-02');
+  });
+
+  it('debe importar masivamente novedades emparejando por NIT y código de contrato', async () => {
+    const c1: any = {
+      id: 'ctr-1',
+      codigo_contrato: 'CTR-10',
+      tipo_contrato: 'TERMINO_INDEFINIDO',
+      salario_basico: 2200000,
+      aplica_auxilio_transporte: false,
+      nivel_riesgo_arl: NivelRiesgoArl.I,
+      empleado: { numero_identificacion: '1010', nombre_completo: 'Sofía' },
+    };
+    const periodoSave = {
+      id: 'per-mas-1',
+      empresa_id: 'emp-1',
+      anio: 2026,
+      mes: 11,
+      numero_periodo: 1,
+      estado: EstadoNominaPeriodo.BORRADOR,
+      detalles: [],
+    };
+
+    const service = new NominaService(
+      { findOne: vi.fn().mockResolvedValue({ ...param2026 }), create: vi.fn((d: any) => d) } as any,
+      { find: vi.fn().mockResolvedValue([c1]) } as any,
+      {
+        findOne: vi.fn().mockResolvedValue(null),
+        create: vi.fn(() => ({ ...periodoSave })),
+        save: vi.fn(async (d: any) => ({ ...periodoSave, ...d })),
+      } as any,
+      { create: vi.fn((d: any) => ({ id: 'det-m', ...d })), save: vi.fn(async (d: any) => d), delete: vi.fn() } as any,
+      {} as any,
+      {} as any,
+      {} as any,
+      { registrarLog: vi.fn() } as any,
+    );
+
+    const res = await service.importarNovedadesMasivo({
+      empresa_id: 'emp-1',
+      anio: 2026,
+      mes: 11,
+      numero_periodo: 1,
+      frecuencia: 'MENSUAL' as any,
+      fecha_inicio: '2026-11-01',
+      fecha_fin: '2026-11-30',
+      fecha_pago: '2026-11-30',
+      filas: [
+        { numero_identificacion: '1010', dias_trabajados: 30, comisiones: 350000 },
+        { numero_identificacion: '9999', dias_trabajados: 30 },
+      ],
+    });
+
+    expect(res.contratos_emparejados).toBe(1);
+    expect(res.advertencias_no_encontrados).toEqual([{ fila: 2, referencia: '9999' }]);
+    expect(res.periodo.detalles[0].comisiones_bonificaciones).toBe(350000);
   });
 });

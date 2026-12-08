@@ -42,6 +42,7 @@ import {
   LiquidarPrimaSemestralDto,
   CreateLibranzaPrestamoDto,
   ImportarContratosMasivoDto,
+  ImportarNovedadesMasivoDto,
   NovedadConceptoInputDto,
 } from './dto/nomina.dto.js';
 import {
@@ -53,6 +54,11 @@ import {
   calcularPrimaSemestralContrato,
   formatIsoDate,
 } from './nomina-liquidacion-contratos.helper.js';
+import {
+  generarArchivoPilaRes2388,
+  generarArchivoDispersionAch,
+  FormatoDispersionAch,
+} from './nomina-export.helper.js';
 
 @Injectable()
 export class NominaService {
@@ -451,6 +457,10 @@ export class NominaService {
       ...(dto.ultimo_corte_prima !== undefined
         ? { ultimo_corte_prima: dto.ultimo_corte_prima ? new Date(dto.ultimo_corte_prima) : null }
         : {}),
+      ...(dto.banco_pago_nombre !== undefined ? { banco_pago_nombre: dto.banco_pago_nombre || null } : {}),
+      ...(dto.tipo_cuenta_pago !== undefined ? { tipo_cuenta_pago: dto.tipo_cuenta_pago || null } : {}),
+      ...(dto.numero_cuenta_pago !== undefined ? { numero_cuenta_pago: dto.numero_cuenta_pago || null } : {}),
+      ...(dto.codigo_banco_ach !== undefined ? { codigo_banco_ach: dto.codigo_banco_ach || null } : {}),
     });
 
     const guardado = await this.contratoRepo.save(contrato);
@@ -1263,6 +1273,126 @@ export class NominaService {
     });
 
     return { periodo: guardado };
+  }
+
+  /**
+   * Importación masiva de novedades (Mega Empresas: 100-10.000+ empleados por identificación o código de contrato)
+   */
+  async importarNovedadesMasivo(dto: ImportarNovedadesMasivoDto, usuario?: any) {
+    const contratos = await this.contratoRepo.find({
+      where: { empresa_id: dto.empresa_id, estado: EstadoContratoLaboral.ACTIVO },
+      relations: { empleado: true },
+    });
+    const porCodigo = new Map(contratos.map((c) => [c.codigo_contrato.trim().toUpperCase(), c]));
+    const porNit = new Map(
+      contratos
+        .filter((c) => c.empleado?.numero_identificacion)
+        .map((c) => [c.empleado.numero_identificacion.trim(), c]),
+    );
+
+    const novedadesMap = new Map<string, any>();
+    const noEncontrados: Array<{ fila: number; referencia: string }> = [];
+
+    dto.filas.forEach((f, idx) => {
+      const codKey = (f.codigo_contrato || '').trim().toUpperCase();
+      const nitKey = (f.numero_identificacion || '').trim();
+      const ctr = (codKey ? porCodigo.get(codKey) : undefined) || (nitKey ? porNit.get(nitKey) : undefined);
+      if (!ctr) {
+        noEncontrados.push({ fila: idx + 1, referencia: f.codigo_contrato || f.numero_identificacion || 'vacía' });
+        return;
+      }
+
+      const conceptos: NovedadConceptoInputDto[] = [];
+      if (Number(f.horas_hed || 0) > 0) conceptos.push({ codigo_concepto: 'HED', cantidad: Number(f.horas_hed) });
+      if (Number(f.horas_hen || 0) > 0) conceptos.push({ codigo_concepto: 'HEN', cantidad: Number(f.horas_hen) });
+      if (Number(f.horas_rn || 0) > 0) conceptos.push({ codigo_concepto: 'RN', cantidad: Number(f.horas_rn) });
+      if (Number(f.comisiones || 0) > 0) conceptos.push({ codigo_concepto: 'COMISION', valor: Number(f.comisiones) });
+      if (Number(f.bono_no_salarial || 0) > 0) conceptos.push({ codigo_concepto: 'BONO_NO_SALARIAL', valor: Number(f.bono_no_salarial) });
+      if (Number(f.otras_deducciones || 0) > 0) conceptos.push({ codigo_concepto: 'OTRAS_DED', valor: Number(f.otras_deducciones) });
+
+      novedadesMap.set(ctr.id, {
+        contrato_id: ctr.id,
+        dias_trabajados: Number(f.dias_trabajados),
+        dias_incapacidad_eps: Number(f.dias_incapacidad_eps || 0),
+        dias_incapacidad_arl: Number(f.dias_incapacidad_arl || 0),
+        dias_licencia_remunerada: Number(f.dias_licencia_remunerada || 0),
+        dias_licencia_no_remunerada: Number(f.dias_licencia_no_remunerada || 0),
+        dias_vacaciones_disfrutados: Number(f.dias_vacaciones_disfrutados || 0),
+        novedades_conceptos: conceptos,
+      });
+    });
+
+    const periodo = await this.liquidarPeriodo(
+      {
+        empresa_id: dto.empresa_id,
+        anio: dto.anio,
+        mes: dto.mes,
+        numero_periodo: dto.numero_periodo,
+        frecuencia: dto.frecuencia,
+        fecha_inicio: dto.fecha_inicio,
+        fecha_fin: dto.fecha_fin,
+        fecha_pago: dto.fecha_pago,
+        novedades: Array.from(novedadesMap.values()),
+      },
+      usuario,
+    );
+
+    return {
+      periodo,
+      filas_recibidas: dto.filas.length,
+      contratos_emparejados: novedadesMap.size,
+      advertencias_no_encontrados: noEncontrados,
+    };
+  }
+
+  /**
+   * Genera archivo plano PILA (Resolución 2388 de 2016) para SOI / MiPlanilla / Simple / Aportes en Línea
+   */
+  async generarPilaPeriodo(empresaId: string, periodoId: string, codigoOperador?: string) {
+    const periodo = await this.periodoRepo.findOne({
+      where: { id: periodoId, empresa_id: empresaId },
+      relations: { detalles: { contrato: { empleado: true } } },
+    });
+    if (!periodo) throw new NotFoundException(`Período de nómina ${periodoId} no encontrado.`);
+
+    const empresa = await this.empresaRepo?.findOne
+      ? await this.empresaRepo.findOne({ where: { id: empresaId } })
+      : null;
+
+    return generarArchivoPilaRes2388({
+      empresa,
+      periodo,
+      detalles: periodo.detalles || [],
+      codigoOperador,
+    });
+  }
+
+  /**
+   * Genera archivo plano de Dispersión Bancaria Masiva (ACH Colombia / Bancolombia PAB / CSV Tesorería)
+   */
+  async generarDispersionBancariaPeriodo(
+    empresaId: string,
+    periodoId: string,
+    formato?: FormatoDispersionAch,
+    cuentaOrigen?: string,
+  ) {
+    const periodo = await this.periodoRepo.findOne({
+      where: { id: periodoId, empresa_id: empresaId },
+      relations: { detalles: { contrato: { empleado: true } } },
+    });
+    if (!periodo) throw new NotFoundException(`Período de nómina ${periodoId} no encontrado.`);
+
+    const empresa = await this.empresaRepo?.findOne
+      ? await this.empresaRepo.findOne({ where: { id: empresaId } })
+      : null;
+
+    return generarArchivoDispersionAch({
+      empresa,
+      periodo,
+      detalles: periodo.detalles || [],
+      formato,
+      cuentaOrigen,
+    });
   }
 
   async obtenerXmlDetalle(empresaId: string, detalleId: string) {

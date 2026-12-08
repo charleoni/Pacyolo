@@ -309,6 +309,26 @@ export class CreateNominaContratoDto {
   @IsOptional()
   @IsDateString()
   ultimo_corte_prima?: string;
+
+  @ApiPropertyOptional()
+  @IsOptional()
+  @IsString()
+  banco_pago_nombre?: string;
+
+  @ApiPropertyOptional()
+  @IsOptional()
+  @IsString()
+  tipo_cuenta_pago?: string;
+
+  @ApiPropertyOptional()
+  @IsOptional()
+  @IsString()
+  numero_cuenta_pago?: string;
+
+  @ApiPropertyOptional()
+  @IsOptional()
+  @IsString()
+  codigo_banco_ach?: string;
 }
 
 export class UpdateNominaContratoDto {
@@ -445,6 +465,26 @@ export class UpdateNominaContratoDto {
   @IsOptional()
   @IsString()
   motivo_cambio?: string;
+
+  @ApiPropertyOptional()
+  @IsOptional()
+  @IsString()
+  banco_pago_nombre?: string;
+
+  @ApiPropertyOptional()
+  @IsOptional()
+  @IsString()
+  tipo_cuenta_pago?: string;
+
+  @ApiPropertyOptional()
+  @IsOptional()
+  @IsString()
+  numero_cuenta_pago?: string;
+
+  @ApiPropertyOptional()
+  @IsOptional()
+  @IsString()
+  codigo_banco_ach?: string;
 }
 
 export class NovedadConceptoInputDto {
@@ -770,6 +810,141 @@ export class CambiarEstadoLibranzaDto {
   @IsString()
   @IsNotEmpty()
   estado: string;
+}
+
+export class NovedadMasivaFilaDto {
+  @ApiPropertyOptional({ example: '10203040' })
+  @IsOptional()
+  @IsString()
+  numero_identificacion?: string;
+
+  @ApiPropertyOptional({ example: 'CTR-0001' })
+  @IsOptional()
+  @IsString()
+  codigo_contrato?: string;
+
+  @ApiProperty({ example: 30 })
+  @IsInt()
+  @Min(0)
+  @Max(30)
+  dias_trabajados: number;
+
+  @ApiPropertyOptional({ example: 0 })
+  @IsOptional()
+  @IsInt()
+  @Min(0)
+  @Max(30)
+  dias_incapacidad_eps?: number;
+
+  @ApiPropertyOptional({ example: 0 })
+  @IsOptional()
+  @IsInt()
+  @Min(0)
+  @Max(30)
+  dias_incapacidad_arl?: number;
+
+  @ApiPropertyOptional({ example: 0 })
+  @IsOptional()
+  @IsInt()
+  @Min(0)
+  @Max(30)
+  dias_licencia_remunerada?: number;
+
+  @ApiPropertyOptional({ example: 0 })
+  @IsOptional()
+  @IsInt()
+  @Min(0)
+  @Max(30)
+  dias_licencia_no_remunerada?: number;
+
+  @ApiPropertyOptional({ example: 0 })
+  @IsOptional()
+  @IsInt()
+  @Min(0)
+  @Max(30)
+  dias_vacaciones_disfrutados?: number;
+
+  @ApiPropertyOptional({ example: 0 })
+  @IsOptional()
+  @IsNumber()
+  @Min(0)
+  horas_hed?: number;
+
+  @ApiPropertyOptional({ example: 0 })
+  @IsOptional()
+  @IsNumber()
+  @Min(0)
+  horas_hen?: number;
+
+  @ApiPropertyOptional({ example: 0 })
+  @IsOptional()
+  @IsNumber()
+  @Min(0)
+  horas_rn?: number;
+
+  @ApiPropertyOptional({ example: 0 })
+  @IsOptional()
+  @IsNumber()
+  @Min(0)
+  comisiones?: number;
+
+  @ApiPropertyOptional({ example: 0 })
+  @IsOptional()
+  @IsNumber()
+  @Min(0)
+  bono_no_salarial?: number;
+
+  @ApiPropertyOptional({ example: 0 })
+  @IsOptional()
+  @IsNumber()
+  @Min(0)
+  otras_deducciones?: number;
+}
+
+export class ImportarNovedadesMasivoDto {
+  @ApiProperty()
+  @IsUUID()
+  empresa_id: string;
+
+  @ApiProperty({ example: 2026 })
+  @IsInt()
+  @Min(2020)
+  @Max(2100)
+  anio: number;
+
+  @ApiProperty({ example: 10 })
+  @IsInt()
+  @Min(1)
+  @Max(12)
+  mes: number;
+
+  @ApiProperty({ example: 1 })
+  @IsInt()
+  @Min(1)
+  @Max(2)
+  numero_periodo: number;
+
+  @ApiProperty({ enum: FrecuenciaNomina })
+  @IsEnum(FrecuenciaNomina)
+  frecuencia: FrecuenciaNomina;
+
+  @ApiProperty({ example: '2026-10-01' })
+  @IsDateString()
+  fecha_inicio: string;
+
+  @ApiProperty({ example: '2026-10-30' })
+  @IsDateString()
+  fecha_fin: string;
+
+  @ApiProperty({ example: '2026-10-30' })
+  @IsDateString()
+  fecha_pago: string;
+
+  @ApiProperty({ type: [NovedadMasivaFilaDto] })
+  @IsArray()
+  @ValidateNested({ each: true })
+  @Type(() => NovedadMasivaFilaDto)
+  filas: NovedadMasivaFilaDto[];
 }
 
 export class AnularNominaPeriodoDto {

@@ -13,6 +13,7 @@ import { TablePaginationComponent } from '../../../shared/components/table-pagin
 import { NominaDefinitivaModalComponent } from './nomina-definitiva-modal.component';
 import { NominaLibranzasPanelComponent } from './nomina-libranzas-panel.component';
 import { NominaContratosExtrasModalComponent } from './nomina-contratos-extras-modal.component';
+import { NominaMegaEmpresaModalComponent } from './nomina-mega-empresa-modal.component';
 import { imprimirElementoAislado } from '../../../core/utils/print.util';
 
 @Component({
@@ -29,6 +30,7 @@ import { imprimirElementoAislado } from '../../../core/utils/print.util';
     NominaDefinitivaModalComponent,
     NominaLibranzasPanelComponent,
     NominaContratosExtrasModalComponent,
+    NominaMegaEmpresaModalComponent,
   ],
   template: `
     <div class="space-y-6">
@@ -81,9 +83,12 @@ import { imprimirElementoAislado } from '../../../core/utils/print.util';
               </div>
             </div>
 
-            <div class="flex gap-2">
+            <div class="flex flex-wrap gap-2">
               <button (click)="abrirModalPrima()" class="px-4 py-2.5 bg-amber-600/20 hover:bg-amber-600/30 text-amber-300 border border-amber-500/30 rounded-xl text-xs font-bold cursor-pointer">
                 🎁 Prima Semestral
+              </button>
+              <button (click)="modalImportarNovedadesVisible.set(true)" class="px-4 py-2.5 bg-slate-800 hover:bg-slate-700 text-indigo-300 border border-slate-700 rounded-xl text-xs font-bold cursor-pointer">
+                📥 Importar Novedades CSV
               </button>
               <button (click)="abrirModalNovedades()" class="px-5 py-2.5 bg-emerald-600 hover:bg-emerald-500 text-white rounded-xl text-xs font-bold shadow-lg shadow-emerald-600/20 cursor-pointer">
                 ⚡ Liquidar Nómina (Novedades)
@@ -105,6 +110,10 @@ import { imprimirElementoAislado } from '../../../core/utils/print.util';
                   </div>
                 </div>
                 <div class="flex flex-wrap gap-2">
+                  @if (p.estado !== 'ANULADA') {
+                    <button (click)="abrirExportMega(p, 'pila')" class="px-3 py-1.5 bg-slate-800 hover:bg-slate-700 text-cyan-300 border border-cyan-500/30 rounded-xl text-xs font-bold cursor-pointer">📄 PILA 2388</button>
+                    <button (click)="abrirExportMega(p, 'ach')" class="px-3 py-1.5 bg-slate-800 hover:bg-slate-700 text-emerald-300 border border-emerald-500/30 rounded-xl text-xs font-bold cursor-pointer">🏦 Dispersión ACH/PAB</button>
+                  }
                   @if (p.estado === 'BORRADOR') {
                     <button (click)="causar(p)" class="px-4 py-1.5 bg-indigo-600 hover:bg-indigo-500 text-white rounded-xl text-xs font-bold cursor-pointer">✅ Causar CAU & Generar XML DIAN</button>
                     <button (click)="abrirModalAnularPeriodo(p, 'nomina')" class="px-3 py-1.5 bg-rose-600/20 hover:bg-rose-600/30 text-rose-300 border border-rose-500/30 rounded-xl text-xs font-bold cursor-pointer">🗑️ Anular</button>
@@ -404,6 +413,13 @@ import { imprimirElementoAislado } from '../../../core/utils/print.util';
               </p>
             </div>
             <div class="flex items-center gap-2">
+              <input
+                type="text"
+                [ngModel]="busquedaNovedades()"
+                (ngModelChange)="busquedaNovedades.set($event); paginaNovedades.set(1)"
+                placeholder="Buscar empleado o NIT..."
+                class="bg-slate-950 border border-slate-700 text-white rounded-xl px-3 py-1.5 w-52"
+              />
               <a
                 routerLink="/dashboard/parametros"
                 [queryParams]="{ catalogo: 'conceptos-nomina' }"
@@ -435,7 +451,7 @@ import { imprimirElementoAislado } from '../../../core/utils/print.util';
                 </tr>
               </thead>
               <tbody class="divide-y divide-slate-800">
-                @for (n of novedadesBuffer; track n.contrato_id) {
+                @for (n of novedadesPaginadas(); track n.contrato_id) {
                   <tr class="hover:bg-slate-800/20">
                     <td class="py-2 px-3 sticky left-0 bg-slate-900 border-r border-slate-800 z-10">
                       <div class="font-semibold text-white truncate max-w-[195px]">{{ n.empleado_nombre }}</div>
@@ -492,6 +508,14 @@ import { imprimirElementoAislado } from '../../../core/utils/print.util';
               </tbody>
             </table>
           </div>
+
+          <app-table-pagination
+            [totalItems]="novedadesFiltradas().length"
+            [currentPage]="paginaNovedades()"
+            [pageSize]="tamanoNovedades()"
+            (pageChange)="paginaNovedades.set($event)"
+            (pageSizeChange)="tamanoNovedades.set($event); paginaNovedades.set(1)">
+          </app-table-pagination>
 
           <div class="flex justify-end gap-2 pt-3 border-t border-slate-800">
             <button (click)="modalNovedadesAbierto.set(false)" class="px-4 py-2 bg-slate-800 text-slate-300 rounded-xl font-semibold cursor-pointer">Cancelar</button>
@@ -588,7 +612,7 @@ import { imprimirElementoAislado } from '../../../core/utils/print.util';
       (liquidado)="cargarTodo()">
     </app-nomina-definitiva-modal>
 
-    <!-- MODALES EXTRAS DE CONTRATO (HISTORIAL Y CSV MASIVO) -->
+    <!-- MODAL CONTRATOS EXTRAS (HISTORIAL / CSV) -->
     <app-nomina-contratos-extras-modal
       [historialVisible]="modalHistorialVisible()"
       [contratoHistorial]="contratoHistorial()"
@@ -598,6 +622,21 @@ import { imprimirElementoAislado } from '../../../core/utils/print.util';
       (cerrarImportar)="modalImportarVisible.set(false)"
       (importado)="cargarTodo()">
     </app-nomina-contratos-extras-modal>
+
+    <!-- MODAL MEGA EMPRESA (IMPORTADOR NOVEDADES CSV + PILA 2388 + DISPERSIÓN ACH/PAB) -->
+    <app-nomina-mega-empresa-modal
+      [importarVisible]="modalImportarNovedadesVisible()"
+      [anio]="liqAnio"
+      [mes]="liqMes"
+      [frecuencia]="liqFrecuencia"
+      [fechaInicio]="liqInicio"
+      [fechaFin]="liqFin"
+      (cerrarImportar)="modalImportarNovedadesVisible.set(false)"
+      (importado)="modalImportarNovedadesVisible.set(false); cargarTodo()"
+      [exportTipo]="exportMegaTipo()"
+      [periodo]="exportMegaPeriodo()"
+      (cerrarExport)="exportMegaTipo.set(null)">
+    </app-nomina-mega-empresa-modal>
 
     <!-- MODAL NUEVO / EDITAR CONTRATO -->
     @if (modalContratoAbierto()) {
@@ -729,6 +768,25 @@ import { imprimirElementoAislado } from '../../../core/utils/print.util';
               <div>
                 <label class="block text-slate-400 mb-1">Últ. Corte Prima</label>
                 <input type="date" formControlName="ultimo_corte_prima" class="w-full bg-slate-800 border border-slate-700 text-white rounded-xl px-3 py-2 font-mono" />
+              </div>
+              <div>
+                <label class="block text-slate-400 mb-1">Banco Dispersión</label>
+                <input type="text" formControlName="banco_pago_nombre" placeholder="Ej: Bancolombia / Davivienda" class="w-full bg-slate-800 border border-slate-700 text-white rounded-xl px-3 py-2" />
+              </div>
+              <div>
+                <label class="block text-slate-400 mb-1">Tipo Cuenta</label>
+                <select formControlName="tipo_cuenta_pago" class="w-full bg-slate-800 border border-slate-700 text-white rounded-xl px-3 py-2">
+                  <option value="AHORROS">Ahorros</option>
+                  <option value="CORRIENTE">Corriente</option>
+                </select>
+              </div>
+              <div>
+                <label class="block text-slate-400 mb-1">Número Cuenta Pago</label>
+                <input type="text" formControlName="numero_cuenta_pago" placeholder="Ej: 12345678901" class="w-full bg-slate-800 border border-slate-700 text-white rounded-xl px-3 py-2 font-mono" />
+              </div>
+              <div>
+                <label class="block text-slate-400 mb-1">Código Banco ACH</label>
+                <input type="text" formControlName="codigo_banco_ach" placeholder="1007=Bancolombia, 1051=Davivienda" class="w-full bg-slate-800 border border-slate-700 text-white rounded-xl px-3 py-2 font-mono" />
               </div>
               @if (contratoEditandoId()) {
                 <div class="col-span-2 md:col-span-4">
@@ -956,6 +1014,25 @@ export class NominaAdminComponent implements OnInit {
 
   modalNovedadesAbierto = signal(false);
   novedadesBuffer: any[] = [];
+  novedadesBufferSignal = signal<any[]>([]);
+  busquedaNovedades = signal<string>('');
+  paginaNovedades = signal<number>(1);
+  tamanoNovedades = signal<number>(25);
+  novedadesFiltradas = computed(() => {
+    const q = this.busquedaNovedades().trim().toLowerCase();
+    const list = this.novedadesBufferSignal();
+    if (!q) return list;
+    return list.filter((n) => (n.empleado_nombre || '').toLowerCase().includes(q));
+  });
+  novedadesPaginadas = computed(() => {
+    const p = this.paginaNovedades();
+    const s = this.tamanoNovedades();
+    return this.novedadesFiltradas().slice((p - 1) * s, p * s);
+  });
+
+  modalImportarNovedadesVisible = signal(false);
+  exportMegaTipo = signal<'pila' | 'ach' | null>(null);
+  exportMegaPeriodo = signal<any | null>(null);
 
   modalPrimaAbierto = signal(false);
   primaAnio = new Date().getFullYear();
@@ -1034,6 +1111,10 @@ export class NominaAdminComponent implements OnInit {
       dias_vacaciones_disfrutados: [0],
       ultimo_corte_cesantias: [''],
       ultimo_corte_prima: [''],
+      banco_pago_nombre: [''],
+      tipo_cuenta_pago: ['AHORROS'],
+      numero_cuenta_pago: [''],
+      codigo_banco_ach: ['1007'],
       motivo_cambio: [''],
     });
   }
@@ -1131,6 +1212,10 @@ export class NominaAdminComponent implements OnInit {
       dias_vacaciones_disfrutados: 0,
       ultimo_corte_cesantias: '',
       ultimo_corte_prima: '',
+      banco_pago_nombre: '',
+      tipo_cuenta_pago: 'AHORROS',
+      numero_cuenta_pago: '',
+      codigo_banco_ach: '1007',
       motivo_cambio: '',
     });
     this.modalContratoAbierto.set(true);
@@ -1163,6 +1248,10 @@ export class NominaAdminComponent implements OnInit {
       dias_vacaciones_disfrutados: Number(c.dias_vacaciones_disfrutados || 0),
       ultimo_corte_cesantias: c.ultimo_corte_cesantias ? String(c.ultimo_corte_cesantias).split('T')[0] : '',
       ultimo_corte_prima: c.ultimo_corte_prima ? String(c.ultimo_corte_prima).split('T')[0] : '',
+      banco_pago_nombre: c.banco_pago_nombre || c.empleado?.banco_nombre || '',
+      tipo_cuenta_pago: c.tipo_cuenta_pago || c.empleado?.tipo_cuenta_bancaria || 'AHORROS',
+      numero_cuenta_pago: c.numero_cuenta_pago || c.empleado?.numero_cuenta_bancaria || '',
+      codigo_banco_ach: c.codigo_banco_ach || '1007',
       motivo_cambio: '',
     });
     this.modalContratoAbierto.set(true);
@@ -1193,6 +1282,10 @@ export class NominaAdminComponent implements OnInit {
       dias_vacaciones_disfrutados: Number(raw.dias_vacaciones_disfrutados || 0),
       ultimo_corte_cesantias: raw.ultimo_corte_cesantias || undefined,
       ultimo_corte_prima: raw.ultimo_corte_prima || undefined,
+      banco_pago_nombre: raw.banco_pago_nombre?.trim() || undefined,
+      tipo_cuenta_pago: raw.tipo_cuenta_pago || undefined,
+      numero_cuenta_pago: raw.numero_cuenta_pago?.trim() || undefined,
+      codigo_banco_ach: raw.codigo_banco_ach?.trim() || undefined,
     };
 
     if (this.contratoEditandoId()) {
@@ -1307,7 +1400,15 @@ export class NominaAdminComponent implements OnInit {
       cantidades: {} as Record<string, number>,
       valores: {} as Record<string, number>,
     }));
+    this.novedadesBufferSignal.set(this.novedadesBuffer);
+    this.busquedaNovedades.set('');
+    this.paginaNovedades.set(1);
     this.modalNovedadesAbierto.set(true);
+  }
+
+  abrirExportMega(p: any, tipo: 'pila' | 'ach'): void {
+    this.exportMegaPeriodo.set(p);
+    this.exportMegaTipo.set(tipo);
   }
 
   confirmarLiquidacionConNovedades(): void {

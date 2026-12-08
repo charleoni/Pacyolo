@@ -30,7 +30,9 @@ import {
   ImportarContratosMasivoDto,
   CambiarEstadoLibranzaDto,
   AnularNominaPeriodoDto,
+  ImportarNovedadesMasivoDto,
 } from './dto/nomina.dto.js';
+import type { FormatoDispersionAch } from './nomina-export.helper.js';
 import { EstadoLibranzaPrestamo } from './entities/nomina-novedades-contratos.entity.js';
 
 @ApiTags('Nómina Electrónica & Seguridad Social (UGPP / DIAN)')
@@ -134,6 +136,38 @@ export class NominaController {
   @ApiOperation({ summary: 'Liquidar nómina del período con novedades, deducciones, aportes y provisiones' })
   async liquidar(@Request() req: any, @Body() dto: LiquidarNominaDto) {
     return await this.nominaService.liquidarPeriodo(dto, req.user);
+  }
+
+  @Post('periodos/importar-novedades')
+  @Roles(RolUsuario.SUPER_ADMIN, RolUsuario.ADMIN_EMPRESA, RolUsuario.CONTADOR_LIDER, RolUsuario.AUXILIAR_CONTABLE)
+  @ApiOperation({ summary: 'Importar masivamente novedades CSV/JSON y liquidar período (escala Mega Empresa)' })
+  async importarNovedades(@Request() req: any, @Body() dto: ImportarNovedadesMasivoDto) {
+    return await this.nominaService.importarNovedadesMasivo(dto, req.user);
+  }
+
+  @Get('periodos/:id/pila')
+  @ApiOperation({ summary: 'Generar archivo plano PILA (Resolución 2388 de 2016) para operadores de pago' })
+  async generarPila(
+    @Request() req: any,
+    @Param('id', ParseUUIDPipe) id: string,
+    @Query('empresa_id') empresaIdQuery?: string,
+    @Query('operador') operador?: string,
+  ) {
+    const empresaId = this.resolverEmpresaId(req, empresaIdQuery);
+    return await this.nominaService.generarPilaPeriodo(empresaId, id, operador);
+  }
+
+  @Get('periodos/:id/dispersion-bancaria')
+  @ApiOperation({ summary: 'Generar archivo de Dispersión Bancaria Masiva (Bancolombia PAB / ACH / CSV)' })
+  async generarDispersion(
+    @Request() req: any,
+    @Param('id', ParseUUIDPipe) id: string,
+    @Query('empresa_id') empresaIdQuery?: string,
+    @Query('formato') formato?: FormatoDispersionAch,
+    @Query('cuenta_origen') cuentaOrigen?: string,
+  ) {
+    const empresaId = this.resolverEmpresaId(req, empresaIdQuery);
+    return await this.nominaService.generarDispersionBancariaPeriodo(empresaId, id, formato, cuentaOrigen);
   }
 
   @Post('periodos/:id/causar')
