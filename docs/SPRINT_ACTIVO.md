@@ -4,8 +4,24 @@
 *Ubicación:* `C:\proyectos\PACYOLO\docs\SPRINT_ACTIVO.md`  
 *Arquitectura Maestra:* `C:\proyectos\PACYOLO\docs\ARQUITECTURA_ERP_PACYOLO.md`  
 *Regla de Ritmo:* Base diaria de 2 horas. Si en una jornada se dispone de más tiempo, se adelantan tareas del backlog y se actualiza este registro de inmediato.  
-*Rama Activa:* `sprint/11-libros-oficiales-cierres-estados-financieros`  
-*Última Versión Publicada:* `v0.10.0-sprint10` (Cerrada y Certificada)
+*Rama Activa:* `sprint/16-nomina-electronica-enterprise-dian-ugpp`  
+*Última Versión Publicada:* `v0.15.0-sprint15` (Cerrada y Certificada)
+
+---
+
+## 🎯 SPRINT 16: Nómina Electrónica Enterprise (PyMEs & Mega Empresas — CST / UGPP / DIAN) `[EN PLANIFICACIÓN / BACKLOG ACTIVO]`
+- **Objetivo del Sprint:** Evolucionar el módulo base de nómina (Sprint 13) hacia una solución de grado empresarial apta tanto para micro/pequeñas empresas como para mega empresas (100 a 10,000+ empleados), con estricto cumplimiento laboral colombiano (CST, Ley 2101, Ley 1393, Ley 2277), fiscalización UGPP, contabilización analítica por empleado/centro de costos y transmisión real de Nómina Electrónica ante la DIAN (Resolución 000013 / Anexo Técnico v1.0).
+
+### 📋 Desglose de Micro-Tareas Sprint 16 (Estimación: Bloques de ~2 Horas)
+
+| # | Bloque | Tarea / Entregable Técnico | Estimado | Estado | Fecha Realización |
+| :-: | :--- | :--- | :--- | :-: | :-: |
+| **16.1** | Contratos Laborales Completos & Tipos de Contrato | Exponer en UI/API todos los campos contractuales (`es_salario_integral` con validación piso `>= 13 SMMLV`, `aplica_auxilio_transporte`, `centro_costo_id`, entidades SS: EPS/AFP/ARL/CCF, `fecha_fin_contrato` y alertas de preaviso Art. 46 CST 30 días). Diferenciar `APRENDIZAJE_SENA` (etapa lectiva vs productiva) y `PRACTICAS`. Agregar edición auditada (`PATCH /nomina/contratos/:id`), historial salarial, búsqueda paginada e importación masiva CSV/Excel de contratos. | 2h | `[ ]` Pendiente | — |
+| **16.2** | Motor de Novedades, Ley 2101 & Control UGPP (Ley 1393) | Calcular horas extras y recargos por **cantidad de horas** con divisor horario **Ley 2101 de 2021** (`240`→`230`→`220`→`210` h/mes) y factores legales (`1.25`, `1.75`, `0.35`, `2.00`, `2.50`). Modelar **incapacidades** (EPS 66.67%, ARL 100%, días iniciales), **licencias** (maternidad, paternidad, luto, no remuneradas) y **vacaciones** (disfrutadas/compensadas) diferenciando días trabajados vs días cotizados PILA. Implementar **pagos no salariales (Art. 128 CST)** con regla del **40% Ley 1393** al IBC, **tope máximo 25 SMMLV** y descuentos por cuotas (préstamos, libranzas, embargos). | 2h | `[ ]` Pendiente | — |
+| **16.3** | Retefuente Ley 2277, Liquidación Definitiva & Prima Exactas | Implementar Retefuente Art. 383 **Procedimiento 1 y 2**, dependientes/medicina prepagada/vivienda/AFC y tope exento **`790 UVT` anuales (Ley 2277)**. Corregir `liquidarDefinitivaContrato` a **año comercial 360 días**: excluir `APRENDIZAJE_SENA`, base con auxilio de transporte (`<= 2 SMMLV`) y promedio variable en Cesantías/Prima, cortes exactos (`01/01` cesantías, semestre prima, vacaciones descontando disfrutadas), último salario del período, asistente de **Indemnización Art. 64 CST**, previsualización y **Acta Imprimible de Liquidación Definitiva (Pilar 2)**. Prorratear **Prima Semestral** por días trabajados desde ingreso. | 2h | `[ ]` Pendiente | — |
+| **16.4** | Contabilidad Analítica Enterprise, Períodos & Anulación LIFO | Contabilizar `CAU` con **`tercero_id` por empleado** (habilitando saldos individuales, **Formulario 220** y **Exógena 2276** exactos) y **`centro_costo_id`** diferenciando cuentas `5105` (Admin), `5205` (Ventas) y `7205` (Costo Operación). Causar pasivos de Seguridad Social/Parafiscales por Tercero Administradora (EPS/AFP/ARL/CCF/SENA/ICBF). Ajustar liquidación definitiva para evitar saldo negativo en `2610`. Integrar validación de período abierto (`PeriodosService`) y anulación auditada LIFO (`ANULADA`, Pilar 5). | 2h | `[ ]` Pendiente | — |
+| **16.5** | Escala Mega Empresa: Importador Masivo, PILA & Bancos ACH | Carga masiva CSV/Excel de novedades mensuales y rejilla paginada a 60 FPS (`TablePaginationComponent`) en Angular. Generador oficial de **Archivo Plano PILA (Resolución 2388)** para operadores (SOI, MiPlanilla, Simple, Aportes en Línea) y archivo de **Dispersión Bancaria Masiva (ACH / PAB)** con cuentas bancarias por empleado. | 2h | `[ ]` Pendiente | — |
+| **16.6** | Nómina Electrónica Real DIAN (Res. 000013 / Anexo v1.0) | Generador XML completo `<NominaIndividual TipoXML="102">` (consolidando nóminas quincenales Q1+Q2 en reporte mensual por empleado) y `<NominaIndividualDeAjuste TipoXML="103">` (Reemplazo y Eliminación), con todos los nodos DIAN (`Periodo`, `ProveedorXML`, `CodigoQR`, `Devengados`, `Deducciones`, `Pago`) y CUNE SHA-384 oficial con `SoftwarePIN`. Firma digital **XAdES-EPES** (`.p12/.pfx`), empaquetado ZIP y transmisión SOAP DIAN (`SendTestSetAsync` / `SendNominaSync`) con `TrackId` y `ApplicationResponse`. | 2h | `[ ]` Pendiente | — |
 
 ---
 
