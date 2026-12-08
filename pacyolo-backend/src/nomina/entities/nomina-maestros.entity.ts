@@ -204,6 +204,33 @@ export class NominaContrato {
   @Column({ type: 'varchar', length: 20, nullable: true })
   etapa_aprendizaje?: string | null; // LECTIVA | PRODUCTIVA (solo aprendizaje)
 
+  @Column({ type: 'int', default: 1 })
+  procedimiento_retefuente: number; // 1 = Art. 383 tabla mensual, 2 = % fijo semestral
+
+  @Column({ type: 'decimal', precision: 5, scale: 2, default: 0 })
+  porcentaje_retefuente_proc2: number;
+
+  @Column({ type: 'boolean', default: false })
+  dependientes_economicos: boolean;
+
+  @Column({ type: 'decimal', precision: 14, scale: 2, default: 0 })
+  deduccion_medicina_prepagada: number;
+
+  @Column({ type: 'decimal', precision: 14, scale: 2, default: 0 })
+  deduccion_intereses_vivienda: number;
+
+  @Column({ type: 'decimal', precision: 14, scale: 2, default: 0 })
+  aporte_voluntario_afc: number;
+
+  @Column({ type: 'decimal', precision: 8, scale: 2, default: 0 })
+  dias_vacaciones_disfrutados: number;
+
+  @Column({ type: 'date', nullable: true })
+  ultimo_corte_cesantias?: Date | null;
+
+  @Column({ type: 'date', nullable: true })
+  ultimo_corte_prima?: Date | null;
+
   @Column({ type: 'enum', enum: EstadoContratoLaboral, default: EstadoContratoLaboral.ACTIVO })
   estado: EstadoContratoLaboral;
 

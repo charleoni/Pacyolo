@@ -26,7 +26,11 @@ import {
   PagarNominaDto,
   LiquidarDefinitivaContratoDto,
   LiquidarPrimaSemestralDto,
+  CreateLibranzaPrestamoDto,
+  ImportarContratosMasivoDto,
+  CambiarEstadoLibranzaDto,
 } from './dto/nomina.dto.js';
+import { EstadoLibranzaPrestamo } from './entities/nomina-novedades-contratos.entity.js';
 
 @ApiTags('Nómina Electrónica & Seguridad Social (UGPP / DIAN)')
 @ApiBearerAuth()
@@ -67,11 +71,41 @@ export class NominaController {
     return await this.nominaService.listarContratos(empresaId);
   }
 
+  @Get('contratos/alertas-vencimiento')
+  @ApiOperation({ summary: 'Alertas de contratos a término fijo próximos a vencer (preaviso Art. 46 CST)' })
+  async alertasVencimiento(
+    @Request() req: any,
+    @Query('empresa_id') empresaIdQuery?: string,
+    @Query('dias') diasQuery?: string,
+  ) {
+    const empresaId = this.resolverEmpresaId(req, empresaIdQuery);
+    const dias = diasQuery ? Math.max(1, Number(diasQuery)) : 35;
+    return await this.nominaService.obtenerAlertasVencimiento(empresaId, dias);
+  }
+
   @Post('contratos')
   @Roles(RolUsuario.SUPER_ADMIN, RolUsuario.ADMIN_EMPRESA, RolUsuario.CONTADOR_LIDER, RolUsuario.AUXILIAR_CONTABLE)
   @ApiOperation({ summary: 'Crear contrato laboral vinculado al Maestro de Terceros' })
   async crearContrato(@Request() req: any, @Body() dto: CreateNominaContratoDto) {
     return await this.nominaService.crearContrato(dto, req.user);
+  }
+
+  @Post('contratos/importar-masivo')
+  @Roles(RolUsuario.SUPER_ADMIN, RolUsuario.ADMIN_EMPRESA, RolUsuario.CONTADOR_LIDER, RolUsuario.AUXILIAR_CONTABLE)
+  @ApiOperation({ summary: 'Importación masiva de contratos laborales vinculando terceros por identificación' })
+  async importarMasivo(@Request() req: any, @Body() dto: ImportarContratosMasivoDto) {
+    return await this.nominaService.importarContratosMasivo(dto, req.user);
+  }
+
+  @Get('contratos/:id/historial')
+  @ApiOperation({ summary: 'Historial de altas, modificaciones salariales (otrosíes) y retiro del contrato' })
+  async historialContrato(
+    @Request() req: any,
+    @Param('id', ParseUUIDPipe) id: string,
+    @Query('empresa_id') empresaIdQuery?: string,
+  ) {
+    const empresaId = this.resolverEmpresaId(req, empresaIdQuery);
+    return await this.nominaService.obtenerHistorialContrato(empresaId, id);
   }
 
   @Patch('contratos/:id')
@@ -135,6 +169,15 @@ export class NominaController {
     return await this.nominaService.obtenerXmlDetalle(empresaId, id);
   }
 
+  @Post('contratos/:id/previsualizar-definitiva')
+  @ApiOperation({ summary: 'Previsualizar liquidación definitiva exacta (360 días, indemnización Art. 64 CST)' })
+  async previsualizarDefinitiva(
+    @Param('id', ParseUUIDPipe) id: string,
+    @Body() dto: LiquidarDefinitivaContratoDto,
+  ) {
+    return await this.nominaService.previsualizarDefinitivaContrato(id, dto);
+  }
+
   @Post('contratos/:id/liquidar-definitiva')
   @Roles(RolUsuario.SUPER_ADMIN, RolUsuario.ADMIN_EMPRESA, RolUsuario.CONTADOR_LIDER)
   @ApiOperation({ summary: 'Ejecutar liquidación definitiva de contrato laboral por retiro' })
@@ -144,6 +187,47 @@ export class NominaController {
     @Body() dto: LiquidarDefinitivaContratoDto,
   ) {
     return await this.nominaService.liquidarDefinitivaContrato(id, dto, req.user);
+  }
+
+  @Get('libranzas')
+  @ApiOperation({ summary: 'Listar libranzas, préstamos internos y embargos por cuotas' })
+  async listarLibranzas(
+    @Request() req: any,
+    @Query('empresa_id') empresaIdQuery?: string,
+    @Query('contrato_id') contratoId?: string,
+  ) {
+    const empresaId = this.resolverEmpresaId(req, empresaIdQuery);
+    return await this.nominaService.listarLibranzas(empresaId, contratoId);
+  }
+
+  @Post('libranzas')
+  @Roles(RolUsuario.SUPER_ADMIN, RolUsuario.ADMIN_EMPRESA, RolUsuario.CONTADOR_LIDER, RolUsuario.AUXILIAR_CONTABLE)
+  @ApiOperation({ summary: 'Crear libranza, préstamo o embargo descontable en cuotas automáticas' })
+  async crearLibranza(@Request() req: any, @Body() dto: CreateLibranzaPrestamoDto) {
+    return await this.nominaService.crearLibranza(dto, req.user);
+  }
+
+  @Patch('libranzas/:id/estado')
+  @Roles(RolUsuario.SUPER_ADMIN, RolUsuario.ADMIN_EMPRESA, RolUsuario.CONTADOR_LIDER)
+  @ApiOperation({ summary: 'Cambiar estado de libranza/préstamo (ACTIVO / SUSPENDIDO / PAGADO)' })
+  async cambiarEstadoLibranza(
+    @Request() req: any,
+    @Param('id', ParseUUIDPipe) id: string,
+    @Body() dto: CambiarEstadoLibranzaDto,
+    @Query('empresa_id') empresaIdQuery?: string,
+  ) {
+    const empresaId = this.resolverEmpresaId(req, empresaIdQuery);
+    const est = String(dto.estado).trim().toUpperCase() as EstadoLibranzaPrestamo;
+    if (!Object.values(EstadoLibranzaPrestamo).includes(est)) {
+      throw new BadRequestException(`Estado inválido: ${dto.estado}`);
+    }
+    return await this.nominaService.cambiarEstadoLibranza(empresaId, id, est);
+  }
+
+  @Post('prestaciones/prima/previsualizar')
+  @ApiOperation({ summary: 'Previsualizar Prima de Servicios Semestral prorrateada por empleado' })
+  async previsualizarPrima(@Body() dto: LiquidarPrimaSemestralDto) {
+    return await this.nominaService.previsualizarPrimaSemestral(dto);
   }
 
   @Post('prestaciones/prima')

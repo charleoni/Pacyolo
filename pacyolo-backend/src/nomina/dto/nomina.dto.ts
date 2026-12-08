@@ -256,6 +256,59 @@ export class CreateNominaContratoDto {
   @IsOptional()
   @IsString()
   etapa_aprendizaje?: string;
+
+  @ApiPropertyOptional({ example: 1 })
+  @IsOptional()
+  @IsInt()
+  @Min(1)
+  @Max(2)
+  procedimiento_retefuente?: number;
+
+  @ApiPropertyOptional({ example: 0 })
+  @IsOptional()
+  @IsNumber()
+  @Min(0)
+  @Max(50)
+  porcentaje_retefuente_proc2?: number;
+
+  @ApiPropertyOptional()
+  @IsOptional()
+  @IsBoolean()
+  dependientes_economicos?: boolean;
+
+  @ApiPropertyOptional()
+  @IsOptional()
+  @IsNumber()
+  @Min(0)
+  deduccion_medicina_prepagada?: number;
+
+  @ApiPropertyOptional()
+  @IsOptional()
+  @IsNumber()
+  @Min(0)
+  deduccion_intereses_vivienda?: number;
+
+  @ApiPropertyOptional()
+  @IsOptional()
+  @IsNumber()
+  @Min(0)
+  aporte_voluntario_afc?: number;
+
+  @ApiPropertyOptional()
+  @IsOptional()
+  @IsNumber()
+  @Min(0)
+  dias_vacaciones_disfrutados?: number;
+
+  @ApiPropertyOptional()
+  @IsOptional()
+  @IsDateString()
+  ultimo_corte_cesantias?: string;
+
+  @ApiPropertyOptional()
+  @IsOptional()
+  @IsDateString()
+  ultimo_corte_prima?: string;
 }
 
 export class UpdateNominaContratoDto {
@@ -334,6 +387,64 @@ export class UpdateNominaContratoDto {
   @IsOptional()
   @IsString()
   etapa_aprendizaje?: string;
+
+  @ApiPropertyOptional({ example: 1 })
+  @IsOptional()
+  @IsInt()
+  @Min(1)
+  @Max(2)
+  procedimiento_retefuente?: number;
+
+  @ApiPropertyOptional({ example: 0 })
+  @IsOptional()
+  @IsNumber()
+  @Min(0)
+  @Max(50)
+  porcentaje_retefuente_proc2?: number;
+
+  @ApiPropertyOptional()
+  @IsOptional()
+  @IsBoolean()
+  dependientes_economicos?: boolean;
+
+  @ApiPropertyOptional()
+  @IsOptional()
+  @IsNumber()
+  @Min(0)
+  deduccion_medicina_prepagada?: number;
+
+  @ApiPropertyOptional()
+  @IsOptional()
+  @IsNumber()
+  @Min(0)
+  deduccion_intereses_vivienda?: number;
+
+  @ApiPropertyOptional()
+  @IsOptional()
+  @IsNumber()
+  @Min(0)
+  aporte_voluntario_afc?: number;
+
+  @ApiPropertyOptional()
+  @IsOptional()
+  @IsNumber()
+  @Min(0)
+  dias_vacaciones_disfrutados?: number;
+
+  @ApiPropertyOptional()
+  @IsOptional()
+  @IsDateString()
+  ultimo_corte_cesantias?: string;
+
+  @ApiPropertyOptional()
+  @IsOptional()
+  @IsDateString()
+  ultimo_corte_prima?: string;
+
+  @ApiPropertyOptional()
+  @IsOptional()
+  @IsString()
+  motivo_cambio?: string;
 }
 
 export class NovedadConceptoInputDto {
@@ -479,6 +590,30 @@ export class LiquidarDefinitivaContratoDto {
   @IsDateString()
   fecha_retiro: string;
 
+  @ApiPropertyOptional({ example: 'RENUNCIA_VOLUNTARIA' })
+  @IsOptional()
+  @IsString()
+  causal_retiro?: string;
+
+  @ApiPropertyOptional({ example: 0 })
+  @IsOptional()
+  @IsNumber()
+  @Min(0)
+  promedio_variable?: number;
+
+  @ApiPropertyOptional({ example: 0 })
+  @IsOptional()
+  @IsNumber()
+  @Min(0)
+  @Max(30)
+  dias_salario_pendiente?: number;
+
+  @ApiPropertyOptional({ example: 0 })
+  @IsOptional()
+  @IsNumber()
+  @Min(0)
+  otras_deducciones?: number;
+
   @ApiPropertyOptional({ example: 0 })
   @IsOptional()
   @IsNumber()
@@ -489,6 +624,110 @@ export class LiquidarDefinitivaContratoDto {
   @IsOptional()
   @IsString()
   motivo_retiro?: string;
+}
+
+export class CreateLibranzaPrestamoDto {
+  @ApiProperty()
+  @IsUUID()
+  empresa_id: string;
+
+  @ApiProperty()
+  @IsUUID()
+  contrato_id: string;
+
+  @ApiPropertyOptional({ example: 'LIBRANZA' })
+  @IsOptional()
+  @IsString()
+  codigo_concepto?: string;
+
+  @ApiProperty({ example: 'Préstamo calamidad doméstica / Libranza Banco' })
+  @IsString()
+  @IsNotEmpty()
+  descripcion: string;
+
+  @ApiProperty({ example: 1200000 })
+  @IsNumber()
+  @Min(1)
+  valor_total: number;
+
+  @ApiProperty({ example: 200000 })
+  @IsNumber()
+  @Min(1)
+  valor_cuota: number;
+
+  @ApiProperty({ example: 6 })
+  @IsInt()
+  @Min(1)
+  cuotas_totales: number;
+
+  @ApiProperty({ example: '2026-12-01' })
+  @IsDateString()
+  fecha_inicio: string;
+}
+
+export class ContratoMasivoFilaDto {
+  @ApiProperty({ example: '10203040' })
+  @IsString()
+  @IsNotEmpty()
+  numero_identificacion: string;
+
+  @ApiProperty({ example: 'CTR-1001' })
+  @IsString()
+  @IsNotEmpty()
+  codigo_contrato: string;
+
+  @ApiProperty({ example: 'TERMINO_INDEFINIDO' })
+  @IsString()
+  @IsNotEmpty()
+  tipo_contrato: string;
+
+  @ApiProperty({ example: 'Analista' })
+  @IsString()
+  @IsNotEmpty()
+  cargo: string;
+
+  @ApiProperty({ example: 2500000 })
+  @IsNumber()
+  @Min(1)
+  salario_basico: number;
+
+  @ApiProperty({ example: '2026-01-15' })
+  @IsDateString()
+  fecha_ingreso: string;
+
+  @ApiPropertyOptional()
+  @IsOptional()
+  @IsDateString()
+  fecha_fin_contrato?: string;
+
+  @ApiPropertyOptional()
+  @IsOptional()
+  @IsString()
+  area_contable?: string;
+
+  @ApiPropertyOptional({ enum: NivelRiesgoArl })
+  @IsOptional()
+  @IsEnum(NivelRiesgoArl)
+  nivel_riesgo_arl?: NivelRiesgoArl;
+}
+
+export class ImportarContratosMasivoDto {
+  @ApiProperty()
+  @IsUUID()
+  empresa_id: string;
+
+  @ApiProperty({ type: [ContratoMasivoFilaDto] })
+  @IsArray()
+  @ValidateNested({ each: true })
+  @Type(() => ContratoMasivoFilaDto)
+  contratos: ContratoMasivoFilaDto[];
+}
+
+export class CambiarEstadoLibranzaDto {
+  @ApiProperty({ example: 'SUSPENDIDO' })
+  @IsString()
+  @IsNotEmpty()
+  estado: string;
 }
 
 export class LiquidarPrimaSemestralDto {

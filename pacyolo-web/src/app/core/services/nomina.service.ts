@@ -44,6 +44,47 @@ export class NominaService {
     return this.http.patch<any>(`${this.apiUrl}/contratos/${contratoId}`, payload, { params });
   }
 
+  obtenerAlertasVencimiento(dias = 35): Observable<any[]> {
+    const params = new HttpParams()
+      .set('empresa_id', this.getEmpresaId())
+      .set('dias', String(dias));
+    return this.http.get<any[]>(`${this.apiUrl}/contratos/alertas-vencimiento`, { params });
+  }
+
+  obtenerHistorialContrato(contratoId: string): Observable<any[]> {
+    const params = new HttpParams().set('empresa_id', this.getEmpresaId());
+    return this.http.get<any[]>(`${this.apiUrl}/contratos/${contratoId}/historial`, { params });
+  }
+
+  importarContratosMasivo(contratos: any[]): Observable<any> {
+    return this.http.post<any>(`${this.apiUrl}/contratos/importar-masivo`, {
+      empresa_id: this.getEmpresaId(),
+      contratos,
+    });
+  }
+
+  listarLibranzas(contratoId?: string): Observable<any[]> {
+    let params = new HttpParams().set('empresa_id', this.getEmpresaId());
+    if (contratoId) params = params.set('contrato_id', contratoId);
+    return this.http.get<any[]>(`${this.apiUrl}/libranzas`, { params });
+  }
+
+  crearLibranza(payload: any): Observable<any> {
+    return this.http.post<any>(`${this.apiUrl}/libranzas`, {
+      ...payload,
+      empresa_id: this.getEmpresaId(),
+    });
+  }
+
+  cambiarEstadoLibranza(libranzaId: string, estado: string): Observable<any> {
+    const params = new HttpParams().set('empresa_id', this.getEmpresaId());
+    return this.http.patch<any>(
+      `${this.apiUrl}/libranzas/${libranzaId}/estado`,
+      { estado },
+      { params },
+    );
+  }
+
   listarPeriodos(): Observable<any[]> {
     const params = new HttpParams().set('empresa_id', this.getEmpresaId());
     return this.http.get<any[]>(`${this.apiUrl}/periodos`, { params });
@@ -74,8 +115,22 @@ export class NominaService {
     return this.http.get<any>(`${this.apiUrl}/detalles/${detalleId}/xml`, { params });
   }
 
+  previsualizarDefinitivaContrato(contratoId: string, payload: any): Observable<any> {
+    return this.http.post<any>(`${this.apiUrl}/contratos/${contratoId}/previsualizar-definitiva`, {
+      ...payload,
+      empresa_id: this.getEmpresaId(),
+    });
+  }
+
   liquidarDefinitivaContrato(contratoId: string, payload: any): Observable<any> {
     return this.http.post<any>(`${this.apiUrl}/contratos/${contratoId}/liquidar-definitiva`, {
+      ...payload,
+      empresa_id: this.getEmpresaId(),
+    });
+  }
+
+  previsualizarPrimaSemestral(payload: any): Observable<any> {
+    return this.http.post<any>(`${this.apiUrl}/prestaciones/prima/previsualizar`, {
       ...payload,
       empresa_id: this.getEmpresaId(),
     });

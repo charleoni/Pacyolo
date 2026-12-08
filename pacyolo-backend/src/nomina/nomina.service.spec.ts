@@ -5,6 +5,12 @@ import {
   generarXmlYCuneNominaDian,
 } from './nomina-calculo.helper.js';
 import {
+  calcularDiasComerciales360,
+  calcularIndemnizacionArt64Cst,
+  calcularLiquidacionDefinitivaExacta,
+} from './nomina-liquidacion-contratos.helper.js';
+import { EstadoLibranzaPrestamo } from './entities/nomina-novedades-contratos.entity.js';
+import {
   NivelRiesgoArl,
   TipoContratoLaboral,
 } from './entities/nomina-maestros.entity.js';
@@ -306,5 +312,194 @@ describe('NominaService & Motor de Cálculo UGPP/DIAN (Sprint 13)', () => {
         fecha_ingreso: '2026-01-01',
       }),
     ).rejects.toThrow('13 SMMLV');
+  });
+
+  it('debe calcular liquidación definitiva comercial 360 días (cortes, auxilio, vacaciones disfrutadas e indemnización Art 64 CST) y excluir Aprendizaje SENA', () => {
+    expect(calcularDiasComerciales360('2026-01-01', '2026-06-30')).toBe(180);
+    expect(calcularDiasComerciales360('2026-07-01', '2026-12-31')).toBe(180);
+
+    const calc = calcularLiquidacionDefinitivaExacta({
+      contrato: {
+        tipo_contrato: 'TERMINO_INDEFINIDO',
+        salario_basico: 2000000,
+        es_salario_integral: false,
+        aplica_auxilio_transporte: true,
+        fecha_ingreso: new Date('2025-01-01'),
+        fecha_fin_contrato: null,
+        dias_vacaciones_disfrutados: 15,
+        ultimo_corte_cesantias: null,
+        ultimo_corte_prima: null,
+      },
+      smmlv: 1423500,
+      auxilioTransporte: 200000,
+      fechaRetiro: '2026-06-30',
+      causalRetiro: 'SIN_JUSTA_CAUSA',
+      diasSalarioPendiente: 5,
+    });
+
+    // Base prestaciones = 2.000.000 + 200.000 = 2.200.000; 180 dias desde 2026-01-01 => Cesantias = 1.100.000, Prima = 1.100.000
+    expect(calc.dias_cesantias).toBe(180);
+    expect(calc.dias_prima).toBe(180);
+    expect(calc.cesantias).toBe(1100000);
+    expect(calc.prima).toBe(1100000);
+    // 540 dias totales = 22.5 dias vacaciones causados - 15 disfrutados = 7.5 pendientes sobre salario 2M => 500.000
+    expect(calc.dias_vacaciones_pendientes).toBe(7.5);
+    expect(calc.vacaciones).toBe(500000);
+    // Indemnizacion Art 64 CST: 1.5 anios => 30 + (0.5 * 20) = 40 dias sobre 2.000.000/30
+    expect(calc.dias_indemnizacion_sugeridos).toBe(40);
+    expect(calc.indemnizacion).toBeCloseTo((2000000 / 30) * 40, 1);
+
+    const sena = calcularLiquidacionDefinitivaExacta({
+      contrato: {
+        tipo_contrato: 'APRENDIZAJE_SENA',
+        salario_basico: 1423500,
+        es_salario_integral: false,
+        aplica_auxilio_transporte: false,
+        fecha_ingreso: new Date('2026-01-01'),
+        fecha_fin_contrato: new Date('2026-12-30'),
+        dias_vacaciones_disfrutados: 0,
+        ultimo_corte_cesantias: null,
+        ultimo_corte_prima: null,
+      },
+      smmlv: 1423500,
+      auxilioTransporte: 200000,
+      fechaRetiro: '2026-06-30',
+    });
+    expect(sena.cesantias).toBe(0);
+    expect(sena.prima).toBe(0);
+    expect(sena.vacaciones).toBe(0);
+
+    const indemAlto = calcularIndemnizacionArt64Cst({
+      causal: 'SIN_JUSTA_CAUSA',
+      tipoContrato: 'TERMINO_INDEFINIDO',
+      salarioBasico: 16000000,
+      smmlv: 1423500,
+      fechaIngreso: '2026-01-01',
+      fechaRetiro: '2026-06-30',
+    });
+    expect(indemAlto.dias_indemnizacion).toBe(20); // >= 10 SMMLV: 20 dias primer anio
+  });
+
+  it('debe aplicar Retefuente Procedimiento 2 y deducibles (dependientes + AFC) con tope Ley 2277', () => {
+    const res = liquidarDetalleEmpleado(
+      {
+        salario_basico: 10000000,
+        es_salario_integral: false,
+        aplica_auxilio_transporte: false,
+        tipo_contrato: TipoContratoLaboral.TERMINO_INDEFINIDO,
+        nivel_riesgo_arl: NivelRiesgoArl.I,
+        procedimiento_retefuente: 2,
+        porcentaje_retefuente_proc2: 10,
+        dependientes_economicos: true,
+        deduccion_medicina_prepagada: 500000,
+        aporte_voluntario_afc: 500000,
+      } as any,
+      param2026,
+      { dias_trabajados: 30 },
+    );
+
+    expect(res.deduccion_retefuente).toBeGreaterThan(0);
+    // Verifica que aplicó 10% sobre base gravable > 0 (y mucho menor a 10% de 10M gracias a exentas/deducibles)
+    expect(res.deduccion_retefuente).toBeLessThan(800000);
+  });
+
+  it('debe inyectar automáticamente cuota de libranza activa en liquidarPeriodo y descontar saldo al causarPeriodo', async () => {
+    const periodoBorrador: any = {
+      id: 'per-lib-1',
+      empresa_id: 'emp-1',
+      anio: 2026,
+      mes: 6,
+      numero_periodo: 1,
+      frecuencia: 'MENSUAL',
+      fecha_inicio: new Date('2026-06-01'),
+      fecha_fin: new Date('2026-06-30'),
+      fecha_pago: new Date('2026-06-30'),
+      estado: EstadoNominaPeriodo.BORRADOR,
+      detalles: [],
+    };
+    const libranzaRow: any = {
+      id: 'lib-1',
+      empresa_id: 'emp-1',
+      contrato_id: 'ctr-1',
+      codigo_concepto: 'LIBRANZA',
+      descripcion: 'Crédito Libranza',
+      valor_total: 600000,
+      valor_cuota: 200000,
+      saldo_pendiente: 600000,
+      cuotas_totales: 3,
+      cuotas_pagadas: 0,
+      fecha_inicio: new Date('2026-01-01'),
+      estado: EstadoLibranzaPrestamo.ACTIVO,
+    };
+    const contratoMock: any = {
+      id: 'ctr-1',
+      empresa_id: 'emp-1',
+      codigo_contrato: 'CTR-LIB',
+      tipo_contrato: 'TERMINO_INDEFINIDO',
+      area_contable: 'VENTAS',
+      salario_basico: 2000000,
+      es_salario_integral: false,
+      aplica_auxilio_transporte: true,
+      nivel_riesgo_arl: NivelRiesgoArl.I,
+      estado: 'ACTIVO',
+      empleado: { nombre_completo: 'Laura', numero_identificacion: '1234' },
+    };
+
+    const mockLibranzaRepo: any = {
+      find: vi.fn().mockResolvedValue([libranzaRow]),
+      save: vi.fn(async (d: any) => d),
+    };
+    const mockPeriodoRepo: any = {
+      findOne: vi.fn().mockResolvedValue(null),
+      create: vi.fn(() => ({ ...periodoBorrador })),
+      save: vi.fn(async (d: any) => ({ ...periodoBorrador, ...d })),
+    };
+    const mockDetalleRepo: any = {
+      create: vi.fn((d: any) => ({ id: 'det-lib-1', ...d, contrato: contratoMock })),
+      save: vi.fn(async (d: any) => d),
+      delete: vi.fn(),
+    };
+    const mockAsientosService: any = {
+      create: vi.fn(async (dto: any) => ({ id: 'as-lib-1', numero_comprobante: 'CAU-99', ...dto })),
+    };
+
+    const service = new NominaService(
+      { findOne: vi.fn().mockResolvedValue({ ...param2026 }), create: vi.fn((d: any) => d) } as any,
+      { find: vi.fn().mockResolvedValue([contratoMock]) } as any,
+      mockPeriodoRepo,
+      mockDetalleRepo,
+      { findOne: vi.fn(async ({ where }: any) => ({ id: `puc-${where.codigo}`, codigo: where.codigo })) } as any,
+      { findOne: vi.fn().mockResolvedValue({ nit: '9001', razon_social: 'ACME' }) } as any,
+      mockAsientosService,
+      { registrarLog: vi.fn().mockResolvedValue(null) } as any,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      mockLibranzaRepo,
+    );
+
+    const liq = await service.liquidarPeriodo({
+      empresa_id: 'emp-1',
+      anio: 2026,
+      mes: 6,
+      numero_periodo: 1,
+      frecuencia: 'MENSUAL' as any,
+      fecha_inicio: '2026-06-01',
+      fecha_fin: '2026-06-30',
+      fecha_pago: '2026-06-30',
+    });
+
+    expect(liq.detalles[0].otras_deducciones).toBe(200000);
+    expect(libranzaRow.saldo_pendiente).toBe(600000); // No se descuenta sino hasta causar
+
+    mockPeriodoRepo.findOne.mockResolvedValueOnce({ ...liq, estado: EstadoNominaPeriodo.BORRADOR });
+    await service.causarPeriodo('emp-1', liq.id);
+
+    expect(libranzaRow.saldo_pendiente).toBe(400000);
+    expect(libranzaRow.cuotas_pagadas).toBe(1);
+    const lineas = mockAsientosService.create.mock.calls[0][0].lineas;
+    // Verifica que contabilizó gasto de sueldos del empleado en 5205 por area_contable = VENTAS
+    expect(lineas.some((l: any) => l.cuenta_id === 'puc-520506' && l.debito > 0)).toBe(true);
   });
 });

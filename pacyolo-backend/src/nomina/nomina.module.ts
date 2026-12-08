@@ -9,6 +9,11 @@ import {
   NominaDetalle,
   NominaDetalleConcepto,
 } from './entities/nomina-liquidacion.entity.js';
+import {
+  NominaContratoHistorial,
+  NominaLibranzaPrestamo,
+} from './entities/nomina-novedades-contratos.entity.js';
+import { Tercero } from '../terceros/entities/tercero.entity.js';
 import { NominaConcepto } from '../parametros/entities/nomina-concepto.entity.js';
 import { NominaTipoContratoConfig } from '../parametros/entities/nomina-tipo-contrato-config.entity.js';
 import { PucCuenta } from '../puc/entities/puc.entity.js';
@@ -26,6 +31,9 @@ import { AuditoriaModule } from '../auditoria/auditoria.module.js';
       NominaPeriodo,
       NominaDetalle,
       NominaDetalleConcepto,
+      NominaContratoHistorial,
+      NominaLibranzaPrestamo,
+      Tercero,
       NominaConcepto,
       NominaTipoContratoConfig,
       PucCuenta,

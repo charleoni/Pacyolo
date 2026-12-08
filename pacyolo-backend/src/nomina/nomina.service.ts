@@ -6,7 +6,7 @@ import {
   Optional,
 } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
-import { Repository, Like, IsNull } from 'typeorm';
+import { Repository, Like, IsNull, LessThanOrEqual, MoreThanOrEqual } from 'typeorm';
 import {
   NominaParametroAnual,
   NominaContrato,
@@ -18,6 +18,12 @@ import {
   NominaDetalleConcepto,
   EstadoNominaPeriodo,
 } from './entities/nomina-liquidacion.entity.js';
+import {
+  NominaContratoHistorial,
+  NominaLibranzaPrestamo,
+  EstadoLibranzaPrestamo,
+} from './entities/nomina-novedades-contratos.entity.js';
+import { Tercero } from '../terceros/entities/tercero.entity.js';
 import { NominaConcepto } from '../parametros/entities/nomina-concepto.entity.js';
 import { NominaTipoContratoConfig } from '../parametros/entities/nomina-tipo-contrato-config.entity.js';
 import { PucCuenta } from '../puc/entities/puc.entity.js';
@@ -33,11 +39,19 @@ import {
   PagarNominaDto,
   LiquidarDefinitivaContratoDto,
   LiquidarPrimaSemestralDto,
+  CreateLibranzaPrestamoDto,
+  ImportarContratosMasivoDto,
+  NovedadConceptoInputDto,
 } from './dto/nomina.dto.js';
 import {
   liquidarDetalleEmpleado,
   generarXmlYCuneNominaDian,
 } from './nomina-calculo.helper.js';
+import {
+  calcularLiquidacionDefinitivaExacta,
+  calcularPrimaSemestralContrato,
+  formatIsoDate,
+} from './nomina-liquidacion-contratos.helper.js';
 
 @Injectable()
 export class NominaService {
@@ -65,7 +79,75 @@ export class NominaService {
     @Optional()
     @InjectRepository(NominaTipoContratoConfig)
     private readonly tipoContratoRepo?: Repository<NominaTipoContratoConfig>,
+    @Optional()
+    @InjectRepository(NominaContratoHistorial)
+    private readonly historialRepo?: Repository<NominaContratoHistorial>,
+    @Optional()
+    @InjectRepository(NominaLibranzaPrestamo)
+    private readonly libranzaRepo?: Repository<NominaLibranzaPrestamo>,
+    @Optional()
+    @InjectRepository(Tercero)
+    private readonly terceroRepo?: Repository<Tercero>,
   ) {}
+
+  private async resolverCuentaOpcional(
+    empresaId: string,
+    idExplicito: string | null | undefined,
+    codigosFallback: string[],
+    prefijoFallback: string,
+    fallbackCuentaId: string,
+  ): Promise<string> {
+    if (idExplicito) return idExplicito;
+    for (const cod of codigosFallback) {
+      const exacta = await this.pucRepo.findOne({
+        where: { empresa_id: empresaId, codigo: cod, permite_movimiento: true },
+      });
+      if (exacta) return exacta.id;
+    }
+    const porPrefijo = await this.pucRepo.findOne({
+      where: {
+        empresa_id: empresaId,
+        codigo: Like(`${prefijoFallback}%`),
+        permite_movimiento: true,
+      },
+      order: { codigo: 'ASC' },
+    });
+    return porPrefijo?.id || fallbackCuentaId;
+  }
+
+  private async registrarHistorialContrato(params: {
+    empresaId: string;
+    contratoId: string;
+    tipoEvento: 'ALTA' | 'MODIFICACION' | 'RETIRO';
+    tipoAnterior?: string | null;
+    tipoNuevo?: string | null;
+    cargoAnterior?: string | null;
+    cargoNuevo?: string | null;
+    salarioAnterior?: number | null;
+    salarioNuevo?: number | null;
+    areaAnterior?: string | null;
+    areaNueva?: string | null;
+    motivo?: string | null;
+    usuarioId?: string | null;
+  }) {
+    if (!this.historialRepo) return;
+    const reg = this.historialRepo.create({
+      empresa_id: params.empresaId,
+      contrato_id: params.contratoId,
+      tipo_evento: params.tipoEvento,
+      tipo_contrato_anterior: params.tipoAnterior ?? null,
+      tipo_contrato_nuevo: params.tipoNuevo ?? null,
+      cargo_anterior: params.cargoAnterior ?? null,
+      cargo_nuevo: params.cargoNuevo ?? null,
+      salario_anterior: params.salarioAnterior ?? null,
+      salario_nuevo: params.salarioNuevo ?? null,
+      area_anterior: params.areaAnterior ?? null,
+      area_nueva: params.areaNueva ?? null,
+      motivo: params.motivo ?? null,
+      usuario_id: params.usuarioId ?? null,
+    });
+    await this.historialRepo.save(reg);
+  }
 
   private async resolverCuenta(
     empresaId: string,
@@ -234,10 +316,24 @@ export class NominaService {
         dto.aplica_auxilio_transporte ?? tipoConfig?.aplica_auxilio_transporte ?? true,
       fecha_ingreso: new Date(dto.fecha_ingreso),
       fecha_fin_contrato: dto.fecha_fin_contrato ? new Date(dto.fecha_fin_contrato) : null,
+      ultimo_corte_cesantias: dto.ultimo_corte_cesantias ? new Date(dto.ultimo_corte_cesantias) : null,
+      ultimo_corte_prima: dto.ultimo_corte_prima ? new Date(dto.ultimo_corte_prima) : null,
       area_contable: dto.area_contable?.trim().toUpperCase() || 'ADMIN',
       estado: EstadoContratoLaboral.ACTIVO,
     });
     const guardado = await this.contratoRepo.save(contrato);
+
+    await this.registrarHistorialContrato({
+      empresaId: dto.empresa_id,
+      contratoId: guardado.id,
+      tipoEvento: 'ALTA',
+      tipoNuevo: guardado.tipo_contrato,
+      cargoNuevo: guardado.cargo,
+      salarioNuevo: Number(guardado.salario_basico),
+      areaNueva: guardado.area_contable,
+      motivo: 'Creación inicial de contrato laboral',
+      usuarioId: usuario?.id || usuario?.sub || null,
+    });
 
     await this.auditoriaService.registrarLog({
       empresa_id: dto.empresa_id,
@@ -278,7 +374,7 @@ export class NominaService {
     const anterior = {
       tipo_contrato: contrato.tipo_contrato,
       cargo: contrato.cargo,
-      salario_basico: contrato.salario_basico,
+      salario_basico: Number(contrato.salario_basico),
       es_salario_integral: contrato.es_salario_integral,
       area_contable: contrato.area_contable,
     };
@@ -331,9 +427,54 @@ export class NominaService {
       ...(dto.centro_costo_id !== undefined ? { centro_costo_id: dto.centro_costo_id || null } : {}),
       ...(dto.area_contable !== undefined ? { area_contable: dto.area_contable.trim().toUpperCase() } : {}),
       ...(dto.etapa_aprendizaje !== undefined ? { etapa_aprendizaje: dto.etapa_aprendizaje || null } : {}),
+      ...(dto.procedimiento_retefuente !== undefined ? { procedimiento_retefuente: dto.procedimiento_retefuente } : {}),
+      ...(dto.porcentaje_retefuente_proc2 !== undefined
+        ? { porcentaje_retefuente_proc2: dto.porcentaje_retefuente_proc2 }
+        : {}),
+      ...(dto.dependientes_economicos !== undefined ? { dependientes_economicos: dto.dependientes_economicos } : {}),
+      ...(dto.deduccion_medicina_prepagada !== undefined
+        ? { deduccion_medicina_prepagada: dto.deduccion_medicina_prepagada }
+        : {}),
+      ...(dto.deduccion_intereses_vivienda !== undefined
+        ? { deduccion_intereses_vivienda: dto.deduccion_intereses_vivienda }
+        : {}),
+      ...(dto.aporte_voluntario_afc !== undefined ? { aporte_voluntario_afc: dto.aporte_voluntario_afc } : {}),
+      ...(dto.dias_vacaciones_disfrutados !== undefined
+        ? { dias_vacaciones_disfrutados: dto.dias_vacaciones_disfrutados }
+        : {}),
+      ...(dto.ultimo_corte_cesantias !== undefined
+        ? { ultimo_corte_cesantias: dto.ultimo_corte_cesantias ? new Date(dto.ultimo_corte_cesantias) : null }
+        : {}),
+      ...(dto.ultimo_corte_prima !== undefined
+        ? { ultimo_corte_prima: dto.ultimo_corte_prima ? new Date(dto.ultimo_corte_prima) : null }
+        : {}),
     });
 
     const guardado = await this.contratoRepo.save(contrato);
+
+    const huboCambioRelevante =
+      anterior.salario_basico !== Number(guardado.salario_basico) ||
+      anterior.cargo !== guardado.cargo ||
+      anterior.tipo_contrato !== guardado.tipo_contrato ||
+      anterior.area_contable !== guardado.area_contable;
+
+    if (huboCambioRelevante) {
+      await this.registrarHistorialContrato({
+        empresaId,
+        contratoId: guardado.id,
+        tipoEvento: 'MODIFICACION',
+        tipoAnterior: anterior.tipo_contrato,
+        tipoNuevo: guardado.tipo_contrato,
+        cargoAnterior: anterior.cargo,
+        cargoNuevo: guardado.cargo,
+        salarioAnterior: anterior.salario_basico,
+        salarioNuevo: Number(guardado.salario_basico),
+        areaAnterior: anterior.area_contable,
+        areaNueva: guardado.area_contable,
+        motivo: dto.motivo_cambio || 'Actualización de condiciones contractuales (Otrosí)',
+        usuarioId: usuario?.id || usuario?.sub || null,
+      });
+    }
 
     await this.auditoriaService.registrarLog({
       empresa_id: empresaId,
@@ -355,6 +496,154 @@ export class NominaService {
     });
 
     return guardado;
+  }
+
+  async obtenerHistorialContrato(empresaId: string, contratoId: string): Promise<NominaContratoHistorial[]> {
+    if (!this.historialRepo) return [];
+    return await this.historialRepo.find({
+      where: { empresa_id: empresaId, contrato_id: contratoId },
+      order: { created_at: 'DESC' },
+    });
+  }
+
+  async obtenerAlertasVencimiento(empresaId: string, diasHorizonte = 35) {
+    const contratos = await this.contratoRepo.find({
+      where: { empresa_id: empresaId, estado: EstadoContratoLaboral.ACTIVO },
+      relations: { empleado: true },
+      order: { fecha_fin_contrato: 'ASC' },
+    });
+    const hoyIso = new Date().toISOString().split('T')[0];
+    const limiteDate = new Date();
+    limiteDate.setDate(limiteDate.getDate() + diasHorizonte);
+    const limiteIso = limiteDate.toISOString().split('T')[0];
+
+    return contratos
+      .filter((c) => c.fecha_fin_contrato !== null && c.fecha_fin_contrato !== undefined)
+      .map((c) => {
+        const finIso = formatIsoDate(c.fecha_fin_contrato!);
+        const diffMs = new Date(finIso).getTime() - new Date(hoyIso).getTime();
+        const diasRestantes = Math.ceil(diffMs / (1000 * 60 * 60 * 24));
+        return {
+          contrato_id: c.id,
+          codigo_contrato: c.codigo_contrato,
+          tipo_contrato: c.tipo_contrato,
+          empleado_nombre: c.empleado?.nombre_completo || 'Empleado',
+          empleado_identificacion: c.empleado?.numero_identificacion || '',
+          fecha_fin_contrato: finIso,
+          dias_restantes: diasRestantes,
+          requiere_preaviso_30_dias: diasRestantes <= 30 && diasRestantes >= 0,
+          vencido: diasRestantes < 0,
+        };
+      })
+      .filter((a) => a.fecha_fin_contrato <= limiteIso);
+  }
+
+  async importarContratosMasivo(dto: ImportarContratosMasivoDto, usuario?: any) {
+    const creados: NominaContrato[] = [];
+    const errores: Array<{ fila: number; codigo_contrato: string; numero_identificacion: string; error: string }> = [];
+
+    for (let i = 0; i < dto.contratos.length; i++) {
+      const fila = dto.contratos[i];
+      try {
+        if (!this.terceroRepo) {
+          throw new BadRequestException('Repositorio de terceros no disponible.');
+        }
+        const nitNorm = fila.numero_identificacion.trim();
+        const tercero = await this.terceroRepo.findOne({
+          where: { empresa_id: dto.empresa_id, numero_identificacion: nitNorm },
+        });
+        if (!tercero) {
+          throw new NotFoundException(`No existe tercero con identificación ${nitNorm} en la empresa.`);
+        }
+        const creado = await this.crearContrato(
+          {
+            empresa_id: dto.empresa_id,
+            tercero_id: tercero.id,
+            codigo_contrato: fila.codigo_contrato,
+            tipo_contrato: fila.tipo_contrato,
+            cargo: fila.cargo,
+            salario_basico: Number(fila.salario_basico),
+            fecha_ingreso: fila.fecha_ingreso,
+            fecha_fin_contrato: fila.fecha_fin_contrato,
+            area_contable: fila.area_contable || 'ADMIN',
+            nivel_riesgo_arl: fila.nivel_riesgo_arl,
+          },
+          usuario,
+        );
+        creados.push(creado);
+      } catch (err: any) {
+        errores.push({
+          fila: i + 1,
+          codigo_contrato: fila.codigo_contrato,
+          numero_identificacion: fila.numero_identificacion,
+          error: err?.message || 'Error inesperado al crear contrato.',
+        });
+      }
+    }
+
+    return {
+      total_recibidos: dto.contratos.length,
+      creados: creados.length,
+      fallidos: errores.length,
+      contratos_creados: creados,
+      errores,
+    };
+  }
+
+  async listarLibranzas(empresaId: string, contratoId?: string): Promise<NominaLibranzaPrestamo[]> {
+    if (!this.libranzaRepo) return [];
+    const where: any = { empresa_id: empresaId };
+    if (contratoId) where.contrato_id = contratoId;
+    return await this.libranzaRepo.find({
+      where,
+      relations: { contrato: { empleado: true } },
+      order: { created_at: 'DESC' },
+    });
+  }
+
+  async crearLibranza(dto: CreateLibranzaPrestamoDto, usuario?: any): Promise<NominaLibranzaPrestamo> {
+    if (!this.libranzaRepo) {
+      throw new BadRequestException('Módulo de libranzas no habilitado.');
+    }
+    const contrato = await this.contratoRepo.findOne({
+      where: { id: dto.contrato_id, empresa_id: dto.empresa_id },
+    });
+    if (!contrato) {
+      throw new NotFoundException(`Contrato ${dto.contrato_id} no encontrado.`);
+    }
+    if (dto.valor_cuota > dto.valor_total) {
+      throw new BadRequestException('El valor de la cuota no puede superar el valor total de la libranza/préstamo.');
+    }
+
+    const entity = this.libranzaRepo.create({
+      empresa_id: dto.empresa_id,
+      contrato_id: dto.contrato_id,
+      codigo_concepto: (dto.codigo_concepto || 'LIBRANZA').trim().toUpperCase(),
+      descripcion: dto.descripcion.trim(),
+      valor_total: Number(dto.valor_total),
+      valor_cuota: Number(dto.valor_cuota),
+      saldo_pendiente: Number(dto.valor_total),
+      cuotas_totales: dto.cuotas_totales,
+      cuotas_pagadas: 0,
+      fecha_inicio: new Date(dto.fecha_inicio),
+      estado: EstadoLibranzaPrestamo.ACTIVO,
+      created_by: usuario?.id || usuario?.sub || null,
+    });
+    return await this.libranzaRepo.save(entity);
+  }
+
+  async cambiarEstadoLibranza(
+    empresaId: string,
+    libranzaId: string,
+    estado: EstadoLibranzaPrestamo,
+  ): Promise<NominaLibranzaPrestamo> {
+    if (!this.libranzaRepo) {
+      throw new BadRequestException('Módulo de libranzas no habilitado.');
+    }
+    const lib = await this.libranzaRepo.findOne({ where: { id: libranzaId, empresa_id: empresaId } });
+    if (!lib) throw new NotFoundException(`Libranza ${libranzaId} no encontrada.`);
+    lib.estado = estado;
+    return await this.libranzaRepo.save(lib);
   }
 
   async listarPeriodos(empresaId: string): Promise<NominaPeriodo[]> {
@@ -410,11 +699,27 @@ export class NominaService {
       await this.detalleRepo.delete({ nomina_periodo_id: periodo.id });
     }
 
-    const [tiposContrato, conceptosCatalogo] = await Promise.all([
+    const [tiposContrato, conceptosCatalogo, libranzasActivas] = await Promise.all([
       this.obtenerTiposContratoCatalogo(dto.empresa_id),
       this.obtenerConceptosCatalogo(dto.empresa_id),
+      this.libranzaRepo
+        ? this.libranzaRepo.find({
+            where: {
+              empresa_id: dto.empresa_id,
+              estado: EstadoLibranzaPrestamo.ACTIVO,
+              fecha_inicio: LessThanOrEqual(new Date(dto.fecha_fin)),
+            },
+          })
+        : Promise.resolve([] as NominaLibranzaPrestamo[]),
     ]);
     const tiposMap = new Map(tiposContrato.map((tc) => [tc.codigo.toUpperCase(), tc]));
+    const libranzasPorContrato = new Map<string, NominaLibranzaPrestamo[]>();
+    for (const lib of libranzasActivas) {
+      if (Number(lib.saldo_pendiente) <= 0) continue;
+      const arr = libranzasPorContrato.get(lib.contrato_id) || [];
+      arr.push(lib);
+      libranzasPorContrato.set(lib.contrato_id, arr);
+    }
 
     const novedadesMap = new Map((dto.novedades || []).map((n) => [n.contrato_id, n]));
     let totalDevengado = 0;
@@ -425,13 +730,51 @@ export class NominaService {
 
     const detallesGuardados: NominaDetalle[] = [];
     for (const c of contratos) {
-      const nov = novedadesMap.get(c.id);
+      const novRaw = novedadesMap.get(c.id);
+      const libsContrato = libranzasPorContrato.get(c.id) || [];
+      let novEfectiva = novRaw ? { ...novRaw } : undefined;
+
+      if (libsContrato.length > 0) {
+        const items: NovedadConceptoInputDto[] = [...(novRaw?.novedades_conceptos || [])];
+        if (items.length === 0 && novRaw) {
+          if (Number(novRaw.horas_extras_diurnas_valor || 0) > 0) {
+            items.push({ codigo_concepto: 'HED', valor: Number(novRaw.horas_extras_diurnas_valor) });
+          }
+          if (Number(novRaw.horas_extras_nocturnas_valor || 0) > 0) {
+            items.push({ codigo_concepto: 'HEN', valor: Number(novRaw.horas_extras_nocturnas_valor) });
+          }
+          if (Number(novRaw.recargos_nocturnos_festivos_valor || 0) > 0) {
+            items.push({ codigo_concepto: 'RN', valor: Number(novRaw.recargos_nocturnos_festivos_valor) });
+          }
+          if (Number(novRaw.comisiones_bonificaciones || 0) > 0) {
+            items.push({ codigo_concepto: 'COMISION', valor: Number(novRaw.comisiones_bonificaciones) });
+          }
+          if (Number(novRaw.otras_deducciones || 0) > 0) {
+            items.push({ codigo_concepto: 'OTRAS_DED', valor: Number(novRaw.otras_deducciones) });
+          }
+        }
+        for (const lib of libsContrato) {
+          const cuotaAplicar = Math.min(Number(lib.valor_cuota), Number(lib.saldo_pendiente));
+          if (cuotaAplicar > 0) {
+            items.push({
+              codigo_concepto: lib.codigo_concepto || 'LIBRANZA',
+              cantidad: 1,
+              valor: cuotaAplicar,
+            });
+          }
+        }
+        novEfectiva = {
+          ...(novRaw || { contrato_id: c.id, dias_trabajados: 30 }),
+          novedades_conceptos: items,
+        };
+      }
+
       const tc =
         (c.tipo_contrato_config_id
           ? tiposContrato.find((x) => x.id === c.tipo_contrato_config_id)
           : undefined) || tiposMap.get(String(c.tipo_contrato || '').toUpperCase());
 
-      const calc = liquidarDetalleEmpleado(c, param, nov, {
+      const calc = liquidarDetalleEmpleado(c, param, novEfectiva, {
         tipoContratoConfig: tc,
         conceptosCatalogo,
       });
@@ -491,6 +834,8 @@ export class NominaService {
     const empresa = await this.empresaRepo.findOne({ where: { id: empresaId } });
 
     const ctaSueldos = await this.resolverCuenta(empresaId, param.cuenta_sueldos_gasto_id, ['510506', '5105'], '5105', 'Gasto Sueldos');
+    const ctaVentas = await this.resolverCuentaOpcional(empresaId, param.cuenta_gasto_ventas_id, ['520506', '5205'], '5205', ctaSueldos);
+    const ctaOperacion = await this.resolverCuentaOpcional(empresaId, param.cuenta_costo_operacion_id, ['720506', '7205'], '7205', ctaSueldos);
     const ctaAuxTransp = await this.resolverCuenta(empresaId, param.cuenta_aux_transporte_gasto_id, ['510527', '5105'], '5105', 'Gasto Auxilio Transporte');
     const ctaAportesGasto = await this.resolverCuenta(empresaId, param.cuenta_aportes_gasto_id, ['510568', '510570', '5105'], '5105', 'Gasto Aportes');
     const ctaProvGasto = await this.resolverCuenta(empresaId, param.cuenta_provisiones_gasto_id, ['510530', '5105'], '5105', 'Gasto Provisiones');
@@ -500,7 +845,15 @@ export class NominaService {
     const ctaProvPasivo = await this.resolverCuenta(empresaId, param.cuenta_provisiones_pasivo_id, ['261005', '2610'], '2610', 'Provisiones Prestaciones');
 
     const totalAux = Number(periodo.detalles.reduce((a, d) => a + Number(d.auxilio_transporte_periodo), 0).toFixed(2));
-    const totalSueldosYExtras = Number((Number(periodo.total_devengado) - totalAux).toFixed(2));
+    const sueldosPorCuenta = new Map<string, number>();
+    for (const det of periodo.detalles) {
+      const area = String(det.contrato?.area_contable || 'ADMIN').toUpperCase();
+      const ctaDestino = area === 'VENTAS' ? ctaVentas : area === 'OPERACION' ? ctaOperacion : ctaSueldos;
+      const sueldosDet = Number((Number(det.total_devengado) - Number(det.auxilio_transporte_periodo)).toFixed(2));
+      if (sueldosDet > 0) {
+        sueldosPorCuenta.set(ctaDestino, Number(((sueldosPorCuenta.get(ctaDestino) || 0) + sueldosDet).toFixed(2)));
+      }
+    }
     const totalAportesPat = Number(periodo.total_aportes_patronales);
     const totalProv = Number(periodo.total_provisiones);
     const totalRete = Number(periodo.detalles.reduce((a, d) => a + Number(d.deduccion_retefuente), 0).toFixed(2));
@@ -511,8 +864,10 @@ export class NominaService {
     const refNom = `NOM-${periodo.anio}${String(periodo.mes).padStart(2, '0')}-${periodo.numero_periodo}`;
     const lineas: any[] = [];
 
-    if (totalSueldosYExtras > 0) {
-      lineas.push({ cuenta_id: ctaSueldos, debito: totalSueldosYExtras, credito: 0, glosa_detalle: `Sueldos y devengos ${refNom}`, documento_referencia: refNom });
+    for (const [ctaId, val] of sueldosPorCuenta.entries()) {
+      if (val > 0) {
+        lineas.push({ cuenta_id: ctaId, debito: val, credito: 0, glosa_detalle: `Sueldos y devengos ${refNom}`, documento_referencia: refNom });
+      }
     }
     if (totalAux > 0) {
       lineas.push({ cuenta_id: ctaAuxTransp, debito: totalAux, credito: 0, glosa_detalle: `Auxilio de transporte ${refNom}`, documento_referencia: refNom });
@@ -571,6 +926,31 @@ export class NominaService {
     periodo.asiento_causacion_id = asiento.id;
     periodo.estado = EstadoNominaPeriodo.CAUSADA;
     const guardado = await this.periodoRepo.save(periodo);
+
+    // Descontar saldo de libranzas/préstamos activos aplicados al período
+    if (this.libranzaRepo) {
+      const contratoIds = periodo.detalles.map((d) => d.contrato_id);
+      if (contratoIds.length > 0) {
+        const libs = await this.libranzaRepo.find({
+          where: {
+            empresa_id: empresaId,
+            estado: EstadoLibranzaPrestamo.ACTIVO,
+            fecha_inicio: LessThanOrEqual(new Date(periodo.fecha_fin)),
+          },
+        });
+        for (const lib of libs) {
+          if (!contratoIds.includes(lib.contrato_id) || Number(lib.saldo_pendiente) <= 0) continue;
+          const cuota = Math.min(Number(lib.valor_cuota), Number(lib.saldo_pendiente));
+          lib.saldo_pendiente = Number(Math.max(0, Number(lib.saldo_pendiente) - cuota).toFixed(2));
+          lib.cuotas_pagadas = Number(lib.cuotas_pagadas || 0) + 1;
+          if (lib.saldo_pendiente <= 0.01) {
+            lib.saldo_pendiente = 0;
+            lib.estado = EstadoLibranzaPrestamo.PAGADO;
+          }
+          await this.libranzaRepo.save(lib);
+        }
+      }
+    }
 
     await this.auditoriaService.registrarLog({
       empresa_id: empresaId,
@@ -658,7 +1038,60 @@ export class NominaService {
   }
 
   /**
-   * Liquidación definitiva de contrato laboral (Cesantías, Intereses, Prima, Vacaciones e Indemnización)
+   * Previsualización de liquidación definitiva de contrato laboral (360 días comercial, corte Jan 1 / semestre e indemnización Art. 64 CST)
+   */
+  async previsualizarDefinitivaContrato(contratoId: string, dto: LiquidarDefinitivaContratoDto) {
+    const contrato = await this.contratoRepo.findOne({
+      where: { id: contratoId, empresa_id: dto.empresa_id },
+      relations: { empleado: true },
+    });
+    if (!contrato) {
+      throw new NotFoundException(`Contrato ${contratoId} no encontrado.`);
+    }
+
+    const ingresoIso = formatIsoDate(contrato.fecha_ingreso);
+    const retiroIso = formatIsoDate(dto.fecha_retiro);
+    if (retiroIso < ingresoIso) {
+      throw new BadRequestException('La fecha de retiro no puede ser anterior a la fecha de ingreso.');
+    }
+
+    const [param, tipoConfig] = await Promise.all([
+      this.obtenerParametros(dto.empresa_id, new Date(retiroIso).getFullYear()),
+      this.resolverTipoContratoConfig(dto.empresa_id, contrato.tipo_contrato, contrato.tipo_contrato_config_id),
+    ]);
+
+    const calculo = calcularLiquidacionDefinitivaExacta({
+      contrato,
+      tipoContratoConfig: tipoConfig,
+      smmlv: Number(param.smmlv),
+      auxilioTransporte: Number(param.auxilio_transporte),
+      fechaRetiro: retiroIso,
+      causalRetiro: dto.causal_retiro || 'RENUNCIA_VOLUNTARIA',
+      promedioVariable: dto.promedio_variable,
+      diasSalarioPendiente: dto.dias_salario_pendiente,
+      otrasDeducciones: dto.otras_deducciones,
+      indemnizacionManual: dto.indemnizacion,
+    });
+
+    return {
+      contrato: {
+        id: contrato.id,
+        codigo_contrato: contrato.codigo_contrato,
+        tipo_contrato: contrato.tipo_contrato,
+        cargo: contrato.cargo,
+        salario_basico: Number(contrato.salario_basico),
+        fecha_ingreso: ingresoIso,
+        fecha_fin_contrato: contrato.fecha_fin_contrato ? formatIsoDate(contrato.fecha_fin_contrato) : null,
+        dias_vacaciones_disfrutados: Number(contrato.dias_vacaciones_disfrutados || 0),
+        empleado_nombre: contrato.empleado?.nombre_completo || 'Empleado',
+        empleado_identificacion: contrato.empleado?.numero_identificacion || '',
+      },
+      resumen: calculo,
+    };
+  }
+
+  /**
+   * Liquidación definitiva de contrato laboral (Cesantías, Intereses, Prima, Vacaciones, Salario Pendiente e Indemnización)
    */
   async liquidarDefinitivaContrato(
     contratoId: string,
@@ -676,31 +1109,32 @@ export class NominaService {
       throw new BadRequestException('El contrato ya se encuentra en estado RETIRADO.');
     }
 
-    const fechaIngreso = new Date(contrato.fecha_ingreso);
-    const fechaRetiro = new Date(dto.fecha_retiro);
-    if (fechaRetiro < fechaIngreso) {
+    const fechaIngresoIso = formatIsoDate(contrato.fecha_ingreso);
+    const fechaRetiroIso = formatIsoDate(dto.fecha_retiro);
+    if (fechaRetiroIso < fechaIngresoIso) {
       throw new BadRequestException('La fecha de retiro no puede ser anterior a la fecha de ingreso.');
     }
 
-    const diasTotales = Math.max(
-      1,
-      Math.floor((fechaRetiro.getTime() - fechaIngreso.getTime()) / (1000 * 60 * 60 * 24)) + 1,
-    );
-    const diasAnio = Math.min(360, diasTotales);
-    const salario = Number(contrato.salario_basico);
+    const fechaRetiro = new Date(dto.fecha_retiro);
+    const [param, tipoConfig, empresa] = await Promise.all([
+      this.obtenerParametros(dto.empresa_id, fechaRetiro.getFullYear()),
+      this.resolverTipoContratoConfig(dto.empresa_id, contrato.tipo_contrato, contrato.tipo_contrato_config_id),
+      this.empresaRepo?.findOne ? this.empresaRepo.findOne({ where: { id: dto.empresa_id } }) : Promise.resolve(null),
+    ]);
 
-    const cesantias = contrato.es_salario_integral ? 0 : Number(((salario * diasAnio) / 360).toFixed(2));
-    const interesesCesantias = contrato.es_salario_integral
-      ? 0
-      : Number(((cesantias * diasAnio * 0.12) / 360).toFixed(2));
-    const prima = contrato.es_salario_integral ? 0 : Number(((salario * Math.min(180, diasAnio)) / 360).toFixed(2));
-    const vacaciones = Number(((salario * diasAnio) / 720).toFixed(2));
-    const indemnizacion = Number(Number(dto.indemnizacion || 0).toFixed(2));
-    const totalLiquidacion = Number(
-      (cesantias + interesesCesantias + prima + vacaciones + indemnizacion).toFixed(2),
-    );
+    const calc = calcularLiquidacionDefinitivaExacta({
+      contrato,
+      tipoContratoConfig: tipoConfig,
+      smmlv: Number(param.smmlv),
+      auxilioTransporte: Number(param.auxilio_transporte),
+      fechaRetiro: fechaRetiroIso,
+      causalRetiro: dto.causal_retiro || 'RENUNCIA_VOLUNTARIA',
+      promedioVariable: dto.promedio_variable,
+      diasSalarioPendiente: dto.dias_salario_pendiente,
+      otrasDeducciones: dto.otras_deducciones,
+      indemnizacionManual: dto.indemnizacion,
+    });
 
-    const param = await this.obtenerParametros(dto.empresa_id, fechaRetiro.getFullYear());
     const ctaProvPasivo = await this.resolverCuenta(
       dto.empresa_id,
       param.cuenta_provisiones_pasivo_id,
@@ -708,13 +1142,20 @@ export class NominaService {
       '2610',
       'Provisiones Prestaciones',
     );
-    const ctaGasto = await this.resolverCuenta(
+    const ctaSueldosGasto = await this.resolverCuenta(
       dto.empresa_id,
       param.cuenta_sueldos_gasto_id,
       ['510506', '5105'],
       '5105',
       'Gasto Indemnización / Nómina',
     );
+    const area = String(contrato.area_contable || 'ADMIN').toUpperCase();
+    const ctaGastoArea =
+      area === 'VENTAS'
+        ? await this.resolverCuentaOpcional(dto.empresa_id, param.cuenta_gasto_ventas_id, ['520506', '5205'], '5205', ctaSueldosGasto)
+        : area === 'OPERACION'
+          ? await this.resolverCuentaOpcional(dto.empresa_id, param.cuenta_costo_operacion_id, ['720506', '7205'], '7205', ctaSueldosGasto)
+          : ctaSueldosGasto;
     const ctaSalariosPagar = await this.resolverCuenta(
       dto.empresa_id,
       param.cuenta_salarios_por_pagar_id,
@@ -722,8 +1163,16 @@ export class NominaService {
       '2505',
       'Salarios por Pagar',
     );
+    const ctaAportesPagar = await this.resolverCuenta(
+      dto.empresa_id,
+      param.cuenta_aportes_por_pagar_id,
+      ['237005', '2370', '2380'],
+      '2370',
+      'Descuentos y Deducciones por Pagar',
+    );
 
-    const prestaciones = Number((cesantias + interesesCesantias + prima + vacaciones).toFixed(2));
+    const prestaciones = calc.total_prestaciones;
+    const gastoDirecto = Number((calc.indemnizacion + calc.salario_pendiente).toFixed(2));
     const lineas: any[] = [];
     if (prestaciones > 0) {
       lineas.push({
@@ -735,13 +1184,23 @@ export class NominaService {
         documento_referencia: contrato.codigo_contrato,
       });
     }
-    if (indemnizacion > 0) {
+    if (gastoDirecto > 0) {
       lineas.push({
-        cuenta_id: ctaGasto,
+        cuenta_id: ctaGastoArea,
         tercero_id: contrato.tercero_id,
-        debito: indemnizacion,
+        debito: gastoDirecto,
         credito: 0,
-        glosa_detalle: `Indemnización retiro ${contrato.codigo_contrato}`,
+        glosa_detalle: `Salario pendiente e indemnización retiro ${contrato.codigo_contrato}`,
+        documento_referencia: contrato.codigo_contrato,
+      });
+    }
+    if (calc.deducciones > 0) {
+      lineas.push({
+        cuenta_id: ctaAportesPagar,
+        tercero_id: contrato.tercero_id,
+        debito: 0,
+        credito: calc.deducciones,
+        glosa_detalle: `Deducciones en liquidación definitiva ${contrato.codigo_contrato}`,
         documento_referencia: contrato.codigo_contrato,
       });
     }
@@ -749,8 +1208,8 @@ export class NominaService {
       cuenta_id: ctaSalariosPagar,
       tercero_id: contrato.tercero_id,
       debito: 0,
-      credito: totalLiquidacion,
-      glosa_detalle: `Liquidación definitiva por pagar ${contrato.codigo_contrato}`,
+      credito: calc.total_liquidacion,
+      glosa_detalle: `Liquidación definitiva neta por pagar ${contrato.codigo_contrato}`,
       documento_referencia: contrato.codigo_contrato,
     });
 
@@ -766,9 +1225,33 @@ export class NominaService {
       lineas,
     });
 
+    const { cune, xml } = generarXmlYCuneNominaDian({
+      empresaNit: empresa?.nit || '900000000',
+      empresaRazonSocial: empresa?.razon_social || 'EMPRESA',
+      numeroDocumento: `LIQDEF-${contrato.codigo_contrato}`,
+      fechaGen: fechaRetiroIso,
+      empleadoDocumento: contrato.empleado?.numero_identificacion || '0',
+      empleadoNombre: contrato.empleado?.nombre_completo || 'EMPLEADO',
+      devengadoTotal: calc.total_bruto,
+      deducidoTotal: calc.deducciones,
+      comprobanteTotal: calc.total_liquidacion,
+    });
+
     contrato.estado = EstadoContratoLaboral.RETIRADO;
     contrato.fecha_retiro = fechaRetiro;
     await this.contratoRepo.save(contrato);
+
+    await this.registrarHistorialContrato({
+      empresaId: dto.empresa_id,
+      contratoId: contrato.id,
+      tipoEvento: 'RETIRO',
+      tipoAnterior: contrato.tipo_contrato,
+      cargoAnterior: contrato.cargo,
+      salarioAnterior: Number(contrato.salario_basico),
+      areaAnterior: contrato.area_contable,
+      motivo: `${dto.causal_retiro || 'RETIRO'}: ${dto.motivo_retiro || 'Liquidación definitiva de contrato'}`,
+      usuarioId: usuario?.id || usuario?.sub || null,
+    });
 
     await this.auditoriaService.registrarLog({
       empresa_id: dto.empresa_id,
@@ -781,7 +1264,9 @@ export class NominaService {
       entidad_id: contrato.id,
       datos_nuevos: {
         codigo_contrato: contrato.codigo_contrato,
-        total_liquidacion: totalLiquidacion,
+        causal_retiro: dto.causal_retiro || 'RENUNCIA_VOLUNTARIA',
+        total_liquidacion: calc.total_liquidacion,
+        cune,
         motivo_retiro: dto.motivo_retiro ?? null,
       },
     });
@@ -789,45 +1274,76 @@ export class NominaService {
     return {
       contrato,
       asiento,
+      cune,
+      xml_dian: xml,
       resumen: {
-        dias_liquidados: diasAnio,
-        cesantias,
-        intereses_cesantias: interesesCesantias,
-        prima,
-        vacaciones,
-        indemnizacion,
-        total_liquidacion: totalLiquidacion,
+        dias_liquidados: calc.dias_cesantias || calc.dias_totales_contrato,
+        ...calc,
       },
     };
   }
 
   /**
-   * Liquidación y causación de Prima de Servicios Semestral (Junio / Diciembre)
+   * Previsualización de Prima de Servicios Semestral prorrateada por días del semestre
+   */
+  async previsualizarPrimaSemestral(dto: LiquidarPrimaSemestralDto) {
+    const [contratos, param, tiposContrato] = await Promise.all([
+      this.contratoRepo.find({
+        where: { empresa_id: dto.empresa_id, estado: EstadoContratoLaboral.ACTIVO },
+        relations: { empleado: true },
+        order: { codigo_contrato: 'ASC' },
+      }),
+      this.obtenerParametros(dto.empresa_id, dto.anio),
+      this.obtenerTiposContratoCatalogo(dto.empresa_id),
+    ]);
+    const tiposMap = new Map(tiposContrato.map((tc) => [tc.codigo.toUpperCase(), tc]));
+
+    const detalle = contratos
+      .map((c) => {
+        const tc =
+          (c.tipo_contrato_config_id
+            ? tiposContrato.find((x) => x.id === c.tipo_contrato_config_id)
+            : undefined) || tiposMap.get(String(c.tipo_contrato || '').toUpperCase());
+        const r = calcularPrimaSemestralContrato({
+          contrato: c,
+          tipoContratoConfig: tc,
+          smmlv: Number(param.smmlv),
+          auxilioTransporte: Number(param.auxilio_transporte),
+          anio: dto.anio,
+          semestre: dto.semestre,
+        });
+        return {
+          contrato_id: c.id,
+          codigo_contrato: c.codigo_contrato,
+          empleado_nombre: c.empleado?.nombre_completo || 'Empleado',
+          tipo_contrato: c.tipo_contrato,
+          fecha_ingreso: formatIsoDate(c.fecha_ingreso),
+          ...r,
+        };
+      })
+      .filter((x) => x.valor_prima > 0);
+
+    const totalPrima = Number(detalle.reduce((acc, d) => acc + d.valor_prima, 0).toFixed(2));
+    return {
+      anio: dto.anio,
+      semestre: dto.semestre,
+      empleados_elegibles: detalle.length,
+      total_prima: totalPrima,
+      detalle,
+    };
+  }
+
+  /**
+   * Liquidación y causación de Prima de Servicios Semestral (Junio / Diciembre) prorrateada según ingreso
    */
   async liquidarPrimaSemestral(dto: LiquidarPrimaSemestralDto, usuario?: any) {
-    const contratos = await this.contratoRepo.find({
-      where: { empresa_id: dto.empresa_id, estado: EstadoContratoLaboral.ACTIVO },
-      relations: { empleado: true },
-    });
-
-    const elegibles = contratos.filter((c) => !c.es_salario_integral);
-    if (elegibles.length === 0) {
+    const preview = await this.previsualizarPrimaSemestral(dto);
+    if (preview.empleados_elegibles === 0) {
       throw new BadRequestException('No hay contratos activos elegibles para prima semestral.');
     }
 
     const param = await this.obtenerParametros(dto.empresa_id, dto.anio);
-    const totalPrima = Number(
-      elegibles
-        .reduce((acc, c) => {
-          const base =
-            Number(c.salario_basico) +
-            (c.aplica_auxilio_transporte && Number(c.salario_basico) <= 2 * Number(param.smmlv)
-              ? Number(param.auxilio_transporte)
-              : 0);
-          return acc + base * 0.5;
-        }, 0)
-        .toFixed(2),
-    );
+    const totalPrima = preview.total_prima;
 
     const ctaProvPasivo = await this.resolverCuenta(
       dto.empresa_id,
@@ -849,7 +1365,7 @@ export class NominaService {
       empresa_id: dto.empresa_id,
       tipo_comprobante: TipoComprobante.CAU,
       fecha_contable: dto.fecha_causacion,
-      glosa_general: `Causación Prima de Servicios Semestre ${dto.semestre}/${dto.anio} (${elegibles.length} empleados)`,
+      glosa_general: `Causación Prima de Servicios Semestre ${dto.semestre}/${dto.anio} (${preview.empleados_elegibles} empleados)`,
       origen_sistema: 'NOMINA',
       origen_documento_tipo: 'PRIMA_SEMESTRAL',
       origen_documento_id: `${dto.empresa_id}-${refPrima}`,
@@ -873,8 +1389,9 @@ export class NominaService {
     });
 
     return {
-      empleados_procesados: elegibles.length,
+      empleados_procesados: preview.empleados_elegibles,
       total_prima: totalPrima,
+      detalle: preview.detalle,
       asiento,
     };
   }

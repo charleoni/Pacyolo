@@ -175,7 +175,12 @@ export function liquidarDetalleEmpleado(
     for (const novItem of novedad.novedades_conceptos) {
       const code = String(novItem.codigo_concepto || '').trim().toUpperCase();
       const def = (novItem.concepto_id ? porId.get(novItem.concepto_id) : undefined) || porCodigo.get(code);
-      const naturaleza = (def?.naturaleza === 'DEDUCCION' ? 'DEDUCCION' : 'DEVENGO') as 'DEVENGO' | 'DEDUCCION';
+      const esDeduccionPorCodigo =
+        ['LIBRANZA', 'EMBARGO', 'PRESTAMO', 'OTRAS_DED', 'ANTICIPO'].includes(code) ||
+        code.startsWith('DED_');
+      const naturaleza = (
+        def?.naturaleza === 'DEDUCCION' || (!def && esDeduccionPorCodigo) ? 'DEDUCCION' : 'DEVENGO'
+      ) as 'DEVENGO' | 'DEDUCCION';
       const modo = def?.modo_calculo || 'VALOR_FIJO';
       const factor = Number(def?.factor_porcentaje ?? 1);
       const cantidad = Number(novItem.cantidad || 0);
@@ -308,14 +313,34 @@ export function liquidarDetalleEmpleado(
   }
   const deduccionFsp = r2(ibc * porcentajeFsp);
 
-  // Retefuente laboral Art. 383 con tope de renta exenta Ley 2277 (790 UVT anuales / 12)
+  // Retefuente laboral Art. 383 + Ley 2277 (Proc. 1 y Proc. 2, deducibles, AFC, tope 40% / 1340 UVT anuales)
   const netoTributario = Math.max(0, baseConstitutiva - deduccionSalud - deduccionPension - deduccionFsp);
-  const rentaExentaRaw = r2(netoTributario * 0.25);
-  const topeRentaExentaMes = uvt > 0 ? r2((790 / 12) * uvt) : rentaExentaRaw;
-  const baseGravableRetefuente = r2(Math.max(0, netoTributario - Math.min(rentaExentaRaw, topeRentaExentaMes)));
-  const deduccionRetefuente = !cotizaSaludEmp
-    ? 0
-    : calcularRetefuenteLaboralArt383(baseGravableRetefuente, uvt);
+  let baseGravableRetefuente = 0;
+  let deduccionRetefuente = 0;
+
+  if (cotizaSaludEmp && netoTributario > 0) {
+    const depDed = contrato.dependientes_economicos ? Math.min(r2(baseConstitutiva * 0.1), r2(32 * uvt)) : 0;
+    const prepagadaDed = Math.min(Number(contrato.deduccion_medicina_prepagada || 0), r2(16 * uvt));
+    const viviendaDed = Math.min(Number(contrato.deduccion_intereses_vivienda || 0), r2(100 * uvt));
+    const afcExento = Math.min(Number(contrato.aporte_voluntario_afc || 0), r2(baseConstitutiva * 0.3));
+
+    const subtotalDespuesDed = Math.max(0, netoTributario - depDed - prepagadaDed - viviendaDed - afcExento);
+    const rentaExenta25Raw = r2(subtotalDespuesDed * 0.25);
+    const topeRentaExenta25 = uvt > 0 ? r2((790 / 12) * uvt) : rentaExenta25Raw;
+    const rentaExenta25 = Math.min(rentaExenta25Raw, topeRentaExenta25);
+
+    const totalBeneficiosRaw = r2(depDed + prepagadaDed + viviendaDed + afcExento + rentaExenta25);
+    const topeGlobal40Pct = r2(netoTributario * 0.4);
+    const topeGlobalUvt = uvt > 0 ? r2((1340 / 12) * uvt) : topeGlobal40Pct;
+    const beneficiosAceptados = Math.min(totalBeneficiosRaw, topeGlobal40Pct, topeGlobalUvt);
+
+    baseGravableRetefuente = r2(Math.max(0, netoTributario - beneficiosAceptados));
+    if (Number(contrato.procedimiento_retefuente || 1) === 2 && Number(contrato.porcentaje_retefuente_proc2 || 0) > 0) {
+      deduccionRetefuente = r2(baseGravableRetefuente * (Number(contrato.porcentaje_retefuente_proc2) / 100));
+    } else {
+      deduccionRetefuente = calcularRetefuenteLaboralArt383(baseGravableRetefuente, uvt);
+    }
+  }
 
   const defSalud = porCodigo.get('SALUD_EMP');
   const defPension = porCodigo.get('PENSION_EMP');
