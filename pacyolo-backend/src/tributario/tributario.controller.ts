@@ -3,11 +3,14 @@ import {
   Get,
   Post,
   Put,
+  Delete,
   Body,
+  Param,
   Query,
   Request,
   UseGuards,
   BadRequestException,
+  ParseUUIDPipe,
 } from '@nestjs/common';
 import { ApiTags, ApiOperation, ApiBearerAuth } from '@nestjs/swagger';
 import { AuthGuard } from '@nestjs/passport';
@@ -16,12 +19,15 @@ import { Roles } from '../auth/decorators/roles.decorator.js';
 import { RolUsuario } from '../usuarios/enums/rol-usuario.enum.js';
 import { DeclaracionesService } from './declaraciones.service.js';
 import { ExogenaCertificadosService } from './exogena-certificados.service.js';
+import { PreAuditoriaTributariaService } from './pre-auditoria-tributaria.service.js';
 import {
   UpsertMapeoExogenaDto,
   LiquidarIva300Dto,
   LiquidarRetefuente350Dto,
   LiquidarIcaDto,
   LiquidarRenta110Dto,
+  PagarDeclaracionDto,
+  AnularDeclaracionDto,
 } from './dto/tributario.dto.js';
 
 @ApiTags('Módulo Tributario, Impuestos & Información Exógena DIAN')
@@ -32,12 +38,25 @@ export class TributarioController {
   constructor(
     private readonly declaracionesService: DeclaracionesService,
     private readonly exogenaService: ExogenaCertificadosService,
+    private readonly preAuditoriaService: PreAuditoriaTributariaService,
   ) {}
 
   private resolverEmpresaId(req: any, empresaIdQuery?: string): string {
     const empresaId = empresaIdQuery || req.headers['x-empresa-id'] || req.user?.empresa_activa_id;
     if (!empresaId) throw new BadRequestException('Debe especificar empresa_id.');
     return empresaId;
+  }
+
+  @Get('pre-auditoria')
+  @ApiOperation({ summary: 'Auditoría Pre-Tributaria: líneas sin tercero/base, terceros incompletos y cuentas sin mapeo DIAN' })
+  async preAuditoria(
+    @Request() req: any,
+    @Query('empresa_id') empresaIdQuery?: string,
+    @Query('anio') anioQuery?: string,
+  ) {
+    const empresaId = this.resolverEmpresaId(req, empresaIdQuery);
+    const anio = anioQuery ? Number(anioQuery) : new Date().getFullYear();
+    return await this.preAuditoriaService.ejecutarPreAuditoria(empresaId, anio);
   }
 
   @Get('declaraciones')
@@ -76,6 +95,39 @@ export class TributarioController {
     return await this.declaracionesService.liquidarProvisionRenta110(dto, req.user);
   }
 
+  @Post('declaraciones/:id/pagar')
+  @Roles(RolUsuario.SUPER_ADMIN, RolUsuario.ADMIN_EMPRESA, RolUsuario.CONTADOR_LIDER)
+  @ApiOperation({ summary: 'Registrar pago de declaración tributaria con Comprobante de Egreso (EGR)' })
+  async pagarDeclaracion(
+    @Request() req: any,
+    @Param('id', ParseUUIDPipe) id: string,
+    @Body() dto: PagarDeclaracionDto,
+  ) {
+    return await this.declaracionesService.pagarDeclaracion(id, dto, req.user);
+  }
+
+  @Post('declaraciones/:id/anular-pago')
+  @Roles(RolUsuario.SUPER_ADMIN, RolUsuario.ADMIN_EMPRESA, RolUsuario.CONTADOR_LIDER)
+  @ApiOperation({ summary: 'Anular pago EGR de declaración tributaria (Pilar 5 LIFO paso 1)' })
+  async anularPagoDeclaracion(
+    @Request() req: any,
+    @Param('id', ParseUUIDPipe) id: string,
+    @Body() dto: AnularDeclaracionDto,
+  ) {
+    return await this.declaracionesService.anularPagoDeclaracion(id, dto.empresa_id, dto.motivo, req.user);
+  }
+
+  @Post('declaraciones/:id/anular')
+  @Roles(RolUsuario.SUPER_ADMIN, RolUsuario.ADMIN_EMPRESA, RolUsuario.CONTADOR_LIDER)
+  @ApiOperation({ summary: 'Anular declaración tributaria y su asiento de causación AJU (Pilar 5 LIFO)' })
+  async anularDeclaracion(
+    @Request() req: any,
+    @Param('id', ParseUUIDPipe) id: string,
+    @Body() dto: AnularDeclaracionDto,
+  ) {
+    return await this.declaracionesService.anularDeclaracion(id, dto.empresa_id, dto.motivo, req.user);
+  }
+
   @Get('exogena/mapeos')
   @ApiOperation({ summary: 'Listar mapeos PUC -> Conceptos DIAN' })
   async listarMapeos(@Request() req: any, @Query('empresa_id') empresaIdQuery?: string) {
@@ -87,6 +139,37 @@ export class TributarioController {
   @ApiOperation({ summary: 'Configurar mapeo de cuenta PUC hacia formato/concepto DIAN' })
   async guardarMapeo(@Body() dto: UpsertMapeoExogenaDto) {
     return await this.exogenaService.guardarMapeo(dto);
+  }
+
+  @Post('exogena/mapeos/sembrar')
+  @Roles(RolUsuario.SUPER_ADMIN, RolUsuario.ADMIN_EMPRESA, RolUsuario.CONTADOR_LIDER)
+  @ApiOperation({ summary: 'Sembrar mapeos multi-concepto estándar PUC -> Exógena DIAN' })
+  async sembrarMapeos(@Request() req: any, @Body('empresa_id') empresaIdBody?: string) {
+    return await this.exogenaService.sembrarMapeosEstandar(this.resolverEmpresaId(req, empresaIdBody));
+  }
+
+  @Delete('exogena/mapeos/:id')
+  @Roles(RolUsuario.SUPER_ADMIN, RolUsuario.ADMIN_EMPRESA, RolUsuario.CONTADOR_LIDER)
+  @ApiOperation({ summary: 'Eliminar un mapeo PUC -> Exógena DIAN' })
+  async eliminarMapeo(
+    @Request() req: any,
+    @Param('id', ParseUUIDPipe) id: string,
+    @Query('empresa_id') empresaIdQuery?: string,
+  ) {
+    await this.exogenaService.eliminarMapeo(this.resolverEmpresaId(req, empresaIdQuery), id);
+    return { ok: true };
+  }
+
+  @Get('exogena/cuadre')
+  @ApiOperation({ summary: 'Reporte de cuadre Exógena DIAN vs Balance / PyG / Nómina' })
+  async cuadreExogena(
+    @Request() req: any,
+    @Query('empresa_id') empresaIdQuery?: string,
+    @Query('anio') anioQuery?: string,
+  ) {
+    const empresaId = this.resolverEmpresaId(req, empresaIdQuery);
+    const anio = anioQuery ? Number(anioQuery) : new Date().getFullYear();
+    return await this.exogenaService.generarReporteCuadreExogena(empresaId, anio);
   }
 
   @Get('exogena/generar')

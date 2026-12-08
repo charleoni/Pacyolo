@@ -2,15 +2,23 @@ import { Injectable, inject } from '@angular/core';
 import { HttpClient, HttpParams } from '@angular/common/http';
 import { Observable } from 'rxjs';
 import { AuthService } from './auth.service';
+import { environment } from '../../../environments/environment';
 
 @Injectable({ providedIn: 'root' })
 export class TributarioService {
   private readonly http = inject(HttpClient);
   private readonly authService = inject(AuthService);
-  private readonly apiUrl = 'http://localhost:3000/api/v1/tributario';
+  private readonly apiUrl = `${environment.apiUrl}/tributario`;
 
   private getEmpresaId(): string {
     return this.authService.empresaActiva()?.empresa_id || '';
+  }
+
+  preAuditoria(anio: number): Observable<any> {
+    const params = new HttpParams()
+      .set('empresa_id', this.getEmpresaId())
+      .set('anio', String(anio));
+    return this.http.get<any>(`${this.apiUrl}/pre-auditoria`, { params });
   }
 
   listarDeclaraciones(): Observable<any[]> {
@@ -46,6 +54,30 @@ export class TributarioService {
     });
   }
 
+  pagarDeclaracion(
+    id: string,
+    payload: { fecha_pago: string; cuenta_banco_id: string; cuenta_pasivo_id?: string; referencia_pago?: string },
+  ): Observable<any> {
+    return this.http.post<any>(`${this.apiUrl}/declaraciones/${id}/pagar`, {
+      ...payload,
+      empresa_id: this.getEmpresaId(),
+    });
+  }
+
+  anularPagoDeclaracion(id: string, motivo: string): Observable<any> {
+    return this.http.post<any>(`${this.apiUrl}/declaraciones/${id}/anular-pago`, {
+      empresa_id: this.getEmpresaId(),
+      motivo,
+    });
+  }
+
+  anularDeclaracion(id: string, motivo: string): Observable<any> {
+    return this.http.post<any>(`${this.apiUrl}/declaraciones/${id}/anular`, {
+      empresa_id: this.getEmpresaId(),
+      motivo,
+    });
+  }
+
   listarMapeos(): Observable<any[]> {
     const params = new HttpParams().set('empresa_id', this.getEmpresaId());
     return this.http.get<any[]>(`${this.apiUrl}/exogena/mapeos`, { params });
@@ -56,6 +88,24 @@ export class TributarioService {
       ...payload,
       empresa_id: this.getEmpresaId(),
     });
+  }
+
+  sembrarMapeos(): Observable<any[]> {
+    return this.http.post<any[]>(`${this.apiUrl}/exogena/mapeos/sembrar`, {
+      empresa_id: this.getEmpresaId(),
+    });
+  }
+
+  eliminarMapeo(id: string): Observable<any> {
+    const params = new HttpParams().set('empresa_id', this.getEmpresaId());
+    return this.http.delete<any>(`${this.apiUrl}/exogena/mapeos/${id}`, { params });
+  }
+
+  cuadreExogena(anio: number): Observable<any> {
+    const params = new HttpParams()
+      .set('empresa_id', this.getEmpresaId())
+      .set('anio', String(anio));
+    return this.http.get<any>(`${this.apiUrl}/exogena/cuadre`, { params });
   }
 
   generarExogena(anio: number, formato: string, topeCuantiasMenores: number): Observable<any> {

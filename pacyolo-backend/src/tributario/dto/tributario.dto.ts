@@ -78,6 +78,12 @@ export class LiquidarIva300Dto {
   @IsOptional()
   @IsUUID()
   cuenta_saldo_favor_id?: string;
+
+  @ApiPropertyOptional({ example: 0, description: 'Saldo a favor período anterior a arrastrar (opcional; si se omite intenta arrastrar del período anterior)' })
+  @IsOptional()
+  @IsNumber()
+  @Min(0)
+  saldo_favor_anterior?: number;
 }
 
 export class LiquidarRetefuente350Dto {
@@ -103,6 +109,11 @@ export class LiquidarRetefuente350Dto {
   @Min(0)
   @Max(10)
   tarifa_autorretencion_especial?: number;
+
+  @ApiPropertyOptional({ description: 'Solo calcula autorretención teórica si no hay saldo contabilizado en 236575' })
+  @IsOptional()
+  @IsBoolean()
+  incluir_autorretencion_teorica_si_cero?: boolean;
 }
 
 export class LiquidarIcaDto {
@@ -180,4 +191,58 @@ export class LiquidarRenta110Dto {
   @IsOptional()
   @IsUUID()
   cuenta_pasivo_renta_id?: string;
+
+  @ApiPropertyOptional({ example: 0, description: 'Anticipo de renta pagado en la declaración del año anterior' })
+  @IsOptional()
+  @IsNumber()
+  @Min(0)
+  anticipo_renta_anio_anterior?: number;
+
+  @ApiPropertyOptional({ example: 0, description: 'Saldo a favor renta año anterior imputado' })
+  @IsOptional()
+  @IsNumber()
+  @Min(0)
+  saldo_favor_renta_anterior?: number;
+
+  @ApiPropertyOptional({ example: 15, description: 'Tasa mínima de tributación depurada parametrizable (%)' })
+  @IsOptional()
+  @IsNumber()
+  @Min(0)
+  @Max(50)
+  ttd_minima_porcentaje?: number;
+}
+
+export class PagarDeclaracionDto {
+  @ApiProperty()
+  @IsUUID()
+  empresa_id: string;
+
+  @ApiProperty({ example: '2026-12-15' })
+  @IsDateString()
+  fecha_pago: string;
+
+  @ApiProperty({ description: 'Cuenta bancaria o caja auxiliar PUC (1110/1105)' })
+  @IsUUID()
+  cuenta_banco_id: string;
+
+  @ApiPropertyOptional({ description: 'Cuenta de pasivo tributario PUC a cancelar (opcional)' })
+  @IsOptional()
+  @IsUUID()
+  cuenta_pasivo_id?: string;
+
+  @ApiPropertyOptional({ example: 'PSE-DIAN-987654' })
+  @IsOptional()
+  @IsString()
+  referencia_pago?: string;
+}
+
+export class AnularDeclaracionDto {
+  @ApiProperty()
+  @IsUUID()
+  empresa_id: string;
+
+  @ApiProperty({ example: 'Corrección antes de presentación DIAN' })
+  @IsString()
+  @IsNotEmpty()
+  motivo: string;
 }

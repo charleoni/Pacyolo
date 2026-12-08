@@ -1,6 +1,6 @@
-import { Injectable, BadRequestException } from '@nestjs/common';
+import { Injectable, BadRequestException, NotFoundException, Optional } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
-import { Repository, Like } from 'typeorm';
+import { Repository, Like, Not } from 'typeorm';
 import {
   DeclaracionTributaria,
   EstadoDeclaracionTributaria,
@@ -15,11 +15,13 @@ import {
 import { PucCuenta } from '../puc/entities/puc.entity.js';
 import { AsientosService } from '../asientos/asientos.service.js';
 import { AuditoriaService } from '../auditoria/auditoria.service.js';
+import { PeriodosService } from '../cierres/periodos.service.js';
 import {
   LiquidarIva300Dto,
   LiquidarRetefuente350Dto,
   LiquidarIcaDto,
   LiquidarRenta110Dto,
+  PagarDeclaracionDto,
 } from './dto/tributario.dto.js';
 
 @Injectable()
@@ -33,7 +35,75 @@ export class DeclaracionesService {
     private readonly pucRepo: Repository<PucCuenta>,
     private readonly asientosService: AsientosService,
     private readonly auditoriaService: AuditoriaService,
+    @Optional()
+    private readonly periodosService?: PeriodosService,
   ) {}
+
+  private async validarPeriodoAbierto(empresaId: string, fecha: string): Promise<void> {
+    if (this.periodosService?.validarPeriodoAbierto) {
+      await this.periodosService.validarPeriodoAbierto(empresaId, fecha);
+    }
+  }
+
+  private async sumarDesglosePorSubcuentas(
+    empresaId: string,
+    prefijo: string,
+    fechaInicio: string,
+    fechaFin: string,
+  ): Promise<Array<{ codigo: string; nombre: string; debito: number; credito: number; base: number }>> {
+    const qb: any = this.lineaRepo
+      .createQueryBuilder('linea')
+      .innerJoin(Asiento, 'asiento', 'asiento.id = linea.asiento_id')
+      .innerJoin(PucCuenta, 'puc', 'puc.id = linea.cuenta_id')
+      .where('asiento.empresa_id = :empresaId', { empresaId })
+      .andWhere('asiento.estado = :estado', { estado: EstadoAsiento.CONTABILIZADO })
+      .andWhere("(asiento.origen_documento_tipo IS NULL OR asiento.origen_documento_tipo <> 'REVERSION_NIIF')")
+      .andWhere('asiento.fecha_contable >= :fechaInicio', { fechaInicio })
+      .andWhere('asiento.fecha_contable <= :fechaFin', { fechaFin })
+      .andWhere('puc.codigo LIKE :prefijo', { prefijo: `${prefijo}%` })
+      .select('puc.codigo', 'codigo')
+      .addSelect('puc.nombre', 'nombre')
+      .addSelect('COALESCE(SUM(linea.debito), 0)', 'deb')
+      .addSelect('COALESCE(SUM(linea.credito), 0)', 'cred')
+      .addSelect('COALESCE(SUM(linea.base_impuesto), 0)', 'base')
+      .groupBy('puc.codigo')
+      .addGroupBy('puc.nombre');
+
+    const rows = typeof qb.getRawMany === 'function' ? await qb.getRawMany() : [];
+    return (rows || [])
+      .filter((r: any) => r?.codigo)
+      .map((r: any) => ({
+        codigo: String(r.codigo),
+        nombre: String(r.nombre || r.codigo),
+        debito: Number(Number(r.deb || 0).toFixed(2)),
+        credito: Number(Number(r.cred || 0).toFixed(2)),
+        base: Number(Number(r.base || 0).toFixed(2)),
+      }));
+  }
+
+  private async buscarSaldoFavorIvaAnterior(
+    empresaId: string,
+    anio: number,
+    periodo: number,
+    periodicidad: 'BIMESTRAL' | 'CUATRIMESTRAL',
+  ): Promise<number> {
+    if (!this.declaracionRepo.findOne) return 0;
+    const maxPeriodo = periodicidad === 'BIMESTRAL' ? 6 : 3;
+    const prevAnio = periodo > 1 ? anio : anio - 1;
+    const prevPeriodo = periodo > 1 ? periodo - 1 : maxPeriodo;
+
+    const prev = await this.declaracionRepo.findOne({
+      where: {
+        empresa_id: empresaId,
+        tipo: TipoDeclaracionTributaria.FORMULARIO_300_IVA,
+        anio: prevAnio,
+        periodo: prevPeriodo,
+        estado: Not(EstadoDeclaracionTributaria.ANULADA),
+      },
+      order: { created_at: 'DESC' },
+    });
+    return prev && Number(prev.saldo_a_favor) > 0 ? Number(prev.saldo_a_favor) : 0;
+  }
 
   private async buscarCuentaAuxiliar(
     empresaId: string,
@@ -103,15 +173,28 @@ export class DeclaracionesService {
     const fechaInicio = `${dto.anio}-${String(mesInicio).padStart(2, '0')}-01`;
     const fechaFin = `${dto.anio}-${String(mesFin).padStart(2, '0')}-${String(ultimoDia).padStart(2, '0')}`;
 
+    if (dto.contabilizar_cruce) {
+      await this.validarPeriodoAbierto(dto.empresa_id, dto.fecha_cierre || fechaFin);
+    }
+
     const ingresosGravados = await this.sumarMovimientosPorPrefijo(dto.empresa_id, '41', fechaInicio, fechaFin);
     const devolucionesVentas = await this.sumarMovimientosPorPrefijo(dto.empresa_id, '4175', fechaInicio, fechaFin);
     const movIva2408 = await this.sumarMovimientosPorPrefijo(dto.empresa_id, '2408', fechaInicio, fechaFin);
     const reteIvaFavor = await this.sumarMovimientosPorPrefijo(dto.empresa_id, '135517', fechaInicio, fechaFin);
+    const desglose2408 = await this.sumarDesglosePorSubcuentas(dto.empresa_id, '2408', fechaInicio, fechaFin);
+    const desgloseIngresos = await this.sumarDesglosePorSubcuentas(dto.empresa_id, '41', fechaInicio, fechaFin);
 
     const ivaGenerado = movIva2408.credito;
     const ivaDescontable = movIva2408.debito;
-    const reteIvaPracticadoPorClientes = Number((reteIvaFavor.debito - reteIvaFavor.credito).toFixed(2));
-    const saldoNeto = Number((ivaGenerado - ivaDescontable - Math.max(0, reteIvaPracticadoPorClientes)).toFixed(2));
+    const reteIvaPracticadoPorClientes = Math.max(0, Number((reteIvaFavor.debito - reteIvaFavor.credito).toFixed(2)));
+    const saldoFavorAnterior =
+      dto.saldo_favor_anterior !== undefined
+        ? Number(dto.saldo_favor_anterior)
+        : await this.buscarSaldoFavorIvaAnterior(dto.empresa_id, dto.anio, dto.periodo, dto.periodicidad);
+
+    const saldoNeto = Number(
+      (ivaGenerado - ivaDescontable - reteIvaPracticadoPorClientes - saldoFavorAnterior).toFixed(2),
+    );
 
     const valorAPagar = saldoNeto > 0 ? saldoNeto : 0;
     const saldoAFavor = saldoNeto < 0 ? Math.abs(saldoNeto) : 0;
@@ -120,12 +203,21 @@ export class DeclaracionesService {
       periodicidad: dto.periodicidad,
       fecha_inicio: fechaInicio,
       fecha_fin: fechaFin,
+      detalle_subcuentas_2408: desglose2408,
+      detalle_ingresos_41: desgloseIngresos,
       renglones: {
         ingresos_brutos_operacionales: Number((ingresosGravados.credito - ingresosGravados.debito).toFixed(2)),
         devoluciones_en_ventas_4175: Number((devolucionesVentas.debito - devolucionesVentas.credito).toFixed(2)),
+        base_gravable_iva_generado: Number(
+          desglose2408.filter((s) => s.credito > 0).reduce((a, s) => a + s.base, 0).toFixed(2),
+        ),
+        base_iva_descontable: Number(
+          desglose2408.filter((s) => s.debito > 0).reduce((a, s) => a + s.base, 0).toFixed(2),
+        ),
         iva_generado_2408_credito: ivaGenerado,
         iva_descontable_2408_debito: ivaDescontable,
-        reteiva_a_favor_135517: Math.max(0, reteIvaPracticadoPorClientes),
+        reteiva_a_favor_135517: reteIvaPracticadoPorClientes,
+        saldo_a_favor_periodo_anterior: saldoFavorAnterior,
         saldo_a_pagar_f300: valorAPagar,
         saldo_a_favor_f300: saldoAFavor,
       },
@@ -232,33 +324,50 @@ export class DeclaracionesService {
       { codigo: '236520', nombre: 'Comisiones' },
       { codigo: '236525', nombre: 'Servicios' },
       { codigo: '236530', nombre: 'Arrendamientos' },
+      { codigo: '236535', nombre: 'Rendimientos Financieros' },
       { codigo: '236540', nombre: 'Compras' },
-      { codigo: '236575', nombre: 'Autorretenciones Registradas' },
+      { codigo: '236570', nombre: 'Otras Retenciones y Patrimonio' },
+      { codigo: '236575', nombre: 'Autorretenciones Contabilizadas (Dto. 2201)' },
       { codigo: '2367', nombre: 'Retención de IVA (ReteIVA)' },
     ];
 
     const renglones: any[] = [];
-    let totalRetenciones = 0;
+    let totalRetencionesSinAuto = 0;
+    let autorretencionContabilizada236575 = 0;
 
     for (const c of conceptos) {
       const mov = await this.sumarMovimientosPorPrefijo(dto.empresa_id, c.codigo, fechaInicio, fechaFin);
-      const neto = Number((mov.credito - mov.debito).toFixed(2));
-      totalRetenciones += Math.max(0, neto);
+      const neto = Math.max(0, Number((mov.credito - mov.debito).toFixed(2)));
+      if (c.codigo === '236575') {
+        autorretencionContabilizada236575 = neto;
+      } else {
+        totalRetencionesSinAuto = Number((totalRetencionesSinAuto + neto).toFixed(2));
+      }
       renglones.push({
         codigo_puc: c.codigo,
         concepto: c.nombre,
         base_gravable: mov.base,
-        valor_retenido: Math.max(0, neto),
+        valor_retenido: neto,
       });
     }
 
-    // Cálculo de Autorretención Especial Renta (Decreto 2201) sobre ingresos operacionales (41)
+    // Cálculo de Autorretención Especial Renta (Decreto 2201) evitando doble conteo con 236575 contabilizada
     const ing41 = await this.sumarMovimientosPorPrefijo(dto.empresa_id, '41', fechaInicio, fechaFin);
     const baseAutorretencion = Math.max(0, Number((ing41.credito - ing41.debito).toFixed(2)));
     const tarifaAuto = Number(dto.tarifa_autorretencion_especial || 0);
-    const autorretencionEspecialCalculada = Number(((baseAutorretencion * tarifaAuto) / 100).toFixed(2));
+    const autorretencionEspecialTeorica = Number(((baseAutorretencion * tarifaAuto) / 100).toFixed(2));
+    const aplicarTeorica =
+      autorretencionContabilizada236575 <= 0 &&
+      dto.incluir_autorretencion_teorica_si_cero !== false &&
+      autorretencionEspecialTeorica > 0;
+    const autorretencionAplicadaEnTotal =
+      autorretencionContabilizada236575 > 0
+        ? autorretencionContabilizada236575
+        : aplicarTeorica
+          ? autorretencionEspecialTeorica
+          : 0;
 
-    const totalAPagar = Number((totalRetenciones + autorretencionEspecialCalculada).toFixed(2));
+    const totalAPagar = Number((totalRetencionesSinAuto + autorretencionAplicadaEnTotal).toFixed(2));
 
     const declaracion = this.declaracionRepo.create({
       empresa_id: dto.empresa_id,
@@ -272,7 +381,15 @@ export class DeclaracionesService {
         autorretencion_especial_decreto_2201: {
           base_ingresos_41: baseAutorretencion,
           tarifa_porcentaje: tarifaAuto,
-          valor_calculado: autorretencionEspecialCalculada,
+          contabilizada_236575: autorretencionContabilizada236575,
+          valor_calculado: autorretencionEspecialTeorica,
+          valor_aplicado_en_total: autorretencionAplicadaEnTotal,
+          origen:
+            autorretencionContabilizada236575 > 0
+              ? 'CONTABILIDAD_236575'
+              : aplicarTeorica
+                ? 'CALCULO_TEORICO_SIN_REGISTRO_236575'
+                : 'CERO',
         },
         total_declaracion_350: totalAPagar,
       },
@@ -339,11 +456,20 @@ export class DeclaracionesService {
     const fechaInicio = `${dto.anio}-01-01`;
     const fechaFin = `${dto.anio}-12-31`;
 
+    if (dto.contabilizar_provision) {
+      await this.validarPeriodoAbierto(dto.empresa_id, dto.fecha_provision || fechaFin);
+    }
+
     const ing = await this.sumarMovimientosPorPrefijo(dto.empresa_id, '4', fechaInicio, fechaFin);
     const gas = await this.sumarMovimientosPorPrefijo(dto.empresa_id, '5', fechaInicio, fechaFin);
     const cos6 = await this.sumarMovimientosPorPrefijo(dto.empresa_id, '6', fechaInicio, fechaFin);
     const cos7 = await this.sumarMovimientosPorPrefijo(dto.empresa_id, '7', fechaInicio, fechaFin);
     const gmf511595 = await this.sumarMovimientosPorPrefijo(dto.empresa_id, '511595', fechaInicio, fechaFin);
+
+    // Retenciones y anticipos de Renta registrados en 1355 durante el año gravable
+    const reteFavor135515 = await this.sumarMovimientosPorPrefijo(dto.empresa_id, '135515', fechaInicio, fechaFin);
+    const autoRentaFavor135519 = await this.sumarMovimientosPorPrefijo(dto.empresa_id, '135519', fechaInicio, fechaFin);
+    const otrosAnticipos135505 = await this.sumarMovimientosPorPrefijo(dto.empresa_id, '135505', fechaInicio, fechaFin);
 
     const totalIngresos = Number((ing.credito - ing.debito).toFixed(2));
     const totalGastosCostos = Number(
@@ -359,18 +485,40 @@ export class DeclaracionesService {
     const tarifa = Number(dto.tarifa_renta ?? 35);
     const impuestoRentaBasico = Number(((rentaLiquidaGravable * tarifa) / 100).toFixed(2));
 
-    // Tasa de Tributación Depurada (TTD mínima 15% - Ley 2277 de 2022)
+    // Tasa de Tributación Depurada (TTD mínima parametrizable, por defecto 15% - Ley 2277 de 2022)
+    const ttdMinima = Number(dto.ttd_minima_porcentaje ?? 15);
     let tasaTributacionDepurada = 0;
     let impuestoAdicionalTtd = 0;
     if (utilidadContable > 0) {
       tasaTributacionDepurada = Number(((impuestoRentaBasico / utilidadContable) * 100).toFixed(2));
-      if (tasaTributacionDepurada < 15) {
-        const impuestoMinimo15 = Number((utilidadContable * 0.15).toFixed(2));
-        impuestoAdicionalTtd = Math.max(0, Number((impuestoMinimo15 - impuestoRentaBasico).toFixed(2)));
+      if (tasaTributacionDepurada < ttdMinima) {
+        const impuestoMinimoTtd = Number(((utilidadContable * ttdMinima) / 100).toFixed(2));
+        impuestoAdicionalTtd = Math.max(0, Number((impuestoMinimoTtd - impuestoRentaBasico).toFixed(2)));
       }
     }
 
     const totalImpuestoRenta = Number((impuestoRentaBasico + impuestoAdicionalTtd).toFixed(2));
+
+    const retencionesRentaFavor = Math.max(
+      0,
+      Number((reteFavor135515.debito - reteFavor135515.credito).toFixed(2)),
+    );
+    const autorretencionesRentaFavor = Math.max(
+      0,
+      Number((autoRentaFavor135519.debito - autoRentaFavor135519.credito).toFixed(2)),
+    );
+    const anticipoContable135505 = Math.max(
+      0,
+      Number((otrosAnticipos135505.debito - otrosAnticipos135505.credito).toFixed(2)),
+    );
+    const anticipoAnioAnterior = Number(dto.anticipo_renta_anio_anterior ?? anticipoContable135505);
+    const saldoFavorAnterior = Number(dto.saldo_favor_renta_anterior ?? 0);
+
+    const totalCreditosYRetenciones = Number(
+      (retencionesRentaFavor + autorretencionesRentaFavor + anticipoAnioAnterior + saldoFavorAnterior).toFixed(2),
+    );
+    const saldoNetoPagarF110 = Math.max(0, Number((totalImpuestoRenta - totalCreditosYRetenciones).toFixed(2)));
+    const saldoFavorF110 = Math.max(0, Number((totalCreditosYRetenciones - totalImpuestoRenta).toFixed(2)));
     let asientoId: string | null = null;
 
     if (dto.contabilizar_provision && totalImpuestoRenta > 0) {
@@ -432,14 +580,22 @@ export class DeclaracionesService {
         gastos_no_deducibles_totales: gastosNoDeducibles,
         renta_liquida_gravable: rentaLiquidaGravable,
         tarifa_renta_porcentaje: tarifa,
+        ttd_minima_porcentaje: ttdMinima,
         impuesto_renta_basico: impuestoRentaBasico,
         tasa_tributacion_depurada_ttd_pct: tasaTributacionDepurada,
-        alerta_ttd_menor_15: tasaTributacionDepurada < 15 && utilidadContable > 0,
+        alerta_ttd_menor_15: tasaTributacionDepurada < ttdMinima && utilidadContable > 0,
         impuesto_adicional_ttd: impuestoAdicionalTtd,
         total_provision_renta: totalImpuestoRenta,
+        retenciones_renta_135515: retencionesRentaFavor,
+        autorretenciones_renta_135519: autorretencionesRentaFavor,
+        anticipo_renta_anio_anterior: anticipoAnioAnterior,
+        saldo_favor_renta_anterior: saldoFavorAnterior,
+        total_creditos_y_retenciones: totalCreditosYRetenciones,
+        saldo_a_pagar_neto_f110: saldoNetoPagarF110,
+        saldo_a_favor_f110: saldoFavorF110,
       },
-      valor_a_pagar: totalImpuestoRenta,
-      saldo_a_favor: 0,
+      valor_a_pagar: saldoNetoPagarF110,
+      saldo_a_favor: saldoFavorF110,
       estado: asientoId
         ? EstadoDeclaracionTributaria.CONTABILIZADA
         : EstadoDeclaracionTributaria.BORRADOR,
@@ -456,9 +612,204 @@ export class DeclaracionesService {
       accion: 'LIQUIDACION_PROVISION_RENTA_110',
       modulo: 'TRIBUTARIO',
       entidad_id: declaracion.id,
-      datos_nuevos: { anio: dto.anio, total_impuesto_renta: totalImpuestoRenta },
+      datos_nuevos: {
+        anio: dto.anio,
+        total_impuesto_renta: totalImpuestoRenta,
+        saldo_a_pagar_neto: saldoNetoPagarF110,
+      },
     });
 
     return await this.declaracionRepo.save(declaracion);
+  }
+
+  /**
+   * 5. Pago Contable de Declaración Tributaria (Comprobante de Egreso EGR)
+   */
+  async pagarDeclaracion(id: string, dto: PagarDeclaracionDto, usuario?: any): Promise<DeclaracionTributaria> {
+    const decl = await this.declaracionRepo.findOne({ where: { id, empresa_id: dto.empresa_id } });
+    if (!decl) {
+      throw new NotFoundException(`Declaración tributaria ${id} no encontrada.`);
+    }
+    if (decl.estado === EstadoDeclaracionTributaria.ANULADA) {
+      throw new BadRequestException('No se puede registrar pago sobre una declaración anulada.');
+    }
+    if (decl.estado === EstadoDeclaracionTributaria.PAGADA || decl.asiento_pago_id) {
+      throw new BadRequestException('La declaración ya tiene un pago registrado.');
+    }
+    const valorPagar = Number(decl.valor_a_pagar || 0);
+    if (valorPagar <= 0) {
+      throw new BadRequestException('Esta declaración tiene valor a pagar en $0 o saldo a favor.');
+    }
+
+    await this.validarPeriodoAbierto(dto.empresa_id, dto.fecha_pago);
+
+    const ctaBanco = await this.pucRepo.findOne({
+      where: { id: dto.cuenta_banco_id, empresa_id: dto.empresa_id, permite_movimiento: true },
+    });
+    if (!ctaBanco) {
+      throw new BadRequestException('La cuenta bancaria/caja seleccionada no es una auxiliar válida de esta empresa.');
+    }
+
+    const codigosPasivoPorTipo: Record<TipoDeclaracionTributaria, { codigos: string[]; prefijo: string }> = {
+      [TipoDeclaracionTributaria.FORMULARIO_300_IVA]: { codigos: ['240898', '240801', '2408'], prefijo: '2408' },
+      [TipoDeclaracionTributaria.FORMULARIO_350_RETEFUENTE]: { codigos: ['236540', '236525', '2365'], prefijo: '2365' },
+      [TipoDeclaracionTributaria.ICA_TERRITORIAL]: { codigos: ['241205', '236805', '511505'], prefijo: '2368' },
+      [TipoDeclaracionTributaria.RETEICA]: { codigos: ['236805', '2368'], prefijo: '2368' },
+      [TipoDeclaracionTributaria.PROVISION_RENTA_110]: { codigos: ['240405', '2404'], prefijo: '2404' },
+    };
+    const cfg = codigosPasivoPorTipo[decl.tipo] || { codigos: ['2408'], prefijo: '24' };
+    const ctaPasivo = await this.buscarCuentaAuxiliar(
+      dto.empresa_id,
+      dto.cuenta_pasivo_id,
+      cfg.codigos,
+      cfg.prefijo,
+    );
+    if (!ctaPasivo) {
+      throw new BadRequestException(
+        `No se encontró cuenta PUC de pasivo tributario (${cfg.codigos.join(' / ')}) para registrar el pago.`,
+      );
+    }
+
+    const asiento = await this.asientosService.create({
+      empresa_id: dto.empresa_id,
+      tipo_comprobante: TipoComprobante.EGR,
+      fecha_contable: dto.fecha_pago,
+      glosa_general: `Pago Declaración ${decl.tipo} ${decl.anio}-P${decl.periodo}${dto.referencia_pago ? ' · Ref: ' + dto.referencia_pago : ''}`,
+      origen_sistema: 'TRIBUTARIO',
+      origen_documento_tipo: 'PAGO_DECLARACION',
+      origen_documento_id: `PAG-${decl.id}`,
+      created_by: usuario?.id || usuario?.sub,
+      lineas: [
+        {
+          cuenta_id: ctaPasivo.id,
+          debito: valorPagar,
+          credito: 0,
+          glosa_detalle: `Cancelación impuesto ${decl.tipo} ${decl.anio}-P${decl.periodo}`,
+          documento_referencia: dto.referencia_pago || decl.id,
+        },
+        {
+          cuenta_id: ctaBanco.id,
+          debito: 0,
+          credito: valorPagar,
+          glosa_detalle: `Desembolso DIAN/Territorial ${decl.tipo}`,
+          documento_referencia: dto.referencia_pago || decl.id,
+        },
+      ],
+    });
+
+    decl.estado = EstadoDeclaracionTributaria.PAGADA;
+    decl.asiento_pago_id = asiento.id;
+    decl.fecha_pago = dto.fecha_pago;
+    decl.referencia_pago = dto.referencia_pago || null;
+    const guardada = await this.declaracionRepo.save(decl);
+
+    await this.auditoriaService.registrarLog({
+      empresa_id: dto.empresa_id,
+      usuario_id: usuario?.id || usuario?.sub || null,
+      usuario_email: usuario?.email || 'sistema@pacyolo.com',
+      metodo_http: 'POST',
+      ruta: `/api/v1/tributario/declaraciones/${id}/pagar`,
+      accion: 'PAGO_DECLARACION_TRIBUTARIA_EGR',
+      modulo: 'TRIBUTARIO',
+      entidad_id: decl.id,
+      datos_nuevos: { asiento_pago_id: asiento.id, valor_pagado: valorPagar, fecha_pago: dto.fecha_pago },
+    });
+
+    return guardada;
+  }
+
+  /**
+   * 6a. Anulación de Pago (LIFO paso 1)
+   */
+  async anularPagoDeclaracion(
+    id: string,
+    empresaId: string,
+    motivo: string,
+    usuario?: any,
+  ): Promise<DeclaracionTributaria> {
+    const decl = await this.declaracionRepo.findOne({ where: { id, empresa_id: empresaId } });
+    if (!decl) {
+      throw new NotFoundException(`Declaración tributaria ${id} no encontrada.`);
+    }
+    if (decl.estado !== EstadoDeclaracionTributaria.PAGADA || !decl.asiento_pago_id) {
+      throw new BadRequestException('La declaración no tiene un pago activo para reversar.');
+    }
+    if (decl.fecha_pago) {
+      await this.validarPeriodoAbierto(empresaId, decl.fecha_pago);
+    }
+
+    await this.asientosService.anular(decl.asiento_pago_id, motivo, usuario?.id || usuario?.sub, true);
+
+    decl.asiento_pago_id = null;
+    decl.fecha_pago = null;
+    decl.referencia_pago = null;
+    decl.estado = decl.asiento_causacion_id
+      ? EstadoDeclaracionTributaria.CONTABILIZADA
+      : EstadoDeclaracionTributaria.BORRADOR;
+
+    const guardada = await this.declaracionRepo.save(decl);
+
+    await this.auditoriaService.registrarLog({
+      empresa_id: empresaId,
+      usuario_id: usuario?.id || usuario?.sub || null,
+      usuario_email: usuario?.email || 'sistema@pacyolo.com',
+      metodo_http: 'POST',
+      ruta: `/api/v1/tributario/declaraciones/${id}/anular-pago`,
+      accion: 'ANULACION_PAGO_DECLARACION_LIFO',
+      modulo: 'TRIBUTARIO',
+      entidad_id: decl.id,
+      datos_nuevos: { motivo },
+    });
+
+    return guardada;
+  }
+
+  /**
+   * 6b. Anulación de Declaración Tributaria (Pilar 5 LIFO — bloquea si existe pago EGR activo)
+   */
+  async anularDeclaracion(
+    id: string,
+    empresaId: string,
+    motivo: string,
+    usuario?: any,
+  ): Promise<DeclaracionTributaria> {
+    const decl = await this.declaracionRepo.findOne({ where: { id, empresa_id: empresaId } });
+    if (!decl) {
+      throw new NotFoundException(`Declaración tributaria ${id} no encontrada.`);
+    }
+    if (decl.estado === EstadoDeclaracionTributaria.ANULADA) {
+      throw new BadRequestException('La declaración ya se encuentra anulada.');
+    }
+    if (decl.estado === EstadoDeclaracionTributaria.PAGADA || decl.asiento_pago_id) {
+      throw new BadRequestException(
+        'Por el Pilar 5 de Gobernanza (LIFO), primero debes anular el comprobante de pago (EGR) antes de anular la declaración.',
+      );
+    }
+
+    if (decl.asiento_causacion_id) {
+      await this.asientosService.anular(
+        decl.asiento_causacion_id,
+        motivo,
+        usuario?.id || usuario?.sub,
+        true,
+      );
+    }
+
+    decl.estado = EstadoDeclaracionTributaria.ANULADA;
+    const guardada = await this.declaracionRepo.save(decl);
+
+    await this.auditoriaService.registrarLog({
+      empresa_id: empresaId,
+      usuario_id: usuario?.id || usuario?.sub || null,
+      usuario_email: usuario?.email || 'sistema@pacyolo.com',
+      metodo_http: 'POST',
+      ruta: `/api/v1/tributario/declaraciones/${id}/anular`,
+      accion: 'ANULACION_DECLARACION_TRIBUTARIA',
+      modulo: 'TRIBUTARIO',
+      entidad_id: decl.id,
+      datos_nuevos: { motivo, asiento_causacion_id: decl.asiento_causacion_id },
+    });
+
+    return guardada;
   }
 }

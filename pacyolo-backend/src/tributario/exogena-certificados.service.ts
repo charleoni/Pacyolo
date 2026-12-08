@@ -1,4 +1,4 @@
-import { Injectable, NotFoundException } from '@nestjs/common';
+import { Injectable, NotFoundException, Optional } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { Repository } from 'typeorm';
 import { ExogenaMapeoPuc } from './entities/tributario.entity.js';
@@ -8,6 +8,15 @@ import { Tercero } from '../terceros/entities/tercero.entity.js';
 import { NominaDetalle } from '../nomina/entities/nomina-liquidacion.entity.js';
 import { Empresa } from '../empresas/entities/empresa.entity.js';
 import { UpsertMapeoExogenaDto } from './dto/tributario.dto.js';
+import {
+  CUENTAS_EXCLUIDAS_1001_PREFIJOS,
+  SUGERENCIAS_MAPEOS_EXOGENA_1001,
+  construirXmlExogenaRes000162,
+  desglosarNombresTerceroDian,
+  extraerDeptoYMunicipioDian,
+  mapearTipoDocumentoDian,
+  normalizarPaisDian,
+} from './exogena-dian.helper.js';
 
 export interface FilaExogenaDian {
   formato: string;
@@ -15,10 +24,25 @@ export interface FilaExogenaDian {
   tipo_documento: string;
   numero_documento: string;
   dv: string;
+  primer_apellido?: string;
+  segundo_apellido?: string;
+  primer_nombre?: string;
+  otros_nombres?: string;
   razon_social_o_nombre: string;
+  direccion?: string;
+  departamento?: string;
   municipio_dane: string;
+  municipio_codigo_3?: string;
+  pais?: string;
   valor_principal: number;
+  valor_no_deducible?: number;
+  valor_iva_costo?: number;
   valor_retencion_o_iva: number;
+  valor_reteiva?: number;
+  auxilio_transporte?: number;
+  cesantias_intereses?: number;
+  aportes_salud?: number;
+  aportes_pension_fsp?: number;
 }
 
 @Injectable()
@@ -34,7 +58,46 @@ export class ExogenaCertificadosService {
     private readonly nominaDetalleRepo: Repository<NominaDetalle>,
     @InjectRepository(Empresa)
     private readonly empresaRepo: Repository<Empresa>,
+    @Optional()
+    @InjectRepository(PucCuenta)
+    private readonly pucRepo?: Repository<PucCuenta>,
   ) {}
+
+  async eliminarMapeo(empresaId: string, id: string): Promise<void> {
+    const mapeo = await this.mapeoRepo.findOne({ where: { id, empresa_id: empresaId } });
+    if (!mapeo) {
+      throw new NotFoundException(`El mapeo DIAN ${id} no existe para esta empresa.`);
+    }
+    await this.mapeoRepo.remove(mapeo);
+  }
+
+  async sembrarMapeosEstandar(empresaId: string): Promise<ExogenaMapeoPuc[]> {
+    if (!this.pucRepo) return [];
+    const cuentas = await this.pucRepo.find({
+      where: { empresa_id: empresaId, permite_movimiento: true },
+    });
+    const existentes = await this.mapeoRepo.find({ where: { empresa_id: empresaId } });
+    const claveExistente = new Set(existentes.map((e) => `${e.cuenta_id}::${e.formato_dian}`));
+
+    const creados: ExogenaMapeoPuc[] = [];
+    for (const sug of SUGERENCIAS_MAPEOS_EXOGENA_1001) {
+      const coincidencias = cuentas.filter((c) => c.codigo.startsWith(sug.prefijo));
+      for (const cta of coincidencias) {
+        const key = `${cta.id}::${sug.formato_dian}`;
+        if (claveExistente.has(key)) continue;
+        claveExistente.add(key);
+        const nuevo = this.mapeoRepo.create({
+          empresa_id: empresaId,
+          cuenta_id: cta.id,
+          formato_dian: sug.formato_dian,
+          concepto_dian: sug.concepto_dian,
+          tipo_valor: sug.tipo_valor,
+        });
+        creados.push(await this.mapeoRepo.save(nuevo));
+      }
+    }
+    return creados;
+  }
 
   async listarMapeos(empresaId: string): Promise<ExogenaMapeoPuc[]> {
     return await this.mapeoRepo.find({
@@ -82,14 +145,28 @@ export class ExogenaCertificadosService {
           tipo_documento: '43', // Cuantías Menores DIAN
           numero_documento: '222222222',
           dv: '',
+          primer_apellido: '',
+          segundo_apellido: '',
+          primer_nombre: '',
+          otros_nombres: '',
           razon_social_o_nombre: 'CUANTIAS MENORES',
+          direccion: '',
+          departamento: '11',
           municipio_dane: '11001',
+          municipio_codigo_3: '001',
+          pais: '169',
           valor_principal: 0,
+          valor_no_deducible: 0,
+          valor_iva_costo: 0,
           valor_retencion_o_iva: 0,
+          valor_reteiva: 0,
         };
         acc.valor_principal = Number((acc.valor_principal + f.valor_principal).toFixed(2));
         acc.valor_retencion_o_iva = Number(
           (acc.valor_retencion_o_iva + f.valor_retencion_o_iva).toFixed(2),
+        );
+        acc.valor_reteiva = Number(
+          ((acc.valor_reteiva || 0) + (f.valor_reteiva || 0)).toFixed(2),
         );
         menoresPorConcepto.set(key, acc);
       }
@@ -104,6 +181,7 @@ export class ExogenaCertificadosService {
     prefijosPuc: string[],
     cuentasIdsMapeadas: string[],
     hastaFinAnio = false,
+    prefijosExcluidos: string[] = [],
   ) {
     const fechaInicio = `${anio}-01-01`;
     const fechaFin = `${anio}-12-31`;
@@ -135,27 +213,54 @@ export class ExogenaCertificadosService {
         params[`pref${idx}`] = `${p}%`;
       });
       qb.andWhere(`(${orConds})`, params);
+      if (prefijosExcluidos.length > 0) {
+        prefijosExcluidos.forEach((excl, idx) => {
+          qb.andWhere(`puc.codigo NOT LIKE :excl${idx}`, { [`excl${idx}`]: `${excl}%` });
+        });
+      }
     }
 
     return await qb
-      .select('linea.tercero_id', 'tercero_id')
-      .addSelect("COALESCE(tercero.tipo_identificacion, '31')", 'tipo_doc')
+      .select('linea.cuenta_id', 'cuenta_id')
+      .addSelect('puc.codigo', 'puc_codigo')
+      .addSelect('linea.tercero_id', 'tercero_id')
+      .addSelect("COALESCE(tercero.tipo_persona, 'NATURAL')", 'tipo_persona')
+      .addSelect("COALESCE(tercero.tipo_identificacion, 'NIT')", 'tipo_doc')
       .addSelect("COALESCE(tercero.numero_identificacion, '222222222')", 'num_doc')
       .addSelect("COALESCE(tercero.digito_verificacion, '')", 'dv')
+      .addSelect('tercero.primer_nombre', 'primer_nombre')
+      .addSelect('tercero.otros_nombres', 'otros_nombres')
+      .addSelect('tercero.primer_apellido', 'primer_apellido')
+      .addSelect('tercero.segundo_apellido', 'segundo_apellido')
+      .addSelect('tercero.razon_social', 'razon_social')
+      .addSelect('tercero.nombre_completo', 'nombre_completo')
       .addSelect(
         "COALESCE(NULLIF(tercero.razon_social, ''), tercero.nombre_completo, 'CUANTIAS MENORES')",
         'nombre',
       )
+      .addSelect("COALESCE(tercero.direccion, '')", 'direccion')
+      .addSelect("COALESCE(tercero.pais_codigo, 'CO')", 'pais_codigo')
+      .addSelect('tercero.departamento_codigo', 'departamento_codigo')
       .addSelect("COALESCE(tercero.codigo_municipio, '11001')", 'municipio')
       .addSelect('COALESCE(SUM(linea.debito), 0)', 'deb')
       .addSelect('COALESCE(SUM(linea.credito), 0)', 'cred')
       .addSelect('COALESCE(SUM(linea.base_impuesto), 0)', 'base')
-      .groupBy('linea.tercero_id')
+      .groupBy('linea.cuenta_id')
+      .addGroupBy('puc.codigo')
+      .addGroupBy('linea.tercero_id')
+      .addGroupBy('tercero.tipo_persona')
       .addGroupBy('tercero.tipo_identificacion')
       .addGroupBy('tercero.numero_identificacion')
       .addGroupBy('tercero.digito_verificacion')
+      .addGroupBy('tercero.primer_nombre')
+      .addGroupBy('tercero.otros_nombres')
+      .addGroupBy('tercero.primer_apellido')
+      .addGroupBy('tercero.segundo_apellido')
       .addGroupBy('tercero.razon_social')
       .addGroupBy('tercero.nombre_completo')
+      .addGroupBy('tercero.direccion')
+      .addGroupBy('tercero.pais_codigo')
+      .addGroupBy('tercero.departamento_codigo')
       .addGroupBy('tercero.codigo_municipio')
       .getRawMany();
   }
@@ -173,7 +278,7 @@ export class ExogenaCertificadosService {
       where: { empresa_id: empresaId, formato_dian: formato },
     });
     const cuentasMapeadas = mapeos.map((m) => m.cuenta_id);
-    const conceptoDefault = mapeos[0]?.concepto_dian;
+    const mapeoPorCuenta = new Map(mapeos.map((m) => [m.cuenta_id, m]));
 
     let filas: FilaExogenaDian[] = [];
 
@@ -193,20 +298,65 @@ export class ExogenaCertificadosService {
       for (const d of detalles) {
         const emp = d.contrato?.empleado;
         const doc = emp?.numero_identificacion || '0';
+        const desglose = desglosarNombresTerceroDian({
+          tipo_identificacion: emp?.tipo_identificacion,
+          tipo_persona: emp?.tipo_persona,
+          numero_identificacion: doc,
+          digito_verificacion: emp?.digito_verificacion,
+          razon_social: emp?.razon_social,
+          nombre_completo: emp?.nombre_completo,
+          primer_nombre: emp?.primer_nombre,
+          otros_nombres: emp?.otros_nombres,
+          primer_apellido: emp?.primer_apellido,
+          segundo_apellido: emp?.segundo_apellido,
+        });
+        const geo = extraerDeptoYMunicipioDian(emp?.departamento_codigo, emp?.codigo_municipio);
         const acc = porEmpleado.get(doc) ?? {
           formato: '2276',
           concepto: '2276',
-          tipo_documento: emp?.tipo_identificacion || '13',
+          tipo_documento: desglose.tipo_documento_dian,
           numero_documento: doc,
-          dv: '',
-          razon_social_o_nombre: emp?.nombre_completo || 'Empleado',
-          municipio_dane: emp?.codigo_municipio || '11001',
+          dv: emp?.digito_verificacion != null ? String(emp.digito_verificacion) : '',
+          primer_apellido: desglose.primer_apellido,
+          segundo_apellido: desglose.segundo_apellido,
+          primer_nombre: desglose.primer_nombre,
+          otros_nombres: desglose.otros_nombres,
+          razon_social_o_nombre: desglose.razon_social || emp?.nombre_completo || 'Empleado',
+          direccion: emp?.direccion || '',
+          departamento: geo.departamento,
+          municipio_dane: geo.municipio_dane_5,
+          municipio_codigo_3: geo.municipio,
+          pais: normalizarPaisDian(emp?.pais_codigo),
           valor_principal: 0,
           valor_retencion_o_iva: 0,
+          auxilio_transporte: 0,
+          cesantias_intereses: 0,
+          aportes_salud: 0,
+          aportes_pension_fsp: 0,
         };
         acc.valor_principal = Number((acc.valor_principal + Number(d.total_devengado || 0)).toFixed(2));
         acc.valor_retencion_o_iva = Number(
           (acc.valor_retencion_o_iva + Number(d.deduccion_retefuente || 0)).toFixed(2),
+        );
+        acc.auxilio_transporte = Number(
+          ((acc.auxilio_transporte || 0) + Number(d.auxilio_transporte_periodo || 0)).toFixed(2),
+        );
+        acc.cesantias_intereses = Number(
+          (
+            (acc.cesantias_intereses || 0) +
+            Number(d.prov_cesantias || 0) +
+            Number(d.prov_intereses_cesantias || 0)
+          ).toFixed(2),
+        );
+        acc.aportes_salud = Number(
+          ((acc.aportes_salud || 0) + Number(d.deduccion_salud || 0)).toFixed(2),
+        );
+        acc.aportes_pension_fsp = Number(
+          (
+            (acc.aportes_pension_fsp || 0) +
+            Number(d.deduccion_pension || 0) +
+            Number(d.deduccion_fsp || 0)
+          ).toFixed(2),
         );
         porEmpleado.set(doc, acc);
       }
@@ -214,9 +364,9 @@ export class ExogenaCertificadosService {
     } else {
       const configFormato: Record<
         string,
-        { prefijos: string[]; concepto: string; esSaldo: boolean; esCredito: boolean; usaCuantias: boolean }
+        { prefijos: string[]; excluidos?: string[]; concepto: string; esSaldo: boolean; esCredito: boolean; usaCuantias: boolean }
       > = {
-        '1001': { prefijos: ['51', '52', '61'], concepto: '5016', esSaldo: false, esCredito: false, usaCuantias: true },
+        '1001': { prefijos: ['51', '52', '61'], excluidos: CUENTAS_EXCLUIDAS_1001_PREFIJOS, concepto: '5016', esSaldo: false, esCredito: false, usaCuantias: true },
         '1003': { prefijos: ['1355'], concepto: '1301', esSaldo: false, esCredito: false, usaCuantias: false },
         '1005': { prefijos: ['2408'], concepto: '1005', esSaldo: false, esCredito: false, usaCuantias: false },
         '1006': { prefijos: ['2408'], concepto: '1006', esSaldo: false, esCredito: true, usaCuantias: false },
@@ -242,26 +392,102 @@ export class ExogenaCertificadosService {
         cfg.prefijos,
         cuentasMapeadas,
         cfg.esSaldo,
+        cfg.excluidos || [],
       );
 
-      const brutas: FilaExogenaDian[] = rows
-        .map((r) => {
-          const deb = Number(r.deb || 0);
-          const cred = Number(r.cred || 0);
-          const valor = cfg.esCredito ? Number((cred - deb).toFixed(2)) : Number((deb - cred).toFixed(2));
-          return {
-            formato,
-            concepto: conceptoDefault || cfg.concepto,
-            tipo_documento: r.tipo_doc,
-            numero_documento: r.num_doc,
-            dv: r.dv,
-            razon_social_o_nombre: r.nombre,
-            municipio_dane: r.municipio,
-            valor_principal: Math.max(0, valor),
-            valor_retencion_o_iva: Number(Number(r.base || 0).toFixed(2)),
-          };
-        })
-        .filter((f) => f.valor_principal > 0 || f.valor_retencion_o_iva > 0);
+      // Agrupar por (concepto_dian + tipo_documento_dian + numero_documento) soportando mapeo multi-concepto
+      const agrupadas = new Map<string, FilaExogenaDian>();
+      for (const r of rows) {
+        const mapeo = r.cuenta_id ? mapeoPorCuenta.get(r.cuenta_id) : undefined;
+        const concepto = mapeo?.concepto_dian || cfg.concepto;
+        const deb = Number(r.deb || 0);
+        const cred = Number(r.cred || 0);
+        const esCred = mapeo?.tipo_valor === 'CREDITO_NETO' ? true : mapeo?.tipo_valor === 'DEBITO_NETO' ? false : cfg.esCredito;
+        const valor = Math.max(0, esCred ? Number((cred - deb).toFixed(2)) : Number((deb - cred).toFixed(2)));
+        const base = Number(Number(r.base || 0).toFixed(2));
+        if (valor <= 0 && base <= 0) continue;
+
+        const desglose = desglosarNombresTerceroDian({
+          tipo_identificacion: r.tipo_doc,
+          tipo_persona: r.tipo_persona,
+          numero_identificacion: r.num_doc,
+          digito_verificacion: r.dv,
+          razon_social: r.razon_social || r.nombre,
+          nombre_completo: r.nombre_completo || r.nombre,
+          primer_nombre: r.primer_nombre,
+          otros_nombres: r.otros_nombres,
+          primer_apellido: r.primer_apellido,
+          segundo_apellido: r.segundo_apellido,
+        });
+        const tdoc = desglose.tipo_documento_dian;
+        const nid = String(r.num_doc || '222222222');
+        const geo = extraerDeptoYMunicipioDian(r.departamento_codigo, r.municipio);
+        const key = `${concepto}::${tdoc}::${nid}`;
+        const acc = agrupadas.get(key) ?? {
+          formato,
+          concepto,
+          tipo_documento: tdoc,
+          numero_documento: nid,
+          dv: tdoc === '31' ? String(r.dv || '') : '',
+          primer_apellido: desglose.primer_apellido,
+          segundo_apellido: desglose.segundo_apellido,
+          primer_nombre: desglose.primer_nombre,
+          otros_nombres: desglose.otros_nombres,
+          razon_social_o_nombre: desglose.razon_social || r.nombre || 'CUANTIAS MENORES',
+          direccion: r.direccion || '',
+          departamento: geo.departamento,
+          municipio_dane: geo.municipio_dane_5,
+          municipio_codigo_3: geo.municipio,
+          pais: normalizarPaisDian(r.pais_codigo),
+          valor_principal: 0,
+          valor_retencion_o_iva: 0,
+        };
+        acc.valor_principal = Number((acc.valor_principal + valor).toFixed(2));
+        acc.valor_retencion_o_iva = Number((acc.valor_retencion_o_iva + base).toFixed(2));
+        agrupadas.set(key, acc);
+      }
+
+      const brutas = Array.from(agrupadas.values());
+
+      // Cruce oficial en Formato 1001 con Retefuente (2365) y ReteIVA (2367) reales practicadas por tercero
+      if (formato === '1001' && brutas.length > 0) {
+        const retRows = await this.consultarMovimientosAgrupadosTercero(
+          empresaId,
+          anio,
+          ['2365', '2367'],
+          [],
+          false,
+        );
+        const retefuentePorDoc = new Map<string, number>();
+        const reteivaPorDoc = new Map<string, number>();
+        for (const rr of retRows || []) {
+          const nid = String(rr.num_doc || '222222222');
+          const cod = String(rr.puc_codigo || '');
+          const neto = Math.max(0, Number((Number(rr.cred || 0) - Number(rr.deb || 0)).toFixed(2)));
+          if (neto <= 0) continue;
+          if (cod.startsWith('2367')) {
+            reteivaPorDoc.set(nid, Number(((reteivaPorDoc.get(nid) || 0) + neto).toFixed(2)));
+          } else if (cod.startsWith('2365')) {
+            retefuentePorDoc.set(nid, Number(((retefuentePorDoc.get(nid) || 0) + neto).toFixed(2)));
+          }
+        }
+        // Si los datos provienen de movimientos reales de retención, los asociamos sin duplicar a la fila principal del tercero
+        if (retefuentePorDoc.size > 0 || reteivaPorDoc.size > 0) {
+          const mejorFilaPorDoc = new Map<string, FilaExogenaDian>();
+          for (const f of brutas) {
+            f.valor_retencion_o_iva = 0;
+            f.valor_reteiva = 0;
+            const prev = mejorFilaPorDoc.get(f.numero_documento);
+            if (!prev || f.valor_principal > prev.valor_principal) {
+              mejorFilaPorDoc.set(f.numero_documento, f);
+            }
+          }
+          for (const [nid, fila] of mejorFilaPorDoc.entries()) {
+            fila.valor_retencion_o_iva = retefuentePorDoc.get(nid) || 0;
+            fila.valor_reteiva = reteivaPorDoc.get(nid) || 0;
+          }
+        }
+      }
 
       filas = cfg.usaCuantias
         ? this.aplicarCuantiasMenores(brutas, topeCuantiasMenores)
@@ -271,20 +497,17 @@ export class ExogenaCertificadosService {
     const totalPrincipal = Number(
       filas.reduce((acc, f) => acc + f.valor_principal, 0).toFixed(2),
     );
+    const totalRetencion = Number(
+      filas.reduce((acc, f) => acc + (f.valor_retencion_o_iva || 0), 0).toFixed(2),
+    );
 
-    const xmlRows = filas
-      .map(
-        (f) =>
-          `  <registro cpt="${f.concepto}" tdoc="${f.tipo_documento}" nid="${f.numero_documento}" dv="${f.dv}" nom="${f.razon_social_o_nombre.replace(/"/g, '')}" mun="${f.municipio_dane}" val="${f.valor_principal.toFixed(0)}" val2="${f.valor_retencion_o_iva.toFixed(0)}" />`,
-      )
-      .join('\n');
+    const xml = construirXmlExogenaRes000162(anio, formato, filas);
 
-    const xml = `<?xml version="1.0" encoding="ISO-8859-1"?>\n<mas xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance">\n  <Cab Ano="${anio}" Fmt="${formato}" CantReg="${filas.length}" ValTot="${totalPrincipal.toFixed(0)}" />\n${xmlRows}\n</mas>`;
-
-    const csvHeader = 'Formato,Concepto,TipoDoc,NumeroDoc,DV,NombreORazonSocial,MunicipioDANE,ValorPrincipal,ValorRetencionOBase';
+    const csvHeader =
+      'Formato,Concepto,TipoDoc,NumeroDoc,DV,PrimerApellido,SegundoApellido,PrimerNombre,OtrosNombres,RazonSocial,Direccion,Depto,MunicipioDANE,Pais,ValorPrincipal,ValorRetencionOIva,ReteIVA';
     const csvLines = filas.map(
       (f) =>
-        `${f.formato},${f.concepto},${f.tipo_documento},${f.numero_documento},${f.dv},"${f.razon_social_o_nombre.replace(/"/g, '""')}",${f.municipio_dane},${f.valor_principal.toFixed(2)},${f.valor_retencion_o_iva.toFixed(2)}`,
+        `${f.formato},${f.concepto},${f.tipo_documento},${f.numero_documento},${f.dv},"${(f.primer_apellido || '').replace(/"/g, '""')}","${(f.segundo_apellido || '').replace(/"/g, '""')}","${(f.primer_nombre || '').replace(/"/g, '""')}","${(f.otros_nombres || '').replace(/"/g, '""')}","${(f.razon_social_o_nombre || '').replace(/"/g, '""')}","${(f.direccion || '').replace(/"/g, '""')}",${f.departamento || ''},${f.municipio_dane},${f.pais || '169'},${f.valor_principal.toFixed(2)},${(f.valor_retencion_o_iva || 0).toFixed(2)},${(f.valor_reteiva || 0).toFixed(2)}`,
     );
 
     return {
@@ -292,9 +515,102 @@ export class ExogenaCertificadosService {
       formato,
       cantidad_registros: filas.length,
       total_principal: totalPrincipal,
+      total_retencion_o_iva: totalRetencion,
       filas,
       xml,
       csv: [csvHeader, ...csvLines].join('\n'),
+    };
+  }
+
+  /**
+   * Reporte de Cuadre Exógena DIAN vs Balance / PyG / Nómina del año gravable
+   */
+  async generarReporteCuadreExogena(empresaId: string, anio: number) {
+    const [f1001, f1005, f1006, f1007, f1008, f1009, f1012, f2276] = await Promise.all([
+      this.generarExogena(empresaId, anio, '1001', 0),
+      this.generarExogena(empresaId, anio, '1005', 0),
+      this.generarExogena(empresaId, anio, '1006', 0),
+      this.generarExogena(empresaId, anio, '1007', 0),
+      this.generarExogena(empresaId, anio, '1008', 0),
+      this.generarExogena(empresaId, anio, '1009', 0),
+      this.generarExogena(empresaId, anio, '1012', 0),
+      this.generarExogena(empresaId, anio, '2276', 0),
+    ]);
+
+    const sumarCuenta = async (prefijos: string[], esSaldo = false, esCredito = false, excluidos: string[] = []) => {
+      const rows = await this.consultarMovimientosAgrupadosTercero(
+        empresaId,
+        anio,
+        prefijos,
+        [],
+        esSaldo,
+        excluidos,
+      );
+      let total = 0;
+      for (const r of rows || []) {
+        const val = esCredito ? Number(r.cred || 0) - Number(r.deb || 0) : Number(r.deb || 0) - Number(r.cred || 0);
+        total += Math.max(0, val);
+      }
+      return Number(total.toFixed(2));
+    };
+
+    const [
+      contGastos1001,
+      contRetefuente,
+      contIvaDesc,
+      contIvaGen,
+      contIngresos,
+      contCxc,
+      contCxp,
+      contBancos,
+      contNominaGasto,
+    ] = await Promise.all([
+      sumarCuenta(['51', '52', '61'], false, false, CUENTAS_EXCLUIDAS_1001_PREFIJOS),
+      sumarCuenta(['2365', '2367'], false, true),
+      sumarCuenta(['2408'], false, false),
+      sumarCuenta(['2408'], false, true),
+      sumarCuenta(['41', '42'], false, true),
+      sumarCuenta(['13'], true, false),
+      sumarCuenta(['22', '23'], true, true),
+      sumarCuenta(['1110'], true, false),
+      sumarCuenta(['5105', '5205'], false, false),
+    ]);
+
+    const construirCruce = (
+      formato: string,
+      concepto: string,
+      valorExogena: number,
+      valorContabilidad: number,
+    ) => {
+      const diferencia = Number((valorExogena - valorContabilidad).toFixed(2));
+      return {
+        formato,
+        concepto,
+        valor_exogena: Number(valorExogena.toFixed(2)),
+        valor_contabilidad: Number(valorContabilidad.toFixed(2)),
+        diferencia,
+        estado: Math.abs(diferencia) <= 100 ? 'CUADRADO' : 'CON_DIFERENCIA',
+      };
+    };
+
+    const cruces = [
+      construirCruce('1001', 'Pagos/Abonos en cuenta (51+52+61 excl. nómina/deprec/prov)', f1001.total_principal, contGastos1001),
+      construirCruce('1001', 'Retefuente + ReteIVA practicadas (2365+2367)', (f1001.total_retencion_o_iva || 0) + f1001.filas.reduce((a, f) => a + (f.valor_reteiva || 0), 0), contRetefuente),
+      construirCruce('1005', 'IVA Descontable en Compras (2408 Débito)', f1005.total_principal, contIvaDesc),
+      construirCruce('1006', 'IVA Generado en Ventas (2408 Crédito)', f1006.total_principal, contIvaGen),
+      construirCruce('1007', 'Ingresos Operacionales y No Operacionales (41+42)', f1007.total_principal, contIngresos),
+      construirCruce('1008', 'Saldo Cuentas por Cobrar Dic 31 (13*)', f1008.total_principal, contCxc),
+      construirCruce('1009', 'Saldo Cuentas por Pagar Dic 31 (22*+23*)', f1009.total_principal, contCxp),
+      construirCruce('1012', 'Saldos Bancos Dic 31 (1110*)', f1012.total_principal, contBancos),
+      construirCruce('2276', 'Devengos Laborales Nómina vs Gasto Personal (5105+5205)', f2276.total_principal, contNominaGasto),
+    ];
+
+    return {
+      anio,
+      total_cruces: cruces.length,
+      cuadrados: cruces.filter((c) => c.estado === 'CUADRADO').length,
+      con_diferencia: cruces.filter((c) => c.estado === 'CON_DIFERENCIA').length,
+      cruces,
     };
   }
 
@@ -341,15 +657,23 @@ export class ExogenaCertificadosService {
     return {
       certificado: `CERTIFICADO_${tipo}`,
       anio,
+      fecha_expedicion: new Date().toISOString().slice(0, 10),
       agente_retenedor: {
         razon_social: empresa?.razon_social,
         nit: empresa?.nit,
+        digito_verificacion: (empresa as any)?.digito_verificacion || '',
+        direccion: (empresa as any)?.direccion || '',
+        ciudad: (empresa as any)?.ciudad || '',
+        telefono: (empresa as any)?.telefono || '',
       },
       sujeto_retenido: {
         id: tercero.id,
-        tipo_identificacion: tercero.tipo_identificacion,
+        tipo_identificacion: mapearTipoDocumentoDian(tercero.tipo_identificacion, tercero.numero_identificacion, tercero.digito_verificacion),
         numero_identificacion: tercero.numero_identificacion,
+        digito_verificacion: tercero.digito_verificacion ?? '',
         razon_social: tercero.razon_social || tercero.nombre_completo,
+        direccion: tercero.direccion || '',
+        municipio_dane: tercero.codigo_municipio || '11001',
       },
       conceptos,
       total_base: Number(conceptos.reduce((a, c) => a + c.base_gravable, 0).toFixed(2)),
@@ -381,14 +705,20 @@ export class ExogenaCertificadosService {
     return {
       certificado: 'FORMULARIO_220_INGRESOS_Y_RETENCIONES',
       anio,
+      fecha_expedicion: new Date().toISOString().slice(0, 10),
       empleador: {
         razon_social: empresa?.razon_social,
         nit: empresa?.nit,
+        digito_verificacion: (empresa as any)?.digito_verificacion || '',
+        direccion: (empresa as any)?.direccion || '',
+        ciudad: (empresa as any)?.ciudad || '',
       },
       trabajador: {
         id: tercero.id,
+        tipo_identificacion: mapearTipoDocumentoDian(tercero.tipo_identificacion, tercero.numero_identificacion, tercero.digito_verificacion),
         numero_identificacion: tercero.numero_identificacion,
         nombre_completo: tercero.nombre_completo,
+        direccion: tercero.direccion || '',
       },
       totales: {
         pagos_salarios_y_devengos: sum((d) => Number(d.total_devengado || 0)),

@@ -8,9 +8,11 @@ import { NominaDetalle } from '../nomina/entities/nomina-liquidacion.entity.js';
 import { Empresa } from '../empresas/entities/empresa.entity.js';
 import { DeclaracionesService } from './declaraciones.service.js';
 import { ExogenaCertificadosService } from './exogena-certificados.service.js';
+import { PreAuditoriaTributariaService } from './pre-auditoria-tributaria.service.js';
 import { TributarioController } from './tributario.controller.js';
 import { AsientosModule } from '../asientos/asientos.module.js';
 import { AuditoriaModule } from '../auditoria/auditoria.module.js';
+import { CierresModule } from '../cierres/cierres.module.js';
 
 @Module({
   imports: [
@@ -25,9 +27,10 @@ import { AuditoriaModule } from '../auditoria/auditoria.module.js';
     ]),
     AsientosModule,
     AuditoriaModule,
+    CierresModule,
   ],
   controllers: [TributarioController],
-  providers: [DeclaracionesService, ExogenaCertificadosService],
-  exports: [DeclaracionesService, ExogenaCertificadosService, TypeOrmModule],
+  providers: [DeclaracionesService, ExogenaCertificadosService, PreAuditoriaTributariaService],
+  exports: [DeclaracionesService, ExogenaCertificadosService, PreAuditoriaTributariaService, TypeOrmModule],
 })
 export class TributarioModule {}

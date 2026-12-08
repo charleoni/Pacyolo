@@ -9,7 +9,7 @@
 
 ---
 
-## 🎯 SPRINT 17: Cumplimiento Tributario Integral, Auditoría Pre-Fiscal & Exógena DIAN (Res. 000162) `[EN EJECUCIÓN]`
+## 🎯 SPRINT 17: Cumplimiento Tributario Integral, Auditoría Pre-Fiscal & Exógena DIAN (Res. 000162) `[COMPLETADO — 2026-12-08]`
 - **Objetivo del Sprint:** Elevar el módulo tributario, el motor de impuestos y los módulos fuente (Ventas, Compras, Inventarios, CxP, Tesorería, Terceros y Nómina) al estándar real requerido por la DIAN para liquidar impuestos sin errores (F300 IVA, F350 Retefuente, ICA/ReteICA, Renta F110) y generar Información Exógena válida para Prevalidador DIAN (Resolución 000162).
 
 ### 📋 Desglose de Micro-Tareas Sprint 17 (Estimación: Bloques de ~2 Horas)
@@ -17,9 +17,9 @@
 | # | Bloque | Tarea / Entregable Técnico | Estimado | Estado | Fecha Realización |
 | :-: | :--- | :--- | :--- | :-: | :-: |
 | **17.1** | Saneamiento Tributario en Módulos Fuente | Parametrizar `ImpuestosService` con topes dinámicos en UVT y jerarquía fiscal de `Tercero` (Autorretenedor, Gran Contribuyente, Régimen IVA, base ReteIVA = IVA). Asegurar `base_impuesto` en `Ventas` (`2408`, `1355`, `NC` reversando retenciones), `Compras`/`Inventarios`/`CxP` (IVA real por tarifa de línea y devoluciones) y `Tesorería` (Cajas Menores). Excluir nóminas `ANULADA` en `2276` y `Formulario 220`. | 2h | `[X]` Completado | 2026-12-08 |
-| **17.2** | Auditoría Pre-Tributaria, Códigos DIAN & Mapeos Multi-Concepto | Crear motor de Pre-Auditoría Tributaria (asientos `2408`/`2365`/`2367`/`2368`/`1355` sin `tercero_id` o `base_impuesto`, terceros incompletos para Exógena). Convertir tipos ID DIAN (`31`,`13`,`22`,`12`,`41`), desglosar nombres/apellidos/país/dirección y permitir mapeos multi-concepto PUC → Exógena excluyendo `5105` laboral y depreciaciones/provisiones del `1001`. | 2h | `[ ]` Pendiente | — |
-| **17.3** | Declaraciones DIAN Completas + Pago `EGR`, Períodos & LIFO | F300 por subcuentas/tarifas (`19%`, `5%`, exento, excluido, devoluciones) y arrastre de saldo a favor; F350 completo sin doble Autorretención; F110 con anticipos/retenciones `1355`; flujo contable de Pago (`EGR`), bloqueo por períodos cerrados (`PeriodosService`) y anulación LIFO (Pilar 5). | 2h | `[ ]` Pendiente | — |
-| **17.4** | Exógena DIAN Oficial Res. 000162, Cuadre & Certificados PDF | XML oficial DIAN por formato (`1001` cruzado con retenciones `2365`/`2367`, `1003`, `1005`, `1006`, `1007`, `1008`, `1009`, `1011`, `1012`, `2276` completo), reporte de cuadre Exógena vs Balance/PyG/F350/F300 y emisión formal imprimible de Certificados de Retención y Formulario 220. | 2h | `[ ]` Pendiente | — |
+| **17.2** | Auditoría Pre-Tributaria, Códigos DIAN & Mapeos Multi-Concepto | Crear motor de Pre-Auditoría Tributaria (asientos `2408`/`2365`/`2367`/`2368`/`1355` sin `tercero_id` o `base_impuesto`, terceros incompletos para Exógena). Convertir tipos ID DIAN (`31`,`13`,`22`,`12`,`41`), desglosar nombres/apellidos/país/dirección y permitir mapeos multi-concepto PUC → Exógena excluyendo `5105` laboral y depreciaciones/provisiones del `1001`. | 2h | `[X]` Completado | 2026-12-08 |
+| **17.3** | Declaraciones DIAN Completas + Pago `EGR`, Períodos & LIFO | F300 por subcuentas/tarifas (`19%`, `5%`, exento, excluido, devoluciones) y arrastre de saldo a favor; F350 completo sin doble Autorretención; F110 con anticipos/retenciones `1355`; flujo contable de Pago (`EGR`), bloqueo por períodos cerrados (`PeriodosService`) y anulación LIFO (Pilar 5). | 2h | `[X]` Completado | 2026-12-08 |
+| **17.4** | Exógena DIAN Oficial Res. 000162, Cuadre & Certificados PDF | XML oficial DIAN por formato (`1001` cruzado con retenciones `2365`/`2367`, `1003`, `1005`, `1006`, `1007`, `1008`, `1009`, `1011`, `1012`, `2276` completo), reporte de cuadre Exógena vs Balance/PyG/F350/F300 y emisión formal imprimible de Certificados de Retención y Formulario 220. | 2h | `[X]` Completado | 2026-12-08 |
 
 ---
 

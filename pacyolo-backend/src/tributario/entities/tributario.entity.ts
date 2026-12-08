@@ -62,6 +62,7 @@ export enum EstadoDeclaracionTributaria {
   BORRADOR = 'BORRADOR',
   CONTABILIZADA = 'CONTABILIZADA',
   PAGADA = 'PAGADA',
+  ANULADA = 'ANULADA',
 }
 
 @Entity({ name: 'trib_declaraciones', schema: 'contabilidad' })
@@ -107,6 +108,15 @@ export class DeclaracionTributaria {
 
   @Column({ type: 'uuid', nullable: true })
   asiento_causacion_id?: string | null;
+
+  @Column({ type: 'uuid', nullable: true })
+  asiento_pago_id?: string | null;
+
+  @Column({ type: 'date', nullable: true })
+  fecha_pago?: string | null;
+
+  @Column({ type: 'varchar', length: 100, nullable: true })
+  referencia_pago?: string | null;
 
   @Column({ type: 'uuid', nullable: true })
   created_by?: string | null;
