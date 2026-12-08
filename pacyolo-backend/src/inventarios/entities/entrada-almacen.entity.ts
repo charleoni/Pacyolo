@@ -84,6 +84,9 @@ export class EntradaAlmacen {
   @JoinColumn({ name: 'cxp_id' })
   cxp: CuentaPorPagar | null;
 
+  @Column({ type: 'uuid', nullable: true })
+  asiento_puente_id: string | null;
+
   @Column({ type: 'date' })
   fecha_entrada: string;
 

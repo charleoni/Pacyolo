@@ -18,6 +18,8 @@ import { CategoriaActivoFijo } from './entities/categoria-activo-fijo.entity.js'
 import { UbicacionActivoFijo } from './entities/ubicacion-activo-fijo.entity.js';
 import { NominaConcepto } from './entities/nomina-concepto.entity.js';
 import { NominaTipoContratoConfig } from './entities/nomina-tipo-contrato-config.entity.js';
+import { TipoPasivoObligacion } from './entities/tipo-pasivo-obligacion.entity.js';
+import { ReglaAprobacionCompra } from './entities/regla-aprobacion-compra.entity.js';
 
 describe('ParametrosService', () => {
   let service: ParametrosService;
@@ -58,6 +60,8 @@ describe('ParametrosService', () => {
         { provide: getRepositoryToken(UbicacionActivoFijo), useValue: mockRepo },
         { provide: getRepositoryToken(NominaConcepto), useValue: mockRepo },
         { provide: getRepositoryToken(NominaTipoContratoConfig), useValue: mockRepo },
+        { provide: getRepositoryToken(TipoPasivoObligacion), useValue: mockRepo },
+        { provide: getRepositoryToken(ReglaAprobacionCompra), useValue: mockRepo },
       ],
     }).compile();
 
@@ -274,6 +278,43 @@ describe('ParametrosService', () => {
     vi.spyOn(service, 'consultarConteosUso').mockResolvedValueOnce(new Map([['con-1', 3]]));
     await expect(service.cambiarEstado('conceptos-nomina', 'con-1', false)).rejects.toThrow(
       'No es posible inactivar el parámetro',
+    );
+  });
+
+  it('debe crear y proteger referencialmente tipos-pasivo-obligacion y reglas-aprobacion-compra (18.2)', async () => {
+    const tipoPasivo = await service.crearTipoPasivoObligacion({
+      empresa_id: 'emp-1',
+      codigo: 'FACTORING_BANCO',
+      nombre: 'Factoring Confirming Bancario',
+      naturaleza_modulo: 'FINANCIERO',
+      cuenta_pasivo_codigo: '210595',
+      prefijo_documento: 'FAC',
+    });
+    expect(tipoPasivo.codigo).toBe('FACTORING_BANCO');
+
+    const regla = await service.crearReglaAprobacionCompra({
+      empresa_id: 'emp-1',
+      codigo: 'OC_MEDIANA',
+      nombre: 'OC Mediana',
+      modulo: 'COMPRAS_OC',
+      monto_desde: 1000000,
+      monto_hasta: 10000000,
+      rol_aprobador_requerido: 'CONTADOR_LIDER',
+      requiere_doble_aprobacion: true,
+    });
+    expect(regla.codigo).toBe('OC_MEDIANA');
+
+    mockRepo.findOne.mockResolvedValueOnce({
+      id: 'tp-1',
+      empresa_id: 'emp-1',
+      codigo: 'FACTORING_BANCO',
+      nombre: 'Factoring Confirming Bancario',
+      activo: true,
+      es_sistema: false,
+    });
+    vi.spyOn(service, 'consultarConteosUso').mockResolvedValueOnce(new Map([['tp-1', 4]]));
+    await expect(service.eliminarParametro('tipos-pasivo-obligacion', 'tp-1')).rejects.toThrow(
+      /está asociado a 4 registro/,
     );
   });
 });

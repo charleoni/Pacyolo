@@ -2,6 +2,8 @@ import {
   Injectable,
   NotFoundException,
   BadRequestException,
+  ForbiddenException,
+  Optional,
 } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { Repository, DataSource, IsNull } from 'typeorm';
@@ -10,8 +12,18 @@ import { OrdenCompraLinea } from './entities/orden-compra-linea.entity.js';
 import { Tercero } from '../terceros/entities/tercero.entity.js';
 import { Articulo } from '../inventarios/entities/articulo.entity.js';
 import { EntradaAlmacen } from '../inventarios/entities/entrada-almacen.entity.js';
+import { ReglaAprobacionCompra } from '../parametros/entities/regla-aprobacion-compra.entity.js';
+import { AuditoriaService } from '../auditoria/auditoria.service.js';
 import { CreateOrdenCompraDto, CausarOrdenCompraDto } from './dto/compras.dto.js';
 import { CxpService } from '../cxp/cxp.service.js';
+
+const JERARQUIA_ROLES: Record<string, number> = {
+  SUPER_ADMIN: 4,
+  ADMIN_EMPRESA: 3,
+  CONTADOR_LIDER: 2,
+  AUXILIAR_CONTABLE: 1,
+  AUDITOR_CONSULTA: 0,
+};
 
 @Injectable()
 export class ComprasService {
@@ -26,6 +38,11 @@ export class ComprasService {
     private readonly articuloRepo: Repository<Articulo>,
     private readonly cxpService: CxpService,
     private readonly dataSource: DataSource,
+    @Optional()
+    @InjectRepository(ReglaAprobacionCompra)
+    private readonly reglaAprobacionRepo?: Repository<ReglaAprobacionCompra>,
+    @Optional()
+    private readonly auditoriaService?: AuditoriaService,
   ) {}
 
   async listarOrdenes(empresaId?: string, estado?: string): Promise<OrdenCompra[]> {
@@ -71,7 +88,7 @@ export class ComprasService {
     return orden;
   }
 
-  async crearOrden(dto: CreateOrdenCompraDto): Promise<OrdenCompra> {
+  async crearOrden(dto: CreateOrdenCompraDto, usuario?: any): Promise<OrdenCompra> {
     if (!dto.empresa_id) {
       throw new BadRequestException('empresa_id es obligatorio para crear una orden de compra.');
     }
@@ -147,14 +164,181 @@ export class ComprasService {
       total_impuestos: impuestosGeneral,
       total: totalGeneral,
       observaciones: dto.observaciones || null,
+      tipo_pasivo_id: dto.tipo_pasivo_id || null,
+      es_documento_soporte: Boolean(dto.es_documento_soporte),
+      creado_por_id: usuario?.id || usuario?.sub || null,
       lineas: lineasEntities,
     });
 
     return await this.ordenRepo.save(nuevaOrden);
   }
 
+  /**
+   * Aprobación gobernada por reglas parametrizadas (param_reglas_aprobacion_compra) sin umbrales quemados
+   */
+  async aprobarOrden(id: string, usuario?: any): Promise<OrdenCompra> {
+    const orden = await this.obtenerOrden(id);
+    if (orden.estado !== 'BORRADOR') {
+      throw new BadRequestException(`Solo se pueden aprobar órdenes en estado BORRADOR (actual: ${orden.estado}).`);
+    }
+
+    const rolUsuario = String(usuario?.rol || 'AUXILIAR_CONTABLE').toUpperCase();
+    const usuarioId = usuario?.id || usuario?.sub || null;
+    const totalOrden = Number(orden.total || 0);
+
+    let reglaAplicable: ReglaAprobacionCompra | null = null;
+    if (this.reglaAprobacionRepo?.createQueryBuilder) {
+      const reglas = await this.reglaAprobacionRepo
+        .createQueryBuilder('r')
+        .where('(r.empresa_id = :empresaId OR r.empresa_id IS NULL)', { empresaId: orden.empresa_id })
+        .andWhere("r.modulo = 'COMPRAS_OC'")
+        .andWhere('r.activo = true')
+        .orderBy('r.monto_desde', 'ASC')
+        .getMany();
+
+      reglaAplicable =
+        reglas.find(
+          (r) =>
+            totalOrden >= Number(r.monto_desde || 0) &&
+            (r.monto_hasta === null || r.monto_hasta === undefined || totalOrden <= Number(r.monto_hasta)),
+        ) || null;
+
+      if (reglaAplicable) {
+        const nivelActual = JERARQUIA_ROLES[rolUsuario] ?? 0;
+        const nivelRequerido = JERARQUIA_ROLES[String(reglaAplicable.rol_aprobador_requerido).toUpperCase()] ?? 2;
+        if (nivelActual < nivelRequerido) {
+          throw new ForbiddenException(
+            `Por regla '${reglaAplicable.nombre}', aprobar esta OC ($${totalOrden.toLocaleString('es-CO')}) requiere rol ${reglaAplicable.rol_aprobador_requerido}.`,
+          );
+        }
+        if (
+          reglaAplicable.requiere_doble_aprobacion &&
+          orden.creado_por_id &&
+          usuarioId &&
+          orden.creado_por_id === usuarioId
+        ) {
+          throw new ForbiddenException(
+            `Segregación de funciones (SoD): la regla '${reglaAplicable.nombre}' prohíbe auto-aprobar la propia Orden de Compra.`,
+          );
+        }
+      }
+    }
+
+    orden.estado = 'APROBADA';
+    orden.aprobado_por_id = usuarioId;
+    orden.aprobado_at = new Date();
+    orden.regla_aprobacion_id = reglaAplicable?.id || null;
+    const guardada = await this.ordenRepo.save(orden);
+
+    if (this.auditoriaService) {
+      await this.auditoriaService
+        .registrarLog({
+          empresa_id: orden.empresa_id,
+          usuario_id: usuarioId,
+          usuario_email: usuario?.email || 'sistema@pacyolo.com',
+          modulo: 'COMPRAS',
+          accion: 'APROBAR_ORDEN_COMPRA',
+          entidad_id: orden.id,
+          ruta: `/api/v1/compras/ordenes/${id}/aprobar`,
+          datos_nuevos: {
+            numero_orden: orden.numero_orden,
+            total: totalOrden,
+            regla: reglaAplicable?.codigo || 'SIN_REGLA_CONFIGURADA',
+          },
+        })
+        .catch(() => null);
+    }
+
+    return guardada;
+  }
+
+  /**
+   * Three-Way Match (Cruce 3 vías: Orden de Compra vs Entradas Almacén vs Factura CxP)
+   */
+  async obtenerThreeWayMatch(id: string) {
+    const orden = await this.obtenerOrden(id);
+    const entradasConfirmadas = (orden.entradas || []).filter((e) => e.estado === 'CONFIRMADA');
+
+    const recibidoPorArt = new Map<string, { cantidad: number; valor: number }>();
+    for (const ent of entradasConfirmadas) {
+      for (const el of ent.lineas || []) {
+        const cur = recibidoPorArt.get(el.articulo_id) ?? { cantidad: 0, valor: 0 };
+        cur.cantidad = Number((cur.cantidad + Number(el.cantidad || 0)).toFixed(2));
+        cur.valor = Number((cur.valor + Number(el.costo_total || 0)).toFixed(2));
+        recibidoPorArt.set(el.articulo_id, cur);
+      }
+    }
+
+    const lineasCruce = (orden.lineas || []).map((ol) => {
+      const rec = recibidoPorArt.get(ol.articulo_id) ?? { cantidad: 0, valor: 0 };
+      const solCant = Number(ol.cantidad_solicitada || 0);
+      const difCant = Number((rec.cantidad - solCant).toFixed(2));
+      const costoPromedioRec = rec.cantidad > 0 ? Number((rec.valor / rec.cantidad).toFixed(2)) : 0;
+      const difPrecio = rec.cantidad > 0 ? Number((costoPromedioRec - Number(ol.costo_unitario || 0)).toFixed(2)) : 0;
+
+      let estadoLinea = 'CUADRADO';
+      if (rec.cantidad === 0) estadoLinea = 'SIN_ENTRADA';
+      else if (Math.abs(difPrecio) > 1) estadoLinea = 'VARIACION_PRECIO';
+      else if (difCant < 0) estadoLinea = 'ENTREGA_PARCIAL';
+      else if (difCant > 0) estadoLinea = 'EXCESO';
+
+      return {
+        articulo_id: ol.articulo_id,
+        codigo: ol.articulo?.codigo || '',
+        nombre: ol.articulo?.nombre || '',
+        cantidad_oc: solCant,
+        cantidad_recibida: rec.cantidad,
+        diferencia_cantidad: difCant,
+        costo_oc: Number(ol.costo_unitario || 0),
+        costo_recibido_promedio: costoPromedioRec,
+        variacion_precio_unitario: difPrecio,
+        subtotal_oc: Number(ol.subtotal || 0),
+        subtotal_recibido: rec.valor,
+        estado: estadoLinea,
+      };
+    });
+
+    const totalRecibido = Number(
+      entradasConfirmadas.reduce((s, e) => s + Number(e.total_valorado || 0), 0).toFixed(2),
+    );
+    const totalCausadoCxp =
+      orden.cxp && orden.cxp.estado !== 'ANULADA' ? Number(orden.cxp.subtotal || 0) : 0;
+
+    return {
+      orden_id: orden.id,
+      numero_orden: orden.numero_orden,
+      estado_oc: orden.estado,
+      cantidad_entradas_confirmadas: entradasConfirmadas.length,
+      total_subtotal_oc: Number(orden.subtotal || 0),
+      total_subtotal_recibido: totalRecibido,
+      total_subtotal_facturado_cxp: totalCausadoCxp,
+      diferencia_oc_vs_almacen: Number((totalRecibido - Number(orden.subtotal || 0)).toFixed(2)),
+      diferencia_almacen_vs_cxp: Number((totalCausadoCxp - totalRecibido).toFixed(2)),
+      cuadra_three_way:
+        entradasConfirmadas.length > 0 &&
+        Math.abs(totalRecibido - Number(orden.subtotal || 0)) <= 1 &&
+        totalCausadoCxp > 0 &&
+        Math.abs(totalCausadoCxp - totalRecibido) <= 1 &&
+        lineasCruce.every((l) => l.estado === 'CUADRADO'),
+      lineas: lineasCruce,
+    };
+  }
+
   async cambiarEstado(id: string, nuevoEstado: EstadoOrdenCompra): Promise<OrdenCompra> {
     const orden = await this.obtenerOrden(id);
+    if (nuevoEstado === 'CANCELADA') {
+      if (orden.cxp_id && orden.cxp?.estado !== 'ANULADA') {
+        throw new BadRequestException(
+          `No se puede cancelar la OC '${orden.numero_orden}' porque tiene una Cuenta por Pagar activa (Pilar 5 LIFO). Anula primero la causación en CxP.`,
+        );
+      }
+      const entradasActivas = (orden.entradas || []).filter((e) => e.estado !== 'ANULADA');
+      if (entradasActivas.length > 0) {
+        throw new BadRequestException(
+          `No se puede cancelar la OC '${orden.numero_orden}' porque ya tiene ${entradasActivas.length} entrada(s) física(s) confirmada(s) en almacén.`,
+        );
+      }
+    }
     orden.estado = nuevoEstado;
     return await this.ordenRepo.save(orden);
   }
@@ -197,7 +381,11 @@ export class ComprasService {
     dto: CausarOrdenCompraDto,
   ): Promise<{ orden: OrdenCompra; cxp: any }> {
     const orden = await this.obtenerOrden(id);
-    if (orden.cxp_id) {
+    const entradasSinCausar = (orden.entradas || []).filter(
+      (e) => e.estado === 'CONFIRMADA' && !e.cxp_id,
+    );
+
+    if (orden.cxp_id && orden.cxp?.estado !== 'ANULADA' && entradasSinCausar.length === 0) {
       throw new BadRequestException(`La orden de compra '${orden.numero_orden}' ya fue causada en Cuentas por Pagar.`);
     }
 
@@ -213,6 +401,28 @@ export class ComprasService {
       fechaVencimiento = emisionDate.toISOString().slice(0, 10);
     }
 
+    // Si hay entradas pendientes de causar (ej. recepciones parciales con remisión), causar solo ese lote
+    const usarLoteEntradas = entradasSinCausar.length > 0 && (!!orden.cxp_id || orden.estado === 'RECIBIDA_PARCIAL');
+    const subtotalCausar = usarLoteEntradas
+      ? Number(entradasSinCausar.reduce((s, e) => s + Number(e.total_valorado || 0), 0).toFixed(2))
+      : Number(orden.subtotal);
+    const ivaCausar = usarLoteEntradas
+      ? Number(entradasSinCausar.reduce((s, e) => s + Number(e.total_iva || 0), 0).toFixed(2))
+      : Number(orden.total_impuestos || 0);
+    const puenteReclasificar = usarLoteEntradas
+      ? Number(
+          entradasSinCausar
+            .filter((e) => !!(e as any).asiento_puente_id)
+            .reduce((s, e) => s + Number(e.total_valorado || 0), 0)
+            .toFixed(2),
+        )
+      : Number(
+          (orden.entradas || [])
+            .filter((e) => e.estado === 'CONFIRMADA' && !e.cxp_id && !!(e as any).asiento_puente_id)
+            .reduce((s, e) => s + Number(e.total_valorado || 0), 0)
+            .toFixed(2),
+        );
+
     const cxp = await this.cxpService.causarFactura({
       empresa_id: orden.empresa_id,
       tercero_id: orden.proveedor_id,
@@ -220,8 +430,11 @@ export class ComprasService {
       numero_factura_proveedor: numeroFactura,
       fecha_emision: fechaEmision,
       fecha_vencimiento: fechaVencimiento,
-      subtotal: Number(orden.subtotal),
-      iva_explicito: Number(orden.total_impuestos || 0),
+      subtotal: subtotalCausar,
+      iva_explicito: ivaCausar,
+      ...(puenteReclasificar > 0 ? { pasivo_puente_reclasificar: puenteReclasificar } : {}),
+      tipo_pasivo_id: dto.tipo_pasivo_id || orden.tipo_pasivo_id || undefined,
+      es_documento_soporte: Boolean(dto.es_documento_soporte ?? orden.es_documento_soporte),
       glosa: dto.glosa || `Causación OC ${orden.numero_orden} - Proveedor ${orden.proveedor?.nombre_completo || ''}`,
     });
 

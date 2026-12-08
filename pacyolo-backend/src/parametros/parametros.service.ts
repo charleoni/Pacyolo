@@ -18,6 +18,12 @@ import { UbicacionActivoFijo } from './entities/ubicacion-activo-fijo.entity.js'
 import { ActivoFijo } from '../activos-fijos/entities/activo-fijo.entity.js';
 import { NominaConcepto } from './entities/nomina-concepto.entity.js';
 import { NominaTipoContratoConfig } from './entities/nomina-tipo-contrato-config.entity.js';
+import { TipoPasivoObligacion } from './entities/tipo-pasivo-obligacion.entity.js';
+import { ReglaAprobacionCompra } from './entities/regla-aprobacion-compra.entity.js';
+import {
+  TIPOS_PASIVO_OBLIGACION_SEED,
+  REGLAS_APROBACION_COMPRA_SEED,
+} from './parametros-pasivos.seed.js';
 import { NominaContrato } from '../nomina/entities/nomina-maestros.entity.js';
 import { NominaDetalleConcepto } from '../nomina/entities/nomina-liquidacion.entity.js';
 import {
@@ -42,6 +48,8 @@ import {
   CreateUbicacionActivoDto,
   CreateConceptoNominaDto,
   CreateTipoContratoNominaDto,
+  CreateTipoPasivoObligacionDto,
+  CreateReglaAprobacionCompraDto,
   UpdateParametroDto,
 } from './dto/parametro.dto.js';
 
@@ -88,6 +96,12 @@ export class ParametrosService {
     @Optional()
     @InjectRepository(NominaTipoContratoConfig)
     private readonly nominaTipoContratoRepo?: Repository<NominaTipoContratoConfig>,
+    @Optional()
+    @InjectRepository(TipoPasivoObligacion)
+    private readonly tipoPasivoRepo?: Repository<TipoPasivoObligacion>,
+    @Optional()
+    @InjectRepository(ReglaAprobacionCompra)
+    private readonly reglaAprobacionRepo?: Repository<ReglaAprobacionCompra>,
   ) {}
 
   /**
@@ -417,7 +431,37 @@ export class ParametrosService {
     // 15 & 16. Conceptos y Tipos de Contrato de Nómina Electrónica
     await this.sembrarSemillasNomina();
 
-    this.logger.log('🌱 Catálogos de tablas maestras oficiales DIAN, geografía DANE, inventarios, activos fijos y nómina sembrados con éxito.');
+    // 17 & 18. Tipos de Pasivo/Obligación y Reglas de Aprobación de Compras/Pagos
+    await this.sembrarSemillasPasivos();
+
+    this.logger.log('🌱 Catálogos de tablas maestras oficiales DIAN, geografía DANE, inventarios, activos fijos, nómina y pasivos sembrados con éxito.');
+  }
+
+  async sembrarSemillasPasivos(): Promise<void> {
+    if (this.tipoPasivoRepo) {
+      for (const tp of TIPOS_PASIVO_OBLIGACION_SEED) {
+        const existe = await this.tipoPasivoRepo.findOne({
+          where: { codigo: tp.codigo, empresa_id: IsNull() },
+        });
+        if (!existe) {
+          await this.tipoPasivoRepo.save(
+            this.tipoPasivoRepo.create({ ...tp, empresa_id: null, es_sistema: true, activo: true }),
+          );
+        }
+      }
+    }
+    if (this.reglaAprobacionRepo) {
+      for (const r of REGLAS_APROBACION_COMPRA_SEED) {
+        const existe = await this.reglaAprobacionRepo.findOne({
+          where: { codigo: r.codigo, empresa_id: IsNull() },
+        });
+        if (!existe) {
+          await this.reglaAprobacionRepo.save(
+            this.reglaAprobacionRepo.create({ ...r, empresa_id: null, es_sistema: true, activo: true }),
+          );
+        }
+      }
+    }
   }
 
   async sembrarSemillasNomina(): Promise<void> {
@@ -686,6 +730,47 @@ export class ParametrosService {
           } else if (r.codigo) {
             const key = String(r.codigo).trim().toUpperCase();
             map.set(key, (map.get(key) || 0) + c);
+          }
+        }
+      } else if (normCat === 'tipos-pasivo-obligacion') {
+        const queries = [
+          'SELECT tipo_pasivo_id AS ref_id, COUNT(*)::int AS conteo FROM contabilidad.cont_cuentas_por_pagar WHERE tipo_pasivo_id IS NOT NULL' +
+            (empresaId ? ' AND empresa_id = $1' : '') +
+            ' GROUP BY tipo_pasivo_id',
+          'SELECT tipo_pasivo_id AS ref_id, COUNT(*)::int AS conteo FROM contabilidad.tes_pagos_recurrentes WHERE tipo_pasivo_id IS NOT NULL' +
+            (empresaId ? ' AND empresa_id = $1' : '') +
+            ' GROUP BY tipo_pasivo_id',
+          'SELECT tipo_pasivo_id AS ref_id, COUNT(*)::int AS conteo FROM contabilidad.fin_obligaciones_financieras WHERE tipo_pasivo_id IS NOT NULL' +
+            (empresaId ? ' AND empresa_id = $1' : '') +
+            ' GROUP BY tipo_pasivo_id',
+        ];
+        for (const sql of queries) {
+          try {
+            const rows = await this.dataSource.query(sql, empresaId ? [empresaId] : []);
+            for (const r of rows || []) {
+              if (r.ref_id) map.set(String(r.ref_id), (map.get(String(r.ref_id)) || 0) + Number(r.conteo || 0));
+            }
+          } catch {
+            // Tabla aún no creada si el módulo está en construcción
+          }
+        }
+      } else if (normCat === 'reglas-aprobacion-compra') {
+        const queries = [
+          'SELECT regla_aprobacion_id AS ref_id, COUNT(*)::int AS conteo FROM core.compras_ordenes WHERE regla_aprobacion_id IS NOT NULL' +
+            (empresaId ? ' AND empresa_id = $1' : '') +
+            ' GROUP BY regla_aprobacion_id',
+          'SELECT regla_aprobacion_id AS ref_id, COUNT(*)::int AS conteo FROM contabilidad.tes_programaciones_pago WHERE regla_aprobacion_id IS NOT NULL' +
+            (empresaId ? ' AND empresa_id = $1' : '') +
+            ' GROUP BY regla_aprobacion_id',
+        ];
+        for (const sql of queries) {
+          try {
+            const rows = await this.dataSource.query(sql, empresaId ? [empresaId] : []);
+            for (const r of rows || []) {
+              if (r.ref_id) map.set(String(r.ref_id), (map.get(String(r.ref_id)) || 0) + Number(r.conteo || 0));
+            }
+          } catch {
+            // Tabla aún no creada
           }
         }
       }
@@ -1151,7 +1236,13 @@ export class ParametrosService {
         (codigoUbiKey !== nombreKey ? conteos.get(codigoUbiKey) || 0 : 0)
       );
     }
-    if (normCat === 'categorias-activos' || normCat === 'conceptos-nomina' || normCat === 'tipos-contrato-nomina') {
+    if (
+      normCat === 'categorias-activos' ||
+      normCat === 'conceptos-nomina' ||
+      normCat === 'tipos-contrato-nomina' ||
+      normCat === 'tipos-pasivo-obligacion' ||
+      normCat === 'reglas-aprobacion-compra'
+    ) {
       return (conteos.get(entidad.id) || 0) + (conteos.get(codigoKey) || 0);
     }
     return conteos.get(codigoKey) || conteos.get(entidad.codigo) || 0;
@@ -1262,6 +1353,107 @@ export class ParametrosService {
     );
   }
 
+  // ==========================================
+  // 17. TIPOS DE PASIVO Y OBLIGACIONES PARAMETRIZABLES
+  // ==========================================
+  async listarTiposPasivoObligacion(empresaId?: string): Promise<any[]> {
+    if (!this.tipoPasivoRepo) return [];
+    const total = await this.tipoPasivoRepo.count();
+    if (total === 0) await this.sembrarSemillasPasivos();
+
+    const qb = this.tipoPasivoRepo.createQueryBuilder('tp');
+    if (empresaId) {
+      qb.where('tp.empresa_id = :empresaId OR tp.empresa_id IS NULL', { empresaId });
+    } else {
+      qb.where('tp.empresa_id IS NULL');
+    }
+    const items = await qb
+      .orderBy('tp.naturaleza_modulo', 'ASC')
+      .addOrderBy('tp.es_sistema', 'DESC')
+      .addOrderBy('tp.codigo', 'ASC')
+      .getMany();
+    const conteos = await this.consultarConteosUso('tipos-pasivo-obligacion', empresaId);
+    return items.map((item) => {
+      const conteo = this.calcularConteoEntidad('tipos-pasivo-obligacion', item, conteos);
+      return { ...item, conteo_usos: conteo, en_uso: conteo > 0 };
+    });
+  }
+
+  async crearTipoPasivoObligacion(dto: CreateTipoPasivoObligacionDto): Promise<TipoPasivoObligacion> {
+    if (!this.tipoPasivoRepo) {
+      throw new BadRequestException('Repositorio de tipos de pasivo no disponible.');
+    }
+    const codigoNorm = dto.codigo.trim().toUpperCase();
+    const existe = await this.tipoPasivoRepo.findOne({
+      where: { codigo: codigoNorm, empresa_id: dto.empresa_id ? dto.empresa_id : IsNull() },
+    });
+    if (existe) {
+      throw new ConflictException(`El tipo de pasivo '${codigoNorm}' ya existe.`);
+    }
+    return await this.tipoPasivoRepo.save(
+      this.tipoPasivoRepo.create({
+        ...dto,
+        codigo: codigoNorm,
+        nombre: dto.nombre.trim(),
+        naturaleza_modulo: dto.naturaleza_modulo?.trim().toUpperCase() || 'CXP',
+        prefijo_documento: dto.prefijo_documento?.trim().toUpperCase() || 'CAU',
+        empresa_id: dto.empresa_id || null,
+        activo: dto.activo ?? true,
+        es_sistema: false,
+      }),
+    );
+  }
+
+  // ==========================================
+  // 18. REGLAS DE APROBACIÓN DE COMPRAS Y PAGOS
+  // ==========================================
+  async listarReglasAprobacionCompra(empresaId?: string): Promise<any[]> {
+    if (!this.reglaAprobacionRepo) return [];
+    const total = await this.reglaAprobacionRepo.count();
+    if (total === 0) await this.sembrarSemillasPasivos();
+
+    const qb = this.reglaAprobacionRepo.createQueryBuilder('ra');
+    if (empresaId) {
+      qb.where('ra.empresa_id = :empresaId OR ra.empresa_id IS NULL', { empresaId });
+    } else {
+      qb.where('ra.empresa_id IS NULL');
+    }
+    const items = await qb
+      .orderBy('ra.modulo', 'ASC')
+      .addOrderBy('ra.monto_desde', 'ASC')
+      .getMany();
+    const conteos = await this.consultarConteosUso('reglas-aprobacion-compra', empresaId);
+    return items.map((item) => {
+      const conteo = this.calcularConteoEntidad('reglas-aprobacion-compra', item, conteos);
+      return { ...item, conteo_usos: conteo, en_uso: conteo > 0 };
+    });
+  }
+
+  async crearReglaAprobacionCompra(dto: CreateReglaAprobacionCompraDto): Promise<ReglaAprobacionCompra> {
+    if (!this.reglaAprobacionRepo) {
+      throw new BadRequestException('Repositorio de reglas de aprobación no disponible.');
+    }
+    const codigoNorm = dto.codigo.trim().toUpperCase();
+    const existe = await this.reglaAprobacionRepo.findOne({
+      where: { codigo: codigoNorm, empresa_id: dto.empresa_id ? dto.empresa_id : IsNull() },
+    });
+    if (existe) {
+      throw new ConflictException(`La regla de aprobación '${codigoNorm}' ya existe.`);
+    }
+    return await this.reglaAprobacionRepo.save(
+      this.reglaAprobacionRepo.create({
+        ...dto,
+        codigo: codigoNorm,
+        nombre: dto.nombre.trim(),
+        modulo: dto.modulo?.trim().toUpperCase() || 'COMPRAS_OC',
+        rol_aprobador_requerido: dto.rol_aprobador_requerido.trim().toUpperCase(),
+        empresa_id: dto.empresa_id || null,
+        activo: dto.activo ?? true,
+        es_sistema: false,
+      }),
+    );
+  }
+
   private obtenerRepositorioCatalogo(catalogo: string, incluirGeograficos = true): Repository<any> {
     switch (catalogo.toLowerCase()) {
       case 'tipos-identificacion':
@@ -1301,6 +1493,12 @@ export class ParametrosService {
         break;
       case 'tipos-contrato-nomina':
         if (this.nominaTipoContratoRepo) return this.nominaTipoContratoRepo;
+        break;
+      case 'tipos-pasivo-obligacion':
+        if (this.tipoPasivoRepo) return this.tipoPasivoRepo;
+        break;
+      case 'reglas-aprobacion-compra':
+        if (this.reglaAprobacionRepo) return this.reglaAprobacionRepo;
         break;
     }
     throw new BadRequestException(`Catálogo desconocido o no disponible: '${catalogo}'`);
@@ -1442,6 +1640,17 @@ export class ParametrosService {
       'salario_minimo_smmlv',
       'es_salario_integral_defecto',
       'requiere_fecha_fin',
+      'naturaleza_modulo',
+      'cuenta_pasivo_codigo',
+      'cuenta_gasto_o_interes_codigo',
+      'cuenta_puente_codigo',
+      'prefijo_documento',
+      'requiere_documento_soporte',
+      'modulo',
+      'monto_desde',
+      'monto_hasta',
+      'rol_aprobador_requerido',
+      'requiere_doble_aprobacion',
     ] as const;
 
     for (const campo of camposNominaDirectos) {

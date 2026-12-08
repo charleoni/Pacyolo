@@ -31,6 +31,8 @@ import {
   CreateUbicacionActivoDto,
   CreateConceptoNominaDto,
   CreateTipoContratoNominaDto,
+  CreateTipoPasivoObligacionDto,
+  CreateReglaAprobacionCompraDto,
   UpdateEstadoParametroDto,
   UpdateParametroDto,
 } from './dto/parametro.dto.js';
@@ -261,6 +263,34 @@ export class ParametrosController {
   @ApiOperation({ summary: 'Crear nuevo tipo de contrato laboral parametrizable' })
   async crearTipoContratoNomina(@Body() dto: CreateTipoContratoNominaDto) {
     return await this.parametrosService.crearTipoContratoNomina(dto);
+  }
+
+  // 17. TIPOS DE PASIVO Y OBLIGACIONES PARAMETRIZABLES
+  @Get('tipos-pasivo-obligacion')
+  @ApiHeader({ name: 'x-empresa-id', required: false })
+  @ApiOperation({ summary: 'Listar tipos parametrizables de pasivos y obligaciones con conteo de uso' })
+  async listarTiposPasivoObligacion(@Headers('x-empresa-id') empresaId?: string) {
+    return await this.parametrosService.listarTiposPasivoObligacion(empresaId);
+  }
+
+  @Post('tipos-pasivo-obligacion')
+  @ApiOperation({ summary: 'Crear nuevo tipo de pasivo/obligación parametrizable' })
+  async crearTipoPasivoObligacion(@Body() dto: CreateTipoPasivoObligacionDto) {
+    return await this.parametrosService.crearTipoPasivoObligacion(dto);
+  }
+
+  // 18. REGLAS DE APROBACIÓN DE COMPRAS Y PAGOS
+  @Get('reglas-aprobacion-compra')
+  @ApiHeader({ name: 'x-empresa-id', required: false })
+  @ApiOperation({ summary: 'Listar reglas parametrizables de aprobación por montos y roles' })
+  async listarReglasAprobacionCompra(@Headers('x-empresa-id') empresaId?: string) {
+    return await this.parametrosService.listarReglasAprobacionCompra(empresaId);
+  }
+
+  @Post('reglas-aprobacion-compra')
+  @ApiOperation({ summary: 'Crear nueva regla parametrizable de aprobación de compras/pagos' })
+  async crearReglaAprobacionCompra(@Body() dto: CreateReglaAprobacionCompraDto) {
+    return await this.parametrosService.crearReglaAprobacionCompra(dto);
   }
 
   // ACTUALIZACIÓN DE PARÁMETROS MAESTROS

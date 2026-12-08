@@ -2,11 +2,15 @@ import {
   Injectable,
   NotFoundException,
   BadRequestException,
+  ConflictException,
+  Optional,
 } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
-import { Repository } from 'typeorm';
+import { Repository, In, Not } from 'typeorm';
 import { CuentaPorPagar, EstadoCuentaPorPagar } from './entities/cuenta-por-pagar.entity.js';
 import { PagoCxp, MetodoPago } from './entities/pago-cxp.entity.js';
+import { NotaCreditoCxp } from './entities/nota-credito-cxp.entity.js';
+import { TipoPasivoObligacion } from '../parametros/entities/tipo-pasivo-obligacion.entity.js';
 import { PucCuenta } from '../puc/entities/puc.entity.js';
 import { Empresa } from '../empresas/entities/empresa.entity.js';
 import { Tercero } from '../terceros/entities/tercero.entity.js';
@@ -20,6 +24,7 @@ import { CreateAsientoLineaDto } from '../asientos/dto/create-asiento-linea.dto.
 import { CausarFacturaCxpDto } from './dto/causar-factura-cxp.dto.js';
 import { FilterCxpDto } from './dto/filter-cxp.dto.js';
 import { RegistrarPagoCxpDto } from './dto/registrar-pago-cxp.dto.js';
+import { CrearNotaCreditoCxpDto } from './dto/crear-nota-credito-cxp.dto.js';
 
 @Injectable()
 export class CxpService {
@@ -38,6 +43,12 @@ export class CxpService {
     private readonly impuestosService: ImpuestosService,
     private readonly asientosService: AsientosService,
     private readonly auditoriaService: AuditoriaService,
+    @Optional()
+    @InjectRepository(NotaCreditoCxp)
+    private readonly notaCreditoRepo?: Repository<NotaCreditoCxp>,
+    @Optional()
+    @InjectRepository(TipoPasivoObligacion)
+    private readonly tipoPasivoRepo?: Repository<TipoPasivoObligacion>,
   ) {}
 
   /**
@@ -67,42 +78,154 @@ export class CxpService {
       );
     }
 
-    const reglasACalcularRaw =
-      dto.reglas_impuestos_codigos ?? plantilla.reglas_impuestos_codigos ?? [];
-    const tieneIvaExplicito = dto.iva_explicito !== undefined && dto.iva_explicito !== null;
-    const reglasACalcular = tieneIvaExplicito
-      ? reglasACalcularRaw.filter((r) => !String(r).toUpperCase().startsWith('IVA'))
-      : reglasACalcularRaw;
+    let tipoPasivo: TipoPasivoObligacion | null = null;
+    if (dto.tipo_pasivo_id && this.tipoPasivoRepo) {
+      tipoPasivo = await this.tipoPasivoRepo.findOne({ where: { id: dto.tipo_pasivo_id } });
+      if (!tipoPasivo) {
+        throw new BadRequestException(`El tipo de pasivo con ID ${dto.tipo_pasivo_id} no existe.`);
+      }
+    }
 
-    // Calcular impuestos y retenciones con perfil tributario del tercero y UVT del año
-    const calculo = await this.impuestosService.calcularImpuestos({
-      empresa_id: dto.empresa_id,
-      tipo_operacion: TipoOperacionTributaria.COMPRA_GASTO,
-      subtotal: dto.subtotal,
-      tercero_id: dto.tercero_id,
-      anio_fiscal: dto.fecha_emision ? new Date(dto.fecha_emision).getFullYear() : undefined,
-      ...(tieneIvaExplicito ? { iva_operacion: Number(dto.iva_explicito) } : {}),
-      reglas: reglasACalcular.map((r) => ({ regla_id_o_codigo: r })),
-    });
-
-    const ivaFinal = tieneIvaExplicito ? Number(Number(dto.iva_explicito).toFixed(2)) : calculo.total_iva;
-    const montoTotalFinal = Number(
-      (Number(dto.subtotal) + ivaFinal - calculo.total_retenciones).toFixed(2),
+    const esDocumentoSoporte = Boolean(
+      dto.es_documento_soporte || tipoPasivo?.requiere_documento_soporte,
     );
+    let numeroDocSoporte = dto.numero_documento_soporte || null;
+    if (esDocumentoSoporte && !numeroDocSoporte) {
+      const conteoDs =
+        typeof this.cxpRepo.count === 'function'
+          ? await this.cxpRepo.count({ where: { empresa_id: dto.empresa_id, es_documento_soporte: true } })
+          : 0;
+      numeroDocSoporte = `DS-${String(conteoDs + 1).padStart(4, '0')}`;
+    }
 
-    // Ensamblar líneas contables de partida doble
+    // Unicidad estricta: evitar causar dos veces la misma factura del mismo proveedor en la empresa
+    if (typeof this.cxpRepo.count === 'function') {
+      const duplicadas = await this.cxpRepo.count({
+        where: {
+          empresa_id: dto.empresa_id,
+          tercero_id: dto.tercero_id,
+          numero_factura_proveedor: dto.numero_factura_proveedor,
+          estado: Not(EstadoCuentaPorPagar.ANULADA),
+        },
+      });
+      if (duplicadas > 0) {
+        throw new ConflictException(
+          `La factura '${dto.numero_factura_proveedor}' ya se encuentra causada para este proveedor.`,
+        );
+      }
+    }
+
+    const tieneIvaExplicito = dto.iva_explicito !== undefined && dto.iva_explicito !== null;
+    const anioFiscal = dto.fecha_emision ? new Date(dto.fecha_emision).getFullYear() : undefined;
     const lineas: CreateAsientoLineaDto[] = [];
 
-    // 1. Débito a cuenta de Gasto o Inventario
-    lineas.push({
-      cuenta_id: plantilla.cuenta_debito_id,
-      tercero_id: dto.tercero_id,
-      debito: Number(dto.subtotal),
-      credito: 0,
-      base_impuesto: Number(dto.subtotal),
-      glosa_detalle: `${plantilla.nombre} - Fac ${dto.numero_factura_proveedor}`,
-      documento_referencia: dto.numero_factura_proveedor,
-    });
+    let subtotalFinal = Number(dto.subtotal);
+    let ivaCalculado = 0;
+    let totalRetenciones = 0;
+
+    if (dto.lineas_concepto && dto.lineas_concepto.length > 0) {
+      // Causación Multi-Concepto dentro de una misma factura/obligación
+      subtotalFinal = Number(
+        dto.lineas_concepto.reduce((s, l) => s + Number(l.subtotal || 0), 0).toFixed(2),
+      );
+      for (const lc of dto.lineas_concepto) {
+        const plantLin = await this.mapeoService.findByCodigo(dto.empresa_id, lc.codigo_concepto);
+        if (!plantLin.activo) {
+          throw new BadRequestException(`La plantilla '${lc.codigo_concepto}' está desactivada.`);
+        }
+        const reglasLin = (plantLin.reglas_impuestos_codigos ?? []).filter(
+          (r) => !tieneIvaExplicito || !String(r).toUpperCase().startsWith('IVA'),
+        );
+        const calcLin = await this.impuestosService.calcularImpuestos({
+          empresa_id: dto.empresa_id,
+          tipo_operacion: TipoOperacionTributaria.COMPRA_GASTO,
+          subtotal: lc.subtotal,
+          tercero_id: dto.tercero_id,
+          anio_fiscal: anioFiscal,
+          reglas: reglasLin.map((r) => ({ regla_id_o_codigo: r })),
+        });
+        ivaCalculado = Number((ivaCalculado + calcLin.total_iva).toFixed(2));
+        totalRetenciones = Number((totalRetenciones + calcLin.total_retenciones).toFixed(2));
+
+        lineas.push({
+          cuenta_id: plantLin.cuenta_debito_id,
+          tercero_id: dto.tercero_id,
+          debito: Number(lc.subtotal),
+          credito: 0,
+          base_impuesto: Number(lc.subtotal),
+          glosa_detalle: `${lc.descripcion || plantLin.nombre} - Fac ${dto.numero_factura_proveedor}`,
+          documento_referencia: numeroDocSoporte || dto.numero_factura_proveedor,
+        });
+        for (const li of calcLin.lineas_asiento_sugeridas) {
+          lineas.push({
+            cuenta_id: li.cuenta_id,
+            tercero_id: dto.tercero_id,
+            debito: li.debito,
+            credito: li.credito,
+            base_impuesto: li.base_impuesto,
+            glosa_detalle: `${li.glosa_detalle} - Fac ${dto.numero_factura_proveedor}`,
+            documento_referencia: numeroDocSoporte || dto.numero_factura_proveedor,
+          });
+        }
+      }
+    } else {
+      const reglasACalcularRaw =
+        dto.reglas_impuestos_codigos ?? plantilla.reglas_impuestos_codigos ?? [];
+      const reglasACalcular = tieneIvaExplicito
+        ? reglasACalcularRaw.filter((r) => !String(r).toUpperCase().startsWith('IVA'))
+        : reglasACalcularRaw;
+
+      const calculo = await this.impuestosService.calcularImpuestos({
+        empresa_id: dto.empresa_id,
+        tipo_operacion: TipoOperacionTributaria.COMPRA_GASTO,
+        subtotal: dto.subtotal,
+        tercero_id: dto.tercero_id,
+        anio_fiscal: anioFiscal,
+        ...(tieneIvaExplicito ? { iva_operacion: Number(dto.iva_explicito) } : {}),
+        reglas: reglasACalcular.map((r) => ({ regla_id_o_codigo: r })),
+      });
+      ivaCalculado = calculo.total_iva;
+      totalRetenciones = calculo.total_retenciones;
+
+      // 1. Débito a cuenta de Gasto / Inventario o Reclasificación de Pasivo Puente (Recibido No Facturado)
+      let cuentaCargoInicialId = plantilla.cuenta_debito_id;
+      const reclasificarPuente = Number(dto.pasivo_puente_reclasificar || 0);
+      if (reclasificarPuente > 0) {
+        const ctaPuente =
+          (await this.pucRepo.findOne({ where: { empresa_id: dto.empresa_id, codigo: '220595', permite_movimiento: true } })) ||
+          (await this.pucRepo.findOne({ where: { empresa_id: dto.empresa_id, codigo: '233595', permite_movimiento: true } }));
+        if (ctaPuente) {
+          cuentaCargoInicialId = ctaPuente.id;
+        }
+      }
+
+      lineas.push({
+        cuenta_id: cuentaCargoInicialId,
+        tercero_id: dto.tercero_id,
+        debito: Number(dto.subtotal),
+        credito: 0,
+        base_impuesto: Number(dto.subtotal),
+        glosa_detalle: `${reclasificarPuente > 0 ? 'Reclasificación Recibido No Facturado' : plantilla.nombre} - Fac ${dto.numero_factura_proveedor}`,
+        documento_referencia: numeroDocSoporte || dto.numero_factura_proveedor,
+      });
+
+      for (const lineaImp of calculo.lineas_asiento_sugeridas) {
+        lineas.push({
+          cuenta_id: lineaImp.cuenta_id,
+          tercero_id: dto.tercero_id,
+          debito: lineaImp.debito,
+          credito: lineaImp.credito,
+          base_impuesto: lineaImp.base_impuesto,
+          glosa_detalle: `${lineaImp.glosa_detalle} - Fac ${dto.numero_factura_proveedor}`,
+          documento_referencia: numeroDocSoporte || dto.numero_factura_proveedor,
+        });
+      }
+    }
+
+    const ivaFinal = tieneIvaExplicito ? Number(Number(dto.iva_explicito).toFixed(2)) : ivaCalculado;
+    const montoTotalFinal = Number(
+      (subtotalFinal + ivaFinal - totalRetenciones).toFixed(2),
+    );
 
     // 1b. Si vino IVA explícito por tarifas mixtas desde Compras/Inventarios, debitar 2408 con su base
     if (tieneIvaExplicito && ivaFinal > 0) {
@@ -116,35 +239,31 @@ export class CxpService {
           tercero_id: dto.tercero_id,
           debito: ivaFinal,
           credito: 0,
-          base_impuesto: Number(dto.subtotal),
+          base_impuesto: subtotalFinal,
           glosa_detalle: `IVA Descontable real artículos - Fac ${dto.numero_factura_proveedor}`,
-          documento_referencia: dto.numero_factura_proveedor,
+          documento_referencia: numeroDocSoporte || dto.numero_factura_proveedor,
         });
       }
     }
 
-    // 2. Líneas de Impuestos sugeridas (IVA descontable Débito, Retenciones Crédito)
-    for (const lineaImp of calculo.lineas_asiento_sugeridas) {
-      lineas.push({
-        cuenta_id: lineaImp.cuenta_id,
-        tercero_id: dto.tercero_id,
-        debito: lineaImp.debito,
-        credito: lineaImp.credito,
-        base_impuesto: lineaImp.base_impuesto,
-        glosa_detalle: `${lineaImp.glosa_detalle} - Fac ${dto.numero_factura_proveedor}`,
-        documento_referencia: dto.numero_factura_proveedor,
+    // Resolver cuenta pasivo definitiva (priorizando tipo_pasivo parametrizable si tiene cuenta_pasivo_codigo)
+    let cuentaPasivoId = plantilla.cuenta_credito_id;
+    if (tipoPasivo?.cuenta_pasivo_codigo) {
+      const ctaTp = await this.pucRepo.findOne({
+        where: { empresa_id: dto.empresa_id, codigo: tipoPasivo.cuenta_pasivo_codigo, permite_movimiento: true },
       });
+      if (ctaTp) cuentaPasivoId = ctaTp.id;
     }
 
     // 3. Crédito a Cuenta por Pagar a Proveedores por el Total Neto
     lineas.push({
-      cuenta_id: plantilla.cuenta_credito_id,
+      cuenta_id: cuentaPasivoId,
       tercero_id: dto.tercero_id,
       debito: 0,
       credito: montoTotalFinal,
       base_impuesto: 0,
-      glosa_detalle: `CxP Proveedor - Fac ${dto.numero_factura_proveedor}`,
-      documento_referencia: dto.numero_factura_proveedor,
+      glosa_detalle: `${esDocumentoSoporte ? 'Doc. Soporte ' + numeroDocSoporte : 'CxP Proveedor'} - Fac ${dto.numero_factura_proveedor}`,
+      documento_referencia: numeroDocSoporte || dto.numero_factura_proveedor,
       fecha_vencimiento: dto.fecha_vencimiento,
     });
 
@@ -155,10 +274,10 @@ export class CxpService {
       fecha_contable: dto.fecha_emision,
       glosa_general:
         dto.glosa ||
-        `Causación Factura Proveedor ${dto.numero_factura_proveedor} - ${plantilla.nombre}`,
+        `${esDocumentoSoporte ? 'Documento Soporte ' + numeroDocSoporte : 'Causación Factura Proveedor ' + dto.numero_factura_proveedor} - ${plantilla.nombre}`,
       origen_sistema: 'CXP',
-      origen_documento_tipo: 'FACTURA_COMPRA',
-      origen_documento_id: dto.numero_factura_proveedor,
+      origen_documento_tipo: esDocumentoSoporte ? 'DOCUMENTO_SOPORTE' : 'FACTURA_COMPRA',
+      origen_documento_id: `CXP-${dto.tercero_id}-${dto.numero_factura_proveedor}`,
       lineas,
     });
 
@@ -167,13 +286,16 @@ export class CxpService {
       empresa_id: dto.empresa_id,
       tercero_id: dto.tercero_id,
       asiento_id: asiento.id,
-      cuenta_pasivo_id: plantilla.cuenta_credito_id,
+      cuenta_pasivo_id: cuentaPasivoId,
+      tipo_pasivo_id: tipoPasivo?.id || dto.tipo_pasivo_id || null,
+      es_documento_soporte: esDocumentoSoporte,
+      numero_documento_soporte: numeroDocSoporte,
       numero_factura_proveedor: dto.numero_factura_proveedor,
       fecha_emision: dto.fecha_emision,
       fecha_vencimiento: dto.fecha_vencimiento,
-      subtotal: dto.subtotal,
+      subtotal: subtotalFinal,
       total_iva: ivaFinal,
-      total_retenciones: calculo.total_retenciones,
+      total_retenciones: totalRetenciones,
       monto_total: montoTotalFinal,
       saldo_pendiente: montoTotalFinal,
       estado: EstadoCuentaPorPagar.PENDIENTE,
@@ -251,7 +373,7 @@ export class CxpService {
     const facturas = await this.cxpRepo.find({
       where: {
         empresa_id,
-        estado: EstadoCuentaPorPagar.PENDIENTE,
+        estado: In([EstadoCuentaPorPagar.PENDIENTE, EstadoCuentaPorPagar.PAGADA_PARCIAL]),
       },
     });
 
@@ -532,6 +654,313 @@ export class CxpService {
     return pago;
   }
 
+  /**
+   * Anular causación de factura CxP (Pilar 5 LIFO — bloquea si tiene pagos o notas crédito aplicadas)
+   */
+  async anularCausacion(
+    id: string,
+    motivo: string,
+    usuarioId?: string,
+    usuarioEmail?: string,
+  ): Promise<CuentaPorPagar> {
+    const cxp = await this.cxpRepo.findOne({
+      where: { id },
+      relations: { tercero: true, asiento: true },
+    });
+    if (!cxp) {
+      throw new NotFoundException(`La cuenta por pagar con ID '${id}' no existe.`);
+    }
+    if (cxp.estado === EstadoCuentaPorPagar.ANULADA) {
+      throw new BadRequestException('Esta cuenta por pagar ya se encuentra anulada.');
+    }
+
+    const pagosActivos = await this.pagoRepo.find({
+      where: { cuenta_por_pagar_id: cxp.id, estado: 'APLICADO' },
+    });
+    if (pagosActivos.length > 0) {
+      throw new BadRequestException(
+        `Por el Pilar 5 (Integridad Causal LIFO), no se puede anular la factura ${cxp.numero_factura_proveedor} porque tiene ${pagosActivos.length} pago(s) aplicado(s). Anula primero los pagos EGR.`,
+      );
+    }
+
+    if (this.notaCreditoRepo) {
+      const notasActivas = await this.notaCreditoRepo.find({
+        where: { cuenta_por_pagar_id: cxp.id, estado: 'APLICADA' },
+      });
+      if (notasActivas.length > 0) {
+        throw new BadRequestException(
+          `La factura ${cxp.numero_factura_proveedor} tiene ${notasActivas.length} Nota(s) Crédito aplicada(s).`,
+        );
+      }
+    }
+
+    if (cxp.asiento_id && typeof this.asientosService.anular === 'function') {
+      await this.asientosService.anular(
+        cxp.asiento_id,
+        `Anulación Factura CxP ${cxp.numero_factura_proveedor}: ${motivo}`,
+        usuarioId,
+        true,
+      );
+    }
+
+    cxp.estado = EstadoCuentaPorPagar.ANULADA;
+    cxp.saldo_pendiente = 0;
+    const guardada = await this.cxpRepo.save(cxp);
+
+    try {
+      await this.auditoriaService.registrarLog({
+        empresa_id: cxp.empresa_id,
+        usuario_id: usuarioId || null,
+        usuario_email: usuarioEmail || 'sistema@pacyolo.com',
+        modulo: 'CXP',
+        accion: 'ANULAR_CAUSACION_CXP',
+        entidad_id: cxp.id,
+        ruta: `/api/v1/cxp/${id}/anular`,
+        datos_nuevos: {
+          factura: cxp.numero_factura_proveedor,
+          tercero: cxp.tercero?.nombre_completo,
+          motivo,
+        },
+      });
+    } catch {
+      // No interrumpir flujo contable
+    }
+
+    return guardada;
+  }
+
+  /**
+   * Nota Crédito de Proveedor aplicada a CxP (reduce saldo_pendiente + asiento contable proporcional)
+   */
+  async crearNotaCredito(dto: CrearNotaCreditoCxpDto, usuario?: any): Promise<NotaCreditoCxp> {
+    const cxp = await this.cxpRepo.findOne({
+      where: { id: dto.cuenta_por_pagar_id, empresa_id: dto.empresa_id },
+      relations: {
+        tercero: true,
+        asiento: { lineas: { cuenta: true } },
+      },
+    });
+    if (!cxp) {
+      throw new NotFoundException(`La cuenta por pagar ${dto.cuenta_por_pagar_id} no existe.`);
+    }
+    if (cxp.estado === EstadoCuentaPorPagar.ANULADA) {
+      throw new BadRequestException('No se puede aplicar Nota Crédito a una factura anulada.');
+    }
+
+    const subOrig = Math.max(1, Number(cxp.subtotal || 0));
+    const ratio = Math.min(1, Number(dto.subtotal_reversado) / subOrig);
+    const ivaRev =
+      dto.iva_reversado !== undefined
+        ? Number(Number(dto.iva_reversado).toFixed(2))
+        : Number((Number(cxp.total_iva || 0) * ratio).toFixed(2));
+    const reteRev =
+      dto.retenciones_reversadas !== undefined
+        ? Number(Number(dto.retenciones_reversadas).toFixed(2))
+        : Number((Number(cxp.total_retenciones || 0) * ratio).toFixed(2));
+    const totalNota = Number((Number(dto.subtotal_reversado) + ivaRev - reteRev).toFixed(2));
+
+    if (totalNota <= 0) {
+      throw new BadRequestException('El total neto de la Nota Crédito debe ser mayor a cero.');
+    }
+    const saldoActual = Number(cxp.saldo_pendiente);
+    if (totalNota > saldoActual + 0.01) {
+      throw new BadRequestException(
+        `El valor de la Nota Crédito ($${totalNota.toLocaleString('es-CO')}) supera el saldo pendiente de la factura ($${saldoActual.toLocaleString('es-CO')}).`,
+      );
+    }
+
+    let asientoId = dto.asiento_id_externo || null;
+    if (!asientoId) {
+      const lineasOriginales = cxp.asiento?.lineas || [];
+      const lineasNc: CreateAsientoLineaDto[] = [];
+
+      // 1. Débito a Proveedores (disminuye CxP)
+      lineasNc.push({
+        cuenta_id: cxp.cuenta_pasivo_id,
+        tercero_id: cxp.tercero_id,
+        debito: totalNota,
+        credito: 0,
+        base_impuesto: 0,
+        glosa_detalle: `NC Proveedor Fac ${cxp.numero_factura_proveedor}: ${dto.motivo}`,
+        documento_referencia: dto.numero_nota || cxp.numero_factura_proveedor,
+      });
+
+      // 2. Débito a Retenciones reversadas proporcionalmente (2365/2367/2368)
+      const lineasRetOrig = lineasOriginales.filter((l) => {
+        const cod = l.cuenta?.codigo || '';
+        return (
+          Number(l.credito || 0) > 0 &&
+          (cod.startsWith('2365') || cod.startsWith('2367') || cod.startsWith('2368'))
+        );
+      });
+      let reteAcumulada = 0;
+      for (const lr of lineasRetOrig) {
+        const valRev = Number((Number(lr.credito) * ratio).toFixed(2));
+        if (valRev <= 0) continue;
+        reteAcumulada = Number((reteAcumulada + valRev).toFixed(2));
+        lineasNc.push({
+          cuenta_id: lr.cuenta_id,
+          tercero_id: cxp.tercero_id,
+          debito: valRev,
+          credito: 0,
+          base_impuesto: Number(dto.subtotal_reversado),
+          glosa_detalle: `Reversión retención NC Fac ${cxp.numero_factura_proveedor}`,
+          documento_referencia: dto.numero_nota || cxp.numero_factura_proveedor,
+        });
+      }
+      // Ajuste si dto especificó retenciones_reversadas manualmente sin coincidir
+      if (reteRev > 0 && reteAcumulada === 0) {
+        const ctaRet =
+          (await this.pucRepo.findOne({ where: { empresa_id: dto.empresa_id, codigo: '236540', permite_movimiento: true } })) ||
+          (await this.pucRepo.findOne({ where: { empresa_id: dto.empresa_id, codigo: '2365', permite_movimiento: true } }));
+        if (ctaRet) {
+          lineasNc.push({
+            cuenta_id: ctaRet.id,
+            tercero_id: cxp.tercero_id,
+            debito: reteRev,
+            credito: 0,
+            base_impuesto: Number(dto.subtotal_reversado),
+            glosa_detalle: `Reversión retención NC Fac ${cxp.numero_factura_proveedor}`,
+            documento_referencia: dto.numero_nota || cxp.numero_factura_proveedor,
+          });
+        }
+      }
+
+      // 3. Crédito a cuenta de gasto/inventario
+      const lineaGastoOrig = lineasOriginales.find((l) => {
+        const cod = l.cuenta?.codigo || '';
+        return Number(l.debito || 0) > 0 && !cod.startsWith('2408');
+      });
+      const cuentaCreditoId = dto.cuenta_credito_id || lineaGastoOrig?.cuenta_id;
+      if (!cuentaCreditoId) {
+        throw new BadRequestException('No se pudo determinar la cuenta PUC de gasto/inventario a acreditar en la Nota Crédito.');
+      }
+      lineasNc.push({
+        cuenta_id: cuentaCreditoId,
+        tercero_id: cxp.tercero_id,
+        debito: 0,
+        credito: Number(dto.subtotal_reversado),
+        base_impuesto: Number(dto.subtotal_reversado),
+        glosa_detalle: `Devolución/Descuento Fac ${cxp.numero_factura_proveedor}`,
+        documento_referencia: dto.numero_nota || cxp.numero_factura_proveedor,
+      });
+
+      // 4. Crédito IVA descontable reversado (2408)
+      if (ivaRev > 0) {
+        const lineaIvaOrig = lineasOriginales.find((l) => (l.cuenta?.codigo || '').startsWith('2408'));
+        const ctaIva =
+          lineaIvaOrig?.cuenta_id ||
+          (await this.pucRepo.findOne({ where: { empresa_id: dto.empresa_id, codigo: '240802', permite_movimiento: true } }))?.id ||
+          (await this.pucRepo.findOne({ where: { empresa_id: dto.empresa_id, codigo: '2408', permite_movimiento: true } }))?.id;
+        if (ctaIva) {
+          lineasNc.push({
+            cuenta_id: ctaIva,
+            tercero_id: cxp.tercero_id,
+            debito: 0,
+            credito: ivaRev,
+            base_impuesto: Number(dto.subtotal_reversado),
+            glosa_detalle: `Reversión IVA Descontable NC Fac ${cxp.numero_factura_proveedor}`,
+            documento_referencia: dto.numero_nota || cxp.numero_factura_proveedor,
+          });
+        }
+      }
+
+      const asiento = await this.asientosService.create({
+        empresa_id: dto.empresa_id,
+        tipo_comprobante: TipoComprobante.AJU,
+        fecha_contable: dto.fecha_nota,
+        glosa_general: `Nota Crédito Proveedor Fac ${cxp.numero_factura_proveedor} - ${dto.motivo}`,
+        origen_sistema: dto.origen_sistema || 'CXP',
+        origen_documento_tipo: 'NOTA_CREDITO_PROVEEDOR',
+        origen_documento_id: `NCCXP-${cxp.id}-${Date.now()}`,
+        lineas: lineasNc,
+        created_by: usuario?.id || usuario?.sub,
+      });
+      asientoId = asiento.id;
+    }
+
+    const nuevoSaldo = Math.max(0, Number((saldoActual - totalNota).toFixed(2)));
+    cxp.saldo_pendiente = nuevoSaldo;
+    cxp.estado =
+      nuevoSaldo === 0
+        ? EstadoCuentaPorPagar.PAGADA_TOTAL
+        : EstadoCuentaPorPagar.PAGADA_PARCIAL;
+    await this.cxpRepo.save(cxp);
+
+    if (!this.notaCreditoRepo) {
+      return {
+        id: 'nc-cxp-temp',
+        empresa_id: dto.empresa_id,
+        cuenta_por_pagar_id: cxp.id,
+        tercero_id: cxp.tercero_id,
+        asiento_id: asientoId,
+        numero_nota: dto.numero_nota || `NC-CXP-${Date.now()}`,
+        fecha_nota: dto.fecha_nota,
+        motivo: dto.motivo,
+        subtotal_reversado: Number(dto.subtotal_reversado),
+        iva_reversado: ivaRev,
+        retenciones_reversadas: reteRev,
+        total_nota: totalNota,
+        origen_sistema: dto.origen_sistema || 'CXP',
+        origen_documento_id: dto.origen_documento_id || null,
+        estado: 'APLICADA',
+        usuario_id: usuario?.id || usuario?.sub || null,
+        created_at: new Date(),
+      } as NotaCreditoCxp;
+    }
+
+    const conteo = await this.notaCreditoRepo.count({ where: { empresa_id: dto.empresa_id } });
+    const nota = this.notaCreditoRepo.create({
+      empresa_id: dto.empresa_id,
+      cuenta_por_pagar_id: cxp.id,
+      tercero_id: cxp.tercero_id,
+      asiento_id: asientoId,
+      numero_nota: dto.numero_nota || `NC-CXP-${String(conteo + 1).padStart(4, '0')}`,
+      fecha_nota: dto.fecha_nota,
+      motivo: dto.motivo,
+      subtotal_reversado: Number(dto.subtotal_reversado),
+      iva_reversado: ivaRev,
+      retenciones_reversadas: reteRev,
+      total_nota: totalNota,
+      origen_sistema: dto.origen_sistema || 'CXP',
+      origen_documento_id: dto.origen_documento_id || null,
+      estado: 'APLICADA',
+      usuario_id: usuario?.id || usuario?.sub || null,
+    });
+    const guardada = await this.notaCreditoRepo.save(nota);
+
+    try {
+      await this.auditoriaService.registrarLog({
+        empresa_id: dto.empresa_id,
+        usuario_id: usuario?.id || usuario?.sub || null,
+        usuario_email: usuario?.email || 'sistema@pacyolo.com',
+        modulo: 'CXP',
+        accion: 'NOTA_CREDITO_PROVEEDOR',
+        entidad_id: guardada.id,
+        ruta: '/api/v1/cxp/notas-credito',
+        datos_nuevos: {
+          numero_nota: guardada.numero_nota,
+          factura: cxp.numero_factura_proveedor,
+          total_nota: totalNota,
+          nuevo_saldo_cxp: nuevoSaldo,
+        },
+      });
+    } catch {
+      // No interrumpir flujo contable
+    }
+
+    return guardada;
+  }
+
+  async listarNotasCredito(cuenta_por_pagar_id: string): Promise<NotaCreditoCxp[]> {
+    if (!this.notaCreditoRepo) return [];
+    return await this.notaCreditoRepo.find({
+      where: { cuenta_por_pagar_id },
+      relations: { asiento: true },
+      order: { created_at: 'DESC' },
+    });
+  }
+
   // =========================================================================
   // REPORTES ANALÍTICOS DE CXP & PROVEEDORES (SPRINT 8)
   // =========================================================================
@@ -546,6 +975,7 @@ export class CxpService {
       where: {
         empresa_id: empresaId,
         tercero_id: proveedorId,
+        estado: Not(EstadoCuentaPorPagar.ANULADA),
       },
       relations: { asiento: true },
       order: { fecha_vencimiento: 'ASC' },
@@ -621,7 +1051,8 @@ export class CxpService {
 
     const qbFacturas = this.cxpRepo.createQueryBuilder('cxp')
       .leftJoinAndSelect('cxp.asiento', 'asiento')
-      .where('cxp.empresa_id = :empresaId AND cxp.tercero_id = :proveedorId', { empresaId, proveedorId });
+      .where('cxp.empresa_id = :empresaId AND cxp.tercero_id = :proveedorId', { empresaId, proveedorId })
+      .andWhere('cxp.estado <> :anulada', { anulada: EstadoCuentaPorPagar.ANULADA });
     if (desde) qbFacturas.andWhere('cxp.fecha_emision >= :desde', { desde });
     if (hasta) qbFacturas.andWhere('cxp.fecha_emision <= :hasta', { hasta });
     const facturas = await qbFacturas.getMany();
@@ -629,7 +1060,8 @@ export class CxpService {
     const qbPagos = this.pagoRepo.createQueryBuilder('pago')
       .leftJoinAndSelect('pago.asiento', 'asiento')
       .leftJoinAndSelect('pago.cuenta_por_pagar', 'cxp')
-      .where('pago.empresa_id = :empresaId AND cxp.tercero_id = :proveedorId', { empresaId, proveedorId });
+      .where('pago.empresa_id = :empresaId AND cxp.tercero_id = :proveedorId', { empresaId, proveedorId })
+      .andWhere("pago.estado <> 'ANULADO'");
     if (desde) qbPagos.andWhere('pago.fecha_pago >= :desde', { desde });
     if (hasta) qbPagos.andWhere('pago.fecha_pago <= :hasta', { hasta });
     const pagos = await qbPagos.getMany();
@@ -662,6 +1094,31 @@ export class CxpService {
       });
     }
 
+    let notasCredito: NotaCreditoCxp[] = [];
+    if (this.notaCreditoRepo?.createQueryBuilder) {
+      const qbNc = this.notaCreditoRepo.createQueryBuilder('nc')
+        .leftJoinAndSelect('nc.asiento', 'asiento')
+        .leftJoinAndSelect('nc.cuenta_por_pagar', 'cxp')
+        .where('nc.empresa_id = :empresaId AND nc.tercero_id = :proveedorId', { empresaId, proveedorId })
+        .andWhere("nc.estado = 'APLICADA'");
+      if (desde) qbNc.andWhere('nc.fecha_nota >= :desde', { desde });
+      if (hasta) qbNc.andWhere('nc.fecha_nota <= :hasta', { hasta });
+      notasCredito = await qbNc.getMany();
+
+      for (const nc of notasCredito) {
+        movimientos.push({
+          id: nc.id,
+          tipo: 'NOTA_CREDITO',
+          fecha: nc.fecha_nota,
+          documento_referencia: nc.numero_nota,
+          comprobante: nc.asiento?.numero_comprobante || null,
+          concepto: `NC Proveedor Fac ${nc.cuenta_por_pagar?.numero_factura_proveedor || ''} - ${nc.motivo}`,
+          debito: Number(nc.total_nota),
+          credito: 0,
+        });
+      }
+    }
+
     movimientos.sort((a, b) => new Date(a.fecha).getTime() - new Date(b.fecha).getTime());
 
     let saldoAcumulado = 0;
@@ -673,6 +1130,10 @@ export class CxpService {
       };
     });
 
+    const totalNotasCredito = Number(
+      notasCredito.reduce((acc, nc) => acc + Number(nc.total_nota || 0), 0).toFixed(2),
+    );
+
     return {
       proveedor: {
         id: proveedor.id,
@@ -683,7 +1144,10 @@ export class CxpService {
       desde: desde || null,
       hasta: hasta || null,
       total_cargos_facturas: Number(facturas.reduce((acc, f) => acc + Number(f.monto_total), 0).toFixed(2)),
-      total_abonos_pagos: Number(pagos.reduce((acc, p) => acc + Number(p.monto_pagado), 0).toFixed(2)),
+      total_abonos_pagos: Number(
+        (pagos.reduce((acc, p) => acc + Number(p.monto_pagado), 0) + totalNotasCredito).toFixed(2),
+      ),
+      total_notas_credito: totalNotasCredito,
       saldo_final: saldoAcumulado,
       movimientos: movimientosConSaldo,
     };
@@ -691,7 +1155,7 @@ export class CxpService {
 
   async obtenerAnalisisEdadesCartera(empresaId: string): Promise<any> {
     const facturas = await this.cxpRepo.find({
-      where: { empresa_id: empresaId },
+      where: { empresa_id: empresaId, estado: Not(EstadoCuentaPorPagar.ANULADA) },
       relations: { tercero: true },
       order: { fecha_vencimiento: 'ASC' },
     });

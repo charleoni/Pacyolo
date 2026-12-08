@@ -77,7 +77,25 @@ export class ComprasService {
     return this.http.patch<OrdenCompraItem>(`${this.apiUrl}/ordenes/${id}/estado`, { estado });
   }
 
-  causarOrden(id: string, datos?: { numero_factura_proveedor?: string; fecha_factura?: string; codigo_concepto?: string }): Observable<any> {
+  aprobarOrden(id: string): Observable<any> {
+    return this.http.post<any>(`${this.apiUrl}/ordenes/${id}/aprobar`, {});
+  }
+
+  obtenerThreeWayMatch(id: string): Observable<any> {
+    return this.http.get<any>(`${this.apiUrl}/ordenes/${id}/three-way-match`);
+  }
+
+  causarOrden(
+    id: string,
+    datos?: {
+      numero_factura_proveedor?: string;
+      fecha_factura?: string;
+      codigo_concepto?: string;
+      glosa?: string;
+      tipo_pasivo_id?: string;
+      es_documento_soporte?: boolean;
+    },
+  ): Observable<any> {
     return this.http.post<any>(`${this.apiUrl}/ordenes/${id}/causar`, datos || {});
   }
 }

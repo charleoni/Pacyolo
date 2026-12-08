@@ -172,13 +172,21 @@ import { TablePaginationComponent } from '../../../shared/components/table-pagin
                       <span>🖨️</span>
                       <span>Imprimir</span>
                     </button>
+                    <button
+                      type="button"
+                      (click)="verThreeWayMatch(orden)"
+                      class="px-2 py-1 bg-cyan-600/20 hover:bg-cyan-600/30 text-cyan-300 border border-cyan-500/30 rounded-lg text-[11px] font-semibold transition cursor-pointer"
+                      title="Comparación Three-Way Match (OC vs Recepciones vs Factura CxP)"
+                    >
+                      3-Way Match
+                    </button>
                     @if (orden.estado === 'BORRADOR') {
                       <button
-                        (click)="cambiarEstado(orden, 'APROBADA')"
+                        (click)="aprobarOrdenConReglas(orden)"
                         class="px-2 py-1 bg-blue-600/20 hover:bg-blue-600/30 text-blue-400 rounded-lg text-[11px] font-semibold transition cursor-pointer"
-                        title="Aprobar Orden"
+                        title="Aprobar Orden según Reglas de Monto y SoD"
                       >
-                        Aprobar
+                        ✅ Aprobar
                       </button>
                     }
                     @if (orden.estado === 'BORRADOR' || orden.estado === 'APROBADA') {
@@ -376,6 +384,27 @@ import { TablePaginationComponent } from '../../../shared/components/table-pagin
                   [(ngModel)]="nuevaOrden.fecha_entrega_esperada"
                   class="w-full bg-slate-950 border border-slate-800 rounded-xl px-3 py-2 text-white focus:outline-none focus:border-indigo-500"
                 />
+              </div>
+
+              <div class="sm:col-span-2 grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <div>
+                  <label class="block font-semibold text-slate-300 mb-1">Tipo de Pasivo (Catálogo CRUD)</label>
+                  <select
+                    [(ngModel)]="nuevaOrden.tipo_pasivo_id"
+                    class="w-full bg-slate-950 border border-slate-800 rounded-xl px-3 py-2 text-white focus:outline-none focus:border-indigo-500"
+                  >
+                    <option value="">-- Estándar Proveedores --</option>
+                    @for (tp of tiposPasivo(); track tp.id) {
+                      <option [value]="tp.id">{{ tp.codigo }} - {{ tp.nombre }}</option>
+                    }
+                  </select>
+                </div>
+                <div class="flex items-end pb-2">
+                  <label class="flex items-center gap-2 text-slate-200 cursor-pointer">
+                    <input type="checkbox" [(ngModel)]="nuevaOrden.es_documento_soporte" class="rounded" />
+                    <span>Es Documento Soporte DIAN (No obligado a facturar)</span>
+                  </label>
+                </div>
               </div>
 
               <div class="sm:col-span-2">
@@ -606,6 +635,24 @@ import { TablePaginationComponent } from '../../../shared/components/table-pagin
                   <option value="COMPRA_SERVICIOS">Compra de Servicios Generales (Gasto 51/52 <-> Pasivo 2335)</option>
                 </select>
               </div>
+
+              <div>
+                <label class="block font-semibold text-slate-300 mb-1">Tipo de Pasivo / Obligación (Catálogo CRUD)</label>
+                <select
+                  [(ngModel)]="datosCausacion.tipo_pasivo_id"
+                  class="w-full bg-slate-950 border border-slate-800 rounded-xl px-3 py-2 text-white focus:outline-none focus:border-indigo-500"
+                >
+                  <option value="">-- Estándar Proveedores --</option>
+                  @for (tp of tiposPasivo(); track tp.id) {
+                    <option [value]="tp.id">{{ tp.codigo }} - {{ tp.nombre }}</option>
+                  }
+                </select>
+              </div>
+
+              <label class="flex items-center gap-2 text-slate-200 cursor-pointer pt-1">
+                <input type="checkbox" [(ngModel)]="datosCausacion.es_documento_soporte" class="rounded" />
+                <span>Generar como Documento Soporte DIAN (DS-XXXX)</span>
+              </label>
 
               <div>
                 <label class="block font-semibold text-slate-300 mb-1">Detalle / Glosa Contable</label>
@@ -897,6 +944,56 @@ import { TablePaginationComponent } from '../../../shared/components/table-pagin
       }
 
       <!-- Modales de Búsqueda Avanzada (Enterprise Lookup) -->
+      @if (threeWayMatchData(); as twm) {
+        <div class="fixed inset-0 bg-slate-950/85 backdrop-blur-sm z-50 flex items-center justify-center p-4" (click)="threeWayMatchData.set(null)">
+          <div class="bg-slate-900 border border-slate-800 rounded-2xl w-full max-w-3xl p-6 space-y-4 shadow-2xl" (click)="$event.stopPropagation()">
+            <div class="flex items-center justify-between border-b border-slate-800 pb-3">
+              <div>
+                <h3 class="text-base font-bold text-white">🔍 Three-Way Match — {{ twm.numero_orden }}</h3>
+                <p class="text-xs text-slate-400">
+                  Estado Match: <strong class="text-indigo-300">{{ twm.estado_match }}</strong> |
+                  OC: {{ twm.totales?.ordenado | currency:'COP':'symbol-narrow':'1.0-0' }} vs
+                  Recibido: {{ twm.totales?.recibido | currency:'COP':'symbol-narrow':'1.0-0' }} vs
+                  Facturado CxP: {{ twm.totales?.facturado_cxp | currency:'COP':'symbol-narrow':'1.0-0' }}
+                </p>
+              </div>
+              <button type="button" (click)="threeWayMatchData.set(null)" class="text-slate-400 hover:text-white cursor-pointer">✕</button>
+            </div>
+            <div class="overflow-x-auto border border-slate-800 rounded-xl">
+              <table class="w-full text-left text-xs">
+                <thead class="bg-slate-950 text-slate-400 uppercase">
+                  <tr>
+                    <th class="p-2.5">Artículo</th>
+                    <th class="p-2.5 text-right">Solicitado</th>
+                    <th class="p-2.5 text-right">Recibido</th>
+                    <th class="p-2.5 text-right">Pendiente</th>
+                    <th class="p-2.5">Conciliado</th>
+                  </tr>
+                </thead>
+                <tbody class="divide-y divide-slate-800">
+                  @for (l of twm.lineas || []; track l.articulo_id) {
+                    <tr>
+                      <td class="p-2.5 text-white font-medium">{{ l.articulo_codigo }} - {{ l.articulo_nombre }}</td>
+                      <td class="p-2.5 text-right font-mono">{{ l.cantidad_solicitada }}</td>
+                      <td class="p-2.5 text-right font-mono text-emerald-400">{{ l.cantidad_recibida }}</td>
+                      <td class="p-2.5 text-right font-mono text-amber-400">{{ l.cantidad_pendiente }}</td>
+                      <td class="p-2.5">{{ l.conciliada_100 ? '✅ 100%' : '⏳ Parcial/Pend.' }}</td>
+                    </tr>
+                  }
+                </tbody>
+              </table>
+            </div>
+            @if (twm.alertas?.length > 0) {
+              <div class="p-3 rounded-xl bg-amber-500/10 border border-amber-500/30 text-xs text-amber-300 space-y-1">
+                @for (al of twm.alertas; track al) {
+                  <div>• {{ al }}</div>
+                }
+              </div>
+            }
+          </div>
+        </div>
+      }
+
       <app-tercero-lookup-modal
         [(visible)]="mostrarLookupProveedor"
         titulo="Búsqueda Avanzada de Proveedor"
@@ -929,6 +1026,8 @@ export class ComprasAdminComponent implements OnInit {
   readonly articulos = signal<ArticuloItem[]>([]);
   readonly bodegas = signal<ParametroItem[]>([]);
   readonly proveedores = signal<any[]>([]);
+  readonly tiposPasivo = signal<ParametroItem[]>([]);
+  readonly threeWayMatchData = signal<any>(null);
 
   busquedaOrden = '';
   filtroEstado = '';
@@ -971,11 +1070,20 @@ export class ComprasAdminComponent implements OnInit {
     lineas: [{ articulo_id: '', cantidad_solicitada: 10, costo_unitario: 0, porcentaje_iva: 19 }],
   };
 
-  datosCausacion = {
+  datosCausacion: {
+    numero_factura_proveedor: string;
+    fecha_factura: string;
+    codigo_concepto: string;
+    glosa: string;
+    tipo_pasivo_id?: string;
+    es_documento_soporte?: boolean;
+  } = {
     numero_factura_proveedor: '',
     fecha_factura: new Date().toISOString().slice(0, 10),
     codigo_concepto: 'COMPRA_INVENTARIO',
     glosa: '',
+    tipo_pasivo_id: '',
+    es_documento_soporte: false,
   };
 
   ngOnInit(): void {
@@ -991,6 +1099,9 @@ export class ComprasAdminComponent implements OnInit {
     this.comprasService.listarOrdenes().subscribe((ords) => this.ordenes.set(ords));
     this.inventariosService.listarArticulos().subscribe((arts) => this.articulos.set(arts));
     this.parametrosService.obtenerBodegas().subscribe((bods: ParametroItem[]) => this.bodegas.set(bods));
+    this.parametrosService.obtenerTiposPasivoObligacion().subscribe({
+      next: (tps) => this.tiposPasivo.set((tps || []).filter((t) => t.activo)),
+    });
     this.http.get<any[]>(provUrl).subscribe({
       next: (ts) => this.proveedores.set(ts),
       error: (err) => console.error('Error cargando proveedores:', err),
@@ -1109,6 +1220,8 @@ export class ComprasAdminComponent implements OnInit {
       metodo_pago: 'TRANSFERENCIA',
       numero_factura_proveedor: '',
       observaciones: '',
+      tipo_pasivo_id: '',
+      es_documento_soporte: false,
       lineas: [
         {
           articulo_id: primerArticulo?.id || '',
@@ -1209,6 +1322,12 @@ export class ComprasAdminComponent implements OnInit {
     if (this.nuevaOrden.observaciones?.trim()) {
       payload.observaciones = this.nuevaOrden.observaciones.trim();
     }
+    if (this.nuevaOrden.tipo_pasivo_id) {
+      payload.tipo_pasivo_id = this.nuevaOrden.tipo_pasivo_id;
+    }
+    if (this.nuevaOrden.es_documento_soporte) {
+      payload.es_documento_soporte = true;
+    }
 
     this.guardando.set(true);
     this.comprasService.crearOrden(payload).subscribe({
@@ -1225,6 +1344,25 @@ export class ComprasAdminComponent implements OnInit {
           : err.error?.message || 'Error al crear la orden de compra';
         this.notificationService.error(errorMsg, 'Error al Registrar Orden');
       },
+    });
+  }
+
+  aprobarOrdenConReglas(orden: OrdenCompraItem): void {
+    this.comprasService.aprobarOrden(orden.id).subscribe({
+      next: (res) => {
+        this.notificationService.success(res?.mensaje || `Orden ${orden.numero_orden} aprobada.`);
+        this.comprasService.listarOrdenes().subscribe((ords) => this.ordenes.set(ords));
+      },
+      error: (err) => {
+        this.notificationService.error(err.error?.message || 'Error evaluando regla de aprobación o SoD');
+      },
+    });
+  }
+
+  verThreeWayMatch(orden: OrdenCompraItem): void {
+    this.comprasService.obtenerThreeWayMatch(orden.id).subscribe({
+      next: (data) => this.threeWayMatchData.set(data),
+      error: (err) => this.notificationService.error(err.error?.message || 'No se pudo consultar Three-Way Match'),
     });
   }
 
@@ -1263,6 +1401,8 @@ export class ComprasAdminComponent implements OnInit {
       fecha_factura: orden.fecha_emision || new Date().toISOString().slice(0, 10),
       codigo_concepto: 'COMPRA_INVENTARIO',
       glosa: `Causación factura compra ${orden.numero_orden} - ${orden.proveedor?.nombre_completo || ''}`,
+      tipo_pasivo_id: (orden as any).tipo_pasivo_id || '',
+      es_documento_soporte: !!(orden as any).es_documento_soporte,
     };
     this.mostrarModalCausar.set(true);
   }
@@ -1271,8 +1411,17 @@ export class ComprasAdminComponent implements OnInit {
     const orden = this.ordenParaCausar();
     if (!orden) return;
 
+    const dtoCausar: any = {
+      numero_factura_proveedor: this.datosCausacion.numero_factura_proveedor,
+      fecha_factura: this.datosCausacion.fecha_factura,
+      codigo_concepto: this.datosCausacion.codigo_concepto,
+      glosa: this.datosCausacion.glosa,
+    };
+    if (this.datosCausacion.tipo_pasivo_id) dtoCausar.tipo_pasivo_id = this.datosCausacion.tipo_pasivo_id;
+    if (this.datosCausacion.es_documento_soporte) dtoCausar.es_documento_soporte = true;
+
     this.guardando.set(true);
-    this.comprasService.causarOrden(orden.id, this.datosCausacion).subscribe({
+    this.comprasService.causarOrden(orden.id, dtoCausar).subscribe({
       next: () => {
         this.guardando.set(false);
         this.mostrarModalCausar.set(false);

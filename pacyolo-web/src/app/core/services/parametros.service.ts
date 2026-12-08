@@ -63,6 +63,17 @@ export interface ParametroItem {
   salario_minimo_smmlv?: number | null;
   es_salario_integral_defecto?: boolean;
   requiere_fecha_fin?: boolean;
+  naturaleza_modulo?: string | null;
+  cuenta_pasivo_codigo?: string | null;
+  cuenta_gasto_o_interes_codigo?: string | null;
+  cuenta_puente_codigo?: string | null;
+  prefijo_documento?: string | null;
+  requiere_documento_soporte?: boolean;
+  modulo?: string | null;
+  monto_desde?: number | null;
+  monto_hasta?: number | null;
+  rol_aprobador_requerido?: string | null;
+  requiere_doble_aprobacion?: boolean;
   activo: boolean;
   es_sistema: boolean;
   en_uso?: boolean;
@@ -218,6 +229,24 @@ export class ParametrosService {
 
   crearTipoContratoNomina(data: Partial<ParametroItem>): Observable<ParametroItem> {
     return this.http.post<ParametroItem>(`${this.apiUrl}/tipos-contrato-nomina`, data);
+  }
+
+  // 17. Tipos de Pasivo y Obligaciones Parametrizables
+  obtenerTiposPasivoObligacion(): Observable<ParametroItem[]> {
+    return this.http.get<ParametroItem[]>(`${this.apiUrl}/tipos-pasivo-obligacion`);
+  }
+
+  crearTipoPasivoObligacion(data: Partial<ParametroItem>): Observable<ParametroItem> {
+    return this.http.post<ParametroItem>(`${this.apiUrl}/tipos-pasivo-obligacion`, data);
+  }
+
+  // 18. Reglas de Aprobación de Compras y Pagos
+  obtenerReglasAprobacionCompra(): Observable<ParametroItem[]> {
+    return this.http.get<ParametroItem[]>(`${this.apiUrl}/reglas-aprobacion-compra`);
+  }
+
+  crearReglaAprobacionCompra(data: Partial<ParametroItem>): Observable<ParametroItem> {
+    return this.http.post<ParametroItem>(`${this.apiUrl}/reglas-aprobacion-compra`, data);
   }
 
   // Activar / Inactivar-Anular

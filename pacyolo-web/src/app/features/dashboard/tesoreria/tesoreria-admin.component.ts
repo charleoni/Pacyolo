@@ -18,6 +18,8 @@ import { TerceroLookupModalComponent, TerceroItem } from '../../../shared/compon
 import { ComprobanteImpresionModalComponent } from '../../../shared/components/comprobante-impresion-modal.component';
 import { ActaArqueoImpresionModalComponent } from '../../../shared/components/acta-arqueo-impresion-modal.component';
 import { ValeCajaMenorImpresionModalComponent } from '../../../shared/components/vale-caja-menor-impresion-modal.component';
+import { ProgramadorPagosComponent } from './programador-pagos.component';
+import { CentroPasivosComponent } from '../pasivos/centro-pasivos.component';
 
 @Component({
   selector: 'app-tesoreria-admin',
@@ -30,6 +32,8 @@ import { ValeCajaMenorImpresionModalComponent } from '../../../shared/components
     TerceroLookupModalComponent,
     ActaArqueoImpresionModalComponent,
     ValeCajaMenorImpresionModalComponent,
+    ProgramadorPagosComponent,
+    CentroPasivosComponent,
   ],
   template: `
     <div class="space-y-6">
@@ -44,7 +48,7 @@ import { ValeCajaMenorImpresionModalComponent } from '../../../shared/components
             </div>
           </div>
         </div>
-        <div class="flex items-center gap-2">
+        <div class="flex flex-wrap items-center gap-2">
           <button
             (click)="cambiarPestana('cajas')"
             [class]="pestanaActiva() === 'cajas' ? 'bg-indigo-600 text-white shadow-lg shadow-indigo-600/30' : 'bg-slate-800 text-slate-300 hover:bg-slate-700'"
@@ -62,6 +66,18 @@ import { ValeCajaMenorImpresionModalComponent } from '../../../shared/components
             [class]="pestanaActiva() === 'conciliacion' ? 'bg-indigo-600 text-white shadow-lg shadow-indigo-600/30' : 'bg-slate-800 text-slate-300 hover:bg-slate-700'"
             class="px-4 py-2 rounded-xl text-sm font-semibold transition-all flex items-center gap-2">
             <span>⚖️</span> Conciliación Bancaria
+          </button>
+          <button
+            (click)="cambiarPestana('programador')"
+            [class]="pestanaActiva() === 'programador' ? 'bg-indigo-600 text-white shadow-lg shadow-indigo-600/30' : 'bg-slate-800 text-slate-300 hover:bg-slate-700'"
+            class="px-4 py-2 rounded-xl text-sm font-semibold transition-all flex items-center gap-2">
+            <span>📅</span> Programador de Pagos
+          </button>
+          <button
+            (click)="cambiarPestana('pasivos')"
+            [class]="pestanaActiva() === 'pasivos' ? 'bg-indigo-600 text-white shadow-lg shadow-indigo-600/30' : 'bg-slate-800 text-slate-300 hover:bg-slate-700'"
+            class="px-4 py-2 rounded-xl text-sm font-semibold transition-all flex items-center gap-2">
+            <span>🏦</span> Centro de Pasivos
           </button>
         </div>
       </div>
@@ -637,6 +653,24 @@ import { ValeCajaMenorImpresionModalComponent } from '../../../shared/components
             <p class="text-xs text-slate-400 mt-1 max-w-md mx-auto">Seleccione la cuenta bancaria, año y mes, y haga clic en "⚡ Ejecutar Conciliación" para contrastar el extracto oficial contra el libro auxiliar.</p>
           </div>
         }
+      }
+
+      <!-- PESTAÑA 4: PROGRAMADOR DE PAGOS, RECURRENTES, ANTICIPOS Y ACH -->
+      @if (pestanaActiva() === 'programador') {
+        <app-programador-pagos
+          [cuentasBancarias]="cuentasBancarias()"
+          [terceros]="tercerosDisponibles()"
+          [cuentasPuc]="cuentasPucDisponibles()"
+        />
+      }
+
+      <!-- PESTAÑA 5: CENTRO INTEGRAL DE PASIVOS & OBLIGACIONES FINANCIERAS -->
+      @if (pestanaActiva() === 'pasivos') {
+        <app-centro-pasivos
+          [cuentasBancarias]="cuentasBancarias()"
+          [terceros]="tercerosDisponibles()"
+          [cuentasPuc]="cuentasPucDisponibles()"
+        />
       }
     </div>
 
@@ -1755,7 +1789,7 @@ export class TesoreriaAdminComponent implements OnInit {
   readonly Number = Number;
 
   // Estado reactivo con Signals
-  pestanaActiva = signal<'cajas' | 'bancos' | 'conciliacion'>('cajas');
+  pestanaActiva = signal<'cajas' | 'bancos' | 'conciliacion' | 'programador' | 'pasivos'>('cajas');
   cargando = signal<boolean>(false);
 
   cajas = signal<CajaMenorItem[]>([]);
@@ -1992,7 +2026,7 @@ export class TesoreriaAdminComponent implements OnInit {
     this.cargarCatalogos();
   }
 
-  cambiarPestana(p: 'cajas' | 'bancos' | 'conciliacion') {
+  cambiarPestana(p: 'cajas' | 'bancos' | 'conciliacion' | 'programador' | 'pasivos') {
     this.pestanaActiva.set(p);
   }
 

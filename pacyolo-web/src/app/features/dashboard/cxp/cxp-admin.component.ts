@@ -63,7 +63,7 @@ interface CuentaPorPagarItem {
   total_impuestos: number;
   total_factura: number;
   saldo_pendiente: number;
-  estado: 'PENDIENTE' | 'PAGADA_PARCIAL' | 'PAGADA_TOTAL';
+  estado: 'PENDIENTE' | 'PAGADA_PARCIAL' | 'PAGADA_TOTAL' | 'ANULADA';
   glosa?: string;
   asiento?: {
     id?: string;
@@ -295,7 +295,8 @@ interface PagoHistorial {
                           [ngClass]="{
                             'bg-amber-500/10 text-amber-400 border-amber-500/20': cxp.estado === 'PENDIENTE',
                             'bg-blue-500/10 text-blue-400 border-blue-500/20': cxp.estado === 'PAGADA_PARCIAL',
-                            'bg-emerald-500/10 text-emerald-400 border-emerald-500/20': cxp.estado === 'PAGADA_TOTAL'
+                            'bg-emerald-500/10 text-emerald-400 border-emerald-500/20': cxp.estado === 'PAGADA_TOTAL',
+                            'bg-rose-500/10 text-rose-400 border-rose-500/20': cxp.estado === 'ANULADA'
                           }"
                           class="px-2.5 py-0.5 rounded-full text-[10px] font-semibold border"
                         >
@@ -313,11 +314,29 @@ interface PagoHistorial {
                           <span>Comprobante CAU</span>
                         </button>
                         <button
-                          *ngIf="cxp.saldo_pendiente > 0"
+                          *ngIf="cxp.saldo_pendiente > 0 && cxp.estado !== 'ANULADA'"
                           (click)="abrirModalPago(cxp)"
                           class="px-2.5 py-1 text-xs font-semibold bg-emerald-600 hover:bg-emerald-500 text-white rounded-lg shadow-sm transition cursor-pointer"
                         >
                           Pagar (EGR)
+                        </button>
+                        <button
+                          *ngIf="cxp.saldo_pendiente > 0 && cxp.estado !== 'ANULADA'"
+                          type="button"
+                          (click)="abrirModalNotaCredito(cxp)"
+                          class="px-2.5 py-1 text-xs font-semibold bg-indigo-600/30 hover:bg-indigo-600 text-indigo-300 hover:text-white rounded-lg border border-indigo-500/40 transition cursor-pointer"
+                          title="Registrar Nota Crédito de Proveedor / Devolución"
+                        >
+                          Nota Crédito
+                        </button>
+                        <button
+                          *ngIf="cxp.estado !== 'ANULADA'"
+                          type="button"
+                          (click)="anularCausacionCxp(cxp)"
+                          class="px-2.5 py-1 text-xs font-semibold bg-rose-600/20 hover:bg-rose-600 text-rose-300 hover:text-white rounded-lg border border-rose-500/30 transition cursor-pointer"
+                          title="Anular Causación (Pilar 5 LIFO)"
+                        >
+                          Anular
                         </button>
                         <button
                           (click)="verHistorialPagos(cxp)"
@@ -880,8 +899,69 @@ interface PagoHistorial {
               />
             </div>
 
+            <div>
+              <label class="block text-xs font-semibold text-slate-300 mb-1">Tipo de Pasivo (Catálogo CRUD)</label>
+              <select
+                [(ngModel)]="nuevaFactura.tipo_pasivo_id"
+                class="w-full bg-slate-950 border border-slate-800 rounded-xl px-3 py-2 text-xs text-white focus:outline-none focus:border-indigo-500"
+              >
+                <option value="">-- Estándar Proveedores / Gastos --</option>
+                @for (tp of tiposPasivo(); track tp.id) {
+                  <option [value]="tp.id">{{ tp.codigo }} - {{ tp.nombre }}</option>
+                }
+              </select>
+            </div>
+
+            <div class="flex flex-wrap items-center gap-4 pt-5">
+              <label class="flex items-center gap-2 text-xs text-slate-200 cursor-pointer">
+                <input type="checkbox" [(ngModel)]="nuevaFactura.es_documento_soporte" />
+                <span>Documento Soporte DIAN (DS-XXXX)</span>
+              </label>
+              <label class="flex items-center gap-2 text-xs text-indigo-300 cursor-pointer">
+                <input type="checkbox" [(ngModel)]="nuevaFactura.modoMultiConcepto" (change)="alCambiarModoMultiConcepto()" />
+                <span>Causación Multi-Concepto</span>
+              </label>
+            </div>
+
+            @if (nuevaFactura.modoMultiConcepto) {
+              <div class="md:col-span-2 bg-slate-950/70 border border-slate-800 rounded-xl p-3 space-y-2">
+                <div class="flex items-center justify-between">
+                  <span class="text-xs font-bold text-indigo-300">Líneas de Conceptos Operativos</span>
+                  <button
+                    type="button"
+                    (click)="agregarLineaConcepto()"
+                    class="px-2.5 py-1 rounded-lg bg-indigo-600/30 hover:bg-indigo-600 text-indigo-200 text-xs font-semibold cursor-pointer"
+                  >
+                    + Agregar Concepto
+                  </button>
+                </div>
+                @for (lc of nuevaFactura.lineas_concepto; track $index) {
+                  <div class="grid grid-cols-12 gap-2 items-center">
+                    <select [(ngModel)]="lc.codigo_concepto" class="col-span-5 bg-slate-900 border border-slate-700 rounded-lg px-2 py-1.5 text-xs text-white">
+                      @for (c of conceptos(); track c.codigo_concepto) {
+                        <option [value]="c.codigo_concepto">{{ c.nombre_concepto }} ({{ c.codigo_concepto }})</option>
+                      }
+                    </select>
+                    <input type="text" [(ngModel)]="lc.descripcion" placeholder="Detalle línea" class="col-span-4 bg-slate-900 border border-slate-700 rounded-lg px-2 py-1.5 text-xs text-white" />
+                    <input type="number" min="1" [(ngModel)]="lc.subtotal" (ngModelChange)="recalcularSubtotalMultiConcepto()" placeholder="Subtotal" class="col-span-2 bg-slate-900 border border-slate-700 rounded-lg px-2 py-1.5 text-xs text-right text-emerald-300" />
+                    <button type="button" (click)="eliminarLineaConcepto($index)" class="col-span-1 text-rose-400 hover:text-rose-300 text-xs cursor-pointer">✕</button>
+                  </div>
+                }
+              </div>
+            }
+
             <div class="md:col-span-2">
-              <label class="block text-xs font-semibold text-slate-300 mb-1">Observación / Glosa</label>
+              <div class="flex items-center justify-between mb-1">
+                <label class="block text-xs font-semibold text-slate-300">Observación / Glosa</label>
+                <button
+                  type="button"
+                  (click)="previsualizarImpuestos()"
+                  [disabled]="!nuevaFactura.codigo_concepto || nuevaFactura.subtotal <= 0"
+                  class="px-2.5 py-1 rounded-lg bg-cyan-600/20 hover:bg-cyan-600/40 disabled:opacity-40 text-cyan-300 text-[11px] font-bold cursor-pointer"
+                >
+                  🧮 Simular Impuestos y Retenciones DIAN
+                </button>
+              </div>
               <input
                 type="text"
                 [(ngModel)]="nuevaFactura.glosa"
@@ -889,6 +969,29 @@ interface PagoHistorial {
                 class="w-full bg-slate-950 border border-slate-800 rounded-xl px-3 py-2 text-xs text-white focus:outline-none focus:border-indigo-500"
               />
             </div>
+
+            @if (previewImpuestos(); as prev) {
+              <div class="md:col-span-2 bg-slate-950/80 border border-cyan-500/30 rounded-xl p-3 text-xs space-y-2">
+                <div class="grid grid-cols-4 gap-2 text-center">
+                  <div>
+                    <div class="text-slate-400">Subtotal</div>
+                    <div class="font-bold text-white">{{ prev.subtotal | currency:'COP':'symbol-narrow':'1.0-0' }}</div>
+                  </div>
+                  <div>
+                    <div class="text-slate-400">IVA (+)</div>
+                    <div class="font-bold text-amber-300">{{ prev.total_iva | currency:'COP':'symbol-narrow':'1.0-0' }}</div>
+                  </div>
+                  <div>
+                    <div class="text-slate-400">Retenciones (-)</div>
+                    <div class="font-bold text-rose-300">{{ prev.total_retenciones | currency:'COP':'symbol-narrow':'1.0-0' }}</div>
+                  </div>
+                  <div>
+                    <div class="text-slate-400">Neto a Pagar</div>
+                    <div class="font-bold text-emerald-400">{{ prev.total_neto | currency:'COP':'symbol-narrow':'1.0-0' }}</div>
+                  </div>
+                </div>
+              </div>
+            }
           </div>
 
           <div class="flex justify-end gap-3 pt-3 border-t border-slate-800">
@@ -1576,6 +1679,44 @@ interface PagoHistorial {
         </div>
       }
 
+      <!-- Modal Nota Crédito CxP -->
+      @if (notaCreditoFactura(); as ncf) {
+        <div class="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/75 backdrop-blur-sm">
+          <div class="bg-slate-900 border border-slate-700 rounded-2xl max-w-lg w-full p-6 space-y-4 shadow-2xl text-xs">
+            <div class="flex items-center justify-between border-b border-slate-800 pb-3">
+              <h3 class="text-base font-bold text-white">📝 Nota Crédito CxP — {{ ncf.numero_factura_proveedor }}</h3>
+              <button type="button" (click)="notaCreditoFactura.set(null)" class="text-slate-400 hover:text-white cursor-pointer text-lg">✕</button>
+            </div>
+            <div class="grid grid-cols-2 gap-3">
+              <div>
+                <label class="block font-semibold text-slate-300 mb-1">Fecha Nota Crédito</label>
+                <input type="date" [(ngModel)]="ncForm.fecha_nota" class="w-full bg-slate-950 border border-slate-800 rounded-xl px-3 py-2 text-white" />
+              </div>
+              <div>
+                <label class="block font-semibold text-slate-300 mb-1">Subtotal Reversado *</label>
+                <input type="number" min="1" [(ngModel)]="ncForm.subtotal_reversado" class="w-full bg-slate-950 border border-slate-800 rounded-xl px-3 py-2 text-emerald-300 text-right font-mono" />
+              </div>
+              <div>
+                <label class="block font-semibold text-slate-300 mb-1">IVA Reversado</label>
+                <input type="number" min="0" [(ngModel)]="ncForm.iva_reversado" class="w-full bg-slate-950 border border-slate-800 rounded-xl px-3 py-2 text-amber-300 text-right font-mono" />
+              </div>
+              <div>
+                <label class="block font-semibold text-slate-300 mb-1">Retenciones Reversadas</label>
+                <input type="number" min="0" [(ngModel)]="ncForm.retenciones_reversadas" class="w-full bg-slate-950 border border-slate-800 rounded-xl px-3 py-2 text-rose-300 text-right font-mono" />
+              </div>
+              <div class="col-span-2">
+                <label class="block font-semibold text-slate-300 mb-1">Motivo Contable *</label>
+                <input type="text" [(ngModel)]="ncForm.motivo" placeholder="Ej: Devolución de mercancía / Descuento comercial posterior" class="w-full bg-slate-950 border border-slate-800 rounded-xl px-3 py-2 text-white" />
+              </div>
+            </div>
+            <div class="flex justify-end gap-2 pt-2 border-t border-slate-800">
+              <button type="button" (click)="notaCreditoFactura.set(null)" class="px-4 py-2 bg-slate-800 text-slate-300 rounded-xl cursor-pointer">Cancelar</button>
+              <button type="button" (click)="guardarNotaCredito()" class="px-4 py-2 bg-indigo-600 hover:bg-indigo-500 text-white font-bold rounded-xl cursor-pointer">✅ Contabilizar Nota Crédito</button>
+            </div>
+          </div>
+        </div>
+      }
+
       <!-- Modal Lookup Proveedor Enterprise -->
       <app-tercero-lookup-modal
         [(visible)]="mostrarLookupProveedor"
@@ -1613,6 +1754,16 @@ export class CxpAdminComponent implements OnInit {
   };
 
   metodosPago = signal<ParametroItem[]>([]);
+  tiposPasivo = signal<ParametroItem[]>([]);
+  previewImpuestos = signal<any | null>(null);
+  notaCreditoFactura = signal<CuentaPorPagarItem | null>(null);
+  ncForm = {
+    fecha_nota: new Date().toISOString().slice(0, 10),
+    subtotal_reversado: 0,
+    iva_reversado: 0,
+    retenciones_reversadas: 0,
+    motivo: '',
+  };
 
   // Búsqueda y Visor Documental
   busquedaFactura = '';
@@ -1681,9 +1832,13 @@ export class CxpAdminComponent implements OnInit {
   guardando = signal<boolean>(false);
   errorMsg = signal<string | null>(null);
 
-  nuevaFactura = {
+  nuevaFactura: any = {
     tercero_id: '',
     codigo_concepto: '',
+    tipo_pasivo_id: '',
+    es_documento_soporte: false,
+    modoMultiConcepto: false,
+    lineas_concepto: [] as Array<{ codigo_concepto: string; subtotal: number; descripcion: string }>,
     numero_factura_proveedor: '',
     fecha_emision: new Date().toISOString().slice(0, 10),
     fecha_vencimiento: new Date(Date.now() + 30 * 24 * 60 * 60 * 1000).toISOString().slice(0, 10),
@@ -1842,6 +1997,11 @@ export class CxpAdminComponent implements OnInit {
       },
       error: (err) => console.error('Error cargando métodos de pago:', err),
     });
+
+    this.parametrosService.obtenerTiposPasivoObligacion().subscribe({
+      next: (tps) => this.tiposPasivo.set((tps || []).filter((t) => t.activo)),
+      error: () => {},
+    });
   }
 
   sembrarConceptos(): void {
@@ -1869,14 +2029,81 @@ export class CxpAdminComponent implements OnInit {
     this.nuevaFactura = {
       tercero_id: '',
       codigo_concepto: this.conceptos()[0]?.codigo_concepto || '',
+      tipo_pasivo_id: '',
+      es_documento_soporte: false,
+      modoMultiConcepto: false,
+      lineas_concepto: [],
       numero_factura_proveedor: '',
       fecha_emision: new Date().toISOString().slice(0, 10),
       fecha_vencimiento: new Date(Date.now() + 30 * 24 * 60 * 60 * 1000).toISOString().slice(0, 10),
       subtotal: 0,
       glosa: '',
     };
+    this.previewImpuestos.set(null);
     this.errorMsg.set(null);
     this.mostrarModalCausar.set(true);
+  }
+
+  alCambiarModoMultiConcepto(): void {
+    if (this.nuevaFactura.modoMultiConcepto && (!this.nuevaFactura.lineas_concepto || this.nuevaFactura.lineas_concepto.length === 0)) {
+      this.nuevaFactura.lineas_concepto = [
+        {
+          codigo_concepto: this.nuevaFactura.codigo_concepto || this.conceptos()[0]?.codigo_concepto || '',
+          subtotal: Number(this.nuevaFactura.subtotal || 0),
+          descripcion: '',
+        },
+      ];
+    }
+  }
+
+  agregarLineaConcepto(): void {
+    this.nuevaFactura.lineas_concepto.push({
+      codigo_concepto: this.conceptos()[0]?.codigo_concepto || '',
+      subtotal: 0,
+      descripcion: '',
+    });
+  }
+
+  eliminarLineaConcepto(idx: number): void {
+    this.nuevaFactura.lineas_concepto.splice(idx, 1);
+    this.recalcularSubtotalMultiConcepto();
+  }
+
+  recalcularSubtotalMultiConcepto(): void {
+    const sum = (this.nuevaFactura.lineas_concepto || []).reduce(
+      (s: number, l: any) => s + Number(l.subtotal || 0),
+      0,
+    );
+    this.nuevaFactura.subtotal = Number(sum.toFixed(2));
+  }
+
+  previsualizarImpuestos(): void {
+    const emp = this.authService.empresaActiva();
+    if (!emp || !this.nuevaFactura.codigo_concepto || Number(this.nuevaFactura.subtotal) <= 0) return;
+    const concepto = this.conceptos().find((c) => c.codigo_concepto === this.nuevaFactura.codigo_concepto);
+    const codigos = concepto?.reglas_impuestos_codigos || [];
+    if (codigos.length === 0) {
+      this.previewImpuestos.set({
+        subtotal: Number(this.nuevaFactura.subtotal),
+        total_iva: 0,
+        total_retenciones: 0,
+        total_neto: Number(this.nuevaFactura.subtotal),
+      });
+      return;
+    }
+    this.http
+      .post<any>('http://localhost:3000/api/v1/impuestos/calcular', {
+        empresa_id: emp.empresa_id,
+        tipo_operacion: 'COMPRA_GASTO',
+        subtotal: Number(this.nuevaFactura.subtotal),
+        tercero_id: this.nuevaFactura.tercero_id || undefined,
+        anio_fiscal: new Date(this.nuevaFactura.fecha_emision || Date.now()).getFullYear(),
+        reglas: codigos.map((cod) => ({ regla_id_o_codigo: cod })),
+      })
+      .subscribe({
+        next: (res) => this.previewImpuestos.set(res),
+        error: () => this.notificationService.warning('No fue posible previsualizar reglas de impuesto.'),
+      });
   }
 
   puedeCausar(): boolean {
@@ -1897,7 +2124,7 @@ export class CxpAdminComponent implements OnInit {
     this.guardando.set(true);
     this.errorMsg.set(null);
 
-    const payload = {
+    const payload: any = {
       empresa_id: emp.empresa_id,
       tercero_id: this.nuevaFactura.tercero_id,
       codigo_concepto: this.nuevaFactura.codigo_concepto,
@@ -1907,6 +2134,15 @@ export class CxpAdminComponent implements OnInit {
       subtotal: Number(this.nuevaFactura.subtotal),
       glosa: this.nuevaFactura.glosa.trim() || undefined,
     };
+    if (this.nuevaFactura.tipo_pasivo_id) payload.tipo_pasivo_id = this.nuevaFactura.tipo_pasivo_id;
+    if (this.nuevaFactura.es_documento_soporte) payload.es_documento_soporte = true;
+    if (this.nuevaFactura.modoMultiConcepto && this.nuevaFactura.lineas_concepto?.length > 0) {
+      payload.lineas_concepto = this.nuevaFactura.lineas_concepto.map((l: any) => ({
+        codigo_concepto: l.codigo_concepto,
+        subtotal: Number(l.subtotal || 0),
+        descripcion: l.descripcion?.trim() || undefined,
+      }));
+    }
 
     this.http.post('http://localhost:3000/api/v1/cxp/causar', payload).subscribe({
       next: () => {
@@ -1920,6 +2156,64 @@ export class CxpAdminComponent implements OnInit {
         this.errorMsg.set(Array.isArray(msg) ? msg.join(', ') : msg);
       },
     });
+  }
+
+  abrirModalNotaCredito(cxp: CuentaPorPagarItem): void {
+    this.notaCreditoFactura.set(cxp);
+    this.ncForm = {
+      fecha_nota: new Date().toISOString().slice(0, 10),
+      subtotal_reversado: Number(cxp.saldo_pendiente || 0),
+      iva_reversado: 0,
+      retenciones_reversadas: 0,
+      motivo: '',
+    };
+  }
+
+  guardarNotaCredito(): void {
+    const cxp = this.notaCreditoFactura();
+    const emp = this.authService.empresaActiva();
+    if (!cxp || !emp || Number(this.ncForm.subtotal_reversado) <= 0 || !this.ncForm.motivo.trim()) {
+      this.notificationService.warning('Ingresa subtotal reversado mayor a 0 y el motivo contable.');
+      return;
+    }
+    this.http
+      .post<any>('http://localhost:3000/api/v1/cxp/notas-credito', {
+        empresa_id: emp.empresa_id,
+        cuenta_por_pagar_id: cxp.id,
+        fecha_nota: this.ncForm.fecha_nota,
+        subtotal_reversado: Number(this.ncForm.subtotal_reversado),
+        iva_reversado: Number(this.ncForm.iva_reversado || 0),
+        retenciones_reversadas: Number(this.ncForm.retenciones_reversadas || 0),
+        motivo: this.ncForm.motivo.trim(),
+      })
+      .subscribe({
+        next: (res) => {
+          this.notificationService.success(`Nota Crédito ${res.numero_nota || ''} contabilizada y aplicada.`);
+          this.notaCreditoFactura.set(null);
+          this.cargarDatos();
+        },
+        error: (err) => this.notificationService.error(err.error?.message || 'Error contabilizando Nota Crédito'),
+      });
+  }
+
+  async anularCausacionCxp(cxp: CuentaPorPagarItem): Promise<void> {
+    const motivo = await this.notificationService.prompt({
+      title: `Anular Causación ${cxp.numero_factura_proveedor}`,
+      message: 'Indica el motivo oficial de anulación (valida ausencia de pagos/notas activas):',
+      placeholder: 'Ej: Factura duplicada / error en período',
+    });
+    if (!motivo?.trim()) return;
+    this.http
+      .post<any>(`http://localhost:3000/api/v1/cxp/${cxp.id}/anular`, {
+        motivo: motivo.trim(),
+      })
+      .subscribe({
+        next: () => {
+          this.notificationService.info(`Causación ${cxp.numero_factura_proveedor} anulada con trazabilidad.`);
+          this.cargarDatos();
+        },
+        error: (err) => this.notificationService.error(err.error?.message || 'No fue posible anular la causación'),
+      });
   }
 
   abrirModalPago(cxp: CuentaPorPagarItem): void {

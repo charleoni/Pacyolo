@@ -821,4 +821,179 @@ export class UpdateParametroDto {
   @IsOptional()
   @IsBoolean()
   requiere_fecha_fin?: boolean;
+
+  @ApiPropertyOptional()
+  @IsOptional()
+  @IsString()
+  @MaxLength(30)
+  naturaleza_modulo?: string;
+
+  @ApiPropertyOptional()
+  @IsOptional()
+  @IsString()
+  @MaxLength(20)
+  cuenta_pasivo_codigo?: string | null;
+
+  @ApiPropertyOptional()
+  @IsOptional()
+  @IsString()
+  @MaxLength(20)
+  cuenta_gasto_o_interes_codigo?: string | null;
+
+  @ApiPropertyOptional()
+  @IsOptional()
+  @IsString()
+  @MaxLength(20)
+  cuenta_puente_codigo?: string | null;
+
+  @ApiPropertyOptional()
+  @IsOptional()
+  @IsString()
+  @MaxLength(15)
+  prefijo_documento?: string;
+
+  @ApiPropertyOptional()
+  @IsOptional()
+  @IsBoolean()
+  requiere_documento_soporte?: boolean;
+
+  @ApiPropertyOptional()
+  @IsOptional()
+  @IsString()
+  @MaxLength(30)
+  modulo?: string;
+
+  @ApiPropertyOptional()
+  @IsOptional()
+  @IsNumber()
+  @Min(0)
+  monto_desde?: number;
+
+  @ApiPropertyOptional()
+  @IsOptional()
+  @IsNumber()
+  @Min(0)
+  monto_hasta?: number | null;
+
+  @ApiPropertyOptional()
+  @IsOptional()
+  @IsString()
+  @MaxLength(40)
+  rol_aprobador_requerido?: string;
+
+  @ApiPropertyOptional()
+  @IsOptional()
+  @IsBoolean()
+  requiere_doble_aprobacion?: boolean;
+}
+
+export class CreateTipoPasivoObligacionDto {
+  @ApiPropertyOptional({ description: 'ID de la empresa tenant (null = global)' })
+  @IsOptional()
+  @IsUUID()
+  empresa_id?: string;
+
+  @ApiProperty({ example: 'SERVICIOS_EXT' })
+  @IsString()
+  @IsNotEmpty()
+  @MaxLength(40)
+  codigo: string;
+
+  @ApiProperty({ example: 'Servicios Especializados por Pagar' })
+  @IsString()
+  @IsNotEmpty()
+  @MaxLength(120)
+  nombre: string;
+
+  @ApiPropertyOptional({ example: 'CXP' })
+  @IsOptional()
+  @IsString()
+  @MaxLength(30)
+  naturaleza_modulo?: string;
+
+  @ApiPropertyOptional({ example: '233525' })
+  @IsOptional()
+  @IsString()
+  @MaxLength(20)
+  cuenta_pasivo_codigo?: string;
+
+  @ApiPropertyOptional({ example: '513505' })
+  @IsOptional()
+  @IsString()
+  @MaxLength(20)
+  cuenta_gasto_o_interes_codigo?: string;
+
+  @ApiPropertyOptional({ example: '220595' })
+  @IsOptional()
+  @IsString()
+  @MaxLength(20)
+  cuenta_puente_codigo?: string;
+
+  @ApiPropertyOptional({ example: 'CAU' })
+  @IsOptional()
+  @IsString()
+  @MaxLength(15)
+  prefijo_documento?: string;
+
+  @ApiPropertyOptional({ default: false })
+  @IsOptional()
+  @IsBoolean()
+  requiere_documento_soporte?: boolean;
+
+  @ApiPropertyOptional({ default: true })
+  @IsOptional()
+  @IsBoolean()
+  activo?: boolean;
+}
+
+export class CreateReglaAprobacionCompraDto {
+  @ApiPropertyOptional({ description: 'ID de la empresa tenant (null = global)' })
+  @IsOptional()
+  @IsUUID()
+  empresa_id?: string;
+
+  @ApiProperty({ example: 'OC_NIVEL_GERENCIA' })
+  @IsString()
+  @IsNotEmpty()
+  @MaxLength(40)
+  codigo: string;
+
+  @ApiProperty({ example: 'Aprobación Compras > $5M' })
+  @IsString()
+  @IsNotEmpty()
+  @MaxLength(120)
+  nombre: string;
+
+  @ApiPropertyOptional({ example: 'COMPRAS_OC' })
+  @IsOptional()
+  @IsString()
+  @MaxLength(30)
+  modulo?: string;
+
+  @ApiProperty({ example: 0 })
+  @IsNumber()
+  @Min(0)
+  monto_desde: number;
+
+  @ApiPropertyOptional({ example: 5000000 })
+  @IsOptional()
+  @IsNumber()
+  @Min(0)
+  monto_hasta?: number | null;
+
+  @ApiProperty({ example: 'ADMIN_EMPRESA' })
+  @IsString()
+  @IsNotEmpty()
+  @MaxLength(40)
+  rol_aprobador_requerido: string;
+
+  @ApiPropertyOptional({ default: false })
+  @IsOptional()
+  @IsBoolean()
+  requiere_doble_aprobacion?: boolean;
+
+  @ApiPropertyOptional({ default: true })
+  @IsOptional()
+  @IsBoolean()
+  activo?: boolean;
 }

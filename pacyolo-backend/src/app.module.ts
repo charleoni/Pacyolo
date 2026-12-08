@@ -26,6 +26,7 @@ import { ActivosFijosModule } from './activos-fijos/activos-fijos.module.js';
 import { NominaModule } from './nomina/nomina.module.js';
 import { TributarioModule } from './tributario/tributario.module.js';
 import { AuditoriaEnterpriseModule } from './auditoria-enterprise/auditoria-enterprise.module.js';
+import { PasivosModule } from './pasivos/pasivos.module.js';
 
 @Module({
   imports: [
@@ -71,6 +72,7 @@ import { AuditoriaEnterpriseModule } from './auditoria-enterprise/auditoria-ente
     NominaModule,
     TributarioModule,
     AuditoriaEnterpriseModule,
+    PasivosModule,
   ],
   controllers: [AppController],
   providers: [AppService],

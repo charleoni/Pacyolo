@@ -437,6 +437,7 @@ export class InventariosService {
         try {
           let subtotalCausar = Number(totalValorado);
           let ivaCausar = Number(totalIva);
+          let puenteReclasificar = 0;
           let glosa = `Recepción entrada ${guardada.numero_entrada} - Factura ${dto.numero_factura_proveedor}`;
           let entradasPrevias: EntradaAlmacen[] = [];
 
@@ -463,6 +464,9 @@ export class InventariosService {
                 (sum, e) => sum + Number(e.total_iva || 0),
                 0,
               );
+              puenteReclasificar = entradasPrevias
+                .filter((e) => !!e.asiento_puente_id)
+                .reduce((sum, e) => sum + Number(e.total_valorado || 0), 0);
               subtotalCausar = Number((subtotalCausar + sumaPrevias).toFixed(2));
               ivaCausar = Number((ivaCausar + sumaIvaPrevias).toFixed(2));
 
@@ -483,6 +487,7 @@ export class InventariosService {
             fecha_vencimiento: dto.fecha_vencimiento || dto.fecha_entrada,
             subtotal: subtotalCausar,
             iva_explicito: ivaCausar,
+            ...(puenteReclasificar > 0 ? { pasivo_puente_reclasificar: puenteReclasificar } : {}),
             glosa,
           });
 
@@ -510,7 +515,50 @@ export class InventariosService {
             }
           }
         } catch (e: any) {
-          console.warn(`[InventariosService] No se pudo generar la causación CxP automática: ${e.message}`);
+          throw new BadRequestException(
+            `Entrada ${guardada.numero_entrada} registrada, pero falló la causación contable en CxP: ${e.message}`,
+          );
+        }
+      } else if (totalValorado > 0 && this.asientosService?.create) {
+        // 7b. Recepción por remisión sin factura aún: contabilizar Pasivo Puente NIIF (1435 Inventario vs 220595/233595 Recibido No Facturado)
+        try {
+          const ctaInv = await this.buscarCuentaAuxiliar(empresaIdVal, ['143505', '1435', '14'], ClaseCuenta.ACTIVO);
+          const ctaPuente =
+            (await this.pucRepo.findOne({ where: { empresa_id: empresaIdVal, codigo: '220595', permite_movimiento: true } })) ||
+            (await this.pucRepo.findOne({ where: { empresa_id: empresaIdVal, codigo: '233595', permite_movimiento: true } }));
+          if (ctaInv && ctaPuente) {
+            const asientoPuente = await this.asientosService.create({
+              empresa_id: empresaIdVal,
+              tipo_comprobante: TipoComprobante.AJU,
+              fecha_contable: dto.fecha_entrada,
+              glosa_general: `Ingreso mercancía pendiente de facturar ${guardada.numero_entrada}`,
+              origen_sistema: 'INVENTARIOS',
+              origen_documento_tipo: 'RECIBIDO_NO_FACTURADO',
+              origen_documento_id: guardada.id,
+              lineas: [
+                {
+                  cuenta_id: ctaInv.id,
+                  tercero_id: dto.proveedor_id,
+                  debito: totalValorado,
+                  credito: 0,
+                  glosa_detalle: `Ingreso Inventario Remisión ${guardada.numero_entrada}`,
+                  documento_referencia: dto.numero_remision_proveedor || guardada.numero_entrada,
+                },
+                {
+                  cuenta_id: ctaPuente.id,
+                  tercero_id: dto.proveedor_id,
+                  debito: 0,
+                  credito: totalValorado,
+                  glosa_detalle: `Pasivo estimado por facturar ${guardada.numero_entrada}`,
+                  documento_referencia: dto.numero_remision_proveedor || guardada.numero_entrada,
+                },
+              ],
+            });
+            guardada.asiento_puente_id = asientoPuente.id;
+            await this.entradaRepo.save(guardada);
+          }
+        } catch {
+          // Solo omite puente si empresa aún no ha sembrado cuenta 220595/233595
         }
       }
 
@@ -916,6 +964,8 @@ export class InventariosService {
     if (empresaIdContable && totalAjuste > 0) {
       try {
         const lineasContables: CreateAsientoLineaDto[] = [];
+        let subtotalDevolucionProv = 0;
+        let ivaDevolucionProv = 0;
 
         for (const lin of dto.lineas) {
           const articulo = articulosMap.get(lin.articulo_id);
@@ -983,6 +1033,8 @@ export class InventariosService {
               const pctIva = entLinea ? Number(entLinea.porcentaje_iva || 0) : 0;
               const valorIvaReversar = Number((costoTotal * (pctIva / 100)).toFixed(2));
               const totalDebitarProveedor = Number((costoTotal + valorIvaReversar).toFixed(2));
+              subtotalDevolucionProv = Number((subtotalDevolucionProv + costoTotal).toFixed(2));
+              ivaDevolucionProv = Number((ivaDevolucionProv + valorIvaReversar).toFixed(2));
 
               if (dto.proveedor_id) {
                 // Débito a Proveedores Nacionales (Disminuye pasivo / deuda con el proveedor por el valor con IVA)
@@ -1083,6 +1135,31 @@ export class InventariosService {
           await this.notaAjusteRepo.update(guardada.id, { asiento_id: asientoCreado.id });
           guardada.asiento_id = asientoCreado.id;
           guardada.asiento = asientoCreado;
+
+          // Sincronización bidireccional con CxP: si es DEVOLUCION_PROVEEDOR vinculada a factura CxP, aplicar Nota Crédito para rebajar saldo_pendiente
+          if (
+            dto.tipo_ajuste === 'DEVOLUCION_PROVEEDOR' &&
+            entradaVinculada?.cxp_id &&
+            subtotalDevolucionProv > 0 &&
+            typeof this.cxpService?.crearNotaCredito === 'function'
+          ) {
+            await this.cxpService.crearNotaCredito(
+              {
+                empresa_id: empresaIdContable,
+                cuenta_por_pagar_id: entradaVinculada.cxp_id,
+                fecha_nota: dto.fecha_ajuste,
+                subtotal_reversado: subtotalDevolucionProv,
+                iva_reversado: ivaDevolucionProv,
+                retenciones_reversadas: 0,
+                motivo: `Devolución mercancía ${numeroNota} (${entradaVinculada.numero_entrada}): ${dto.justificacion.slice(0, 120)}`,
+                numero_nota: numeroNota,
+                origen_sistema: 'INVENTARIOS',
+                origen_documento_id: guardada.id,
+                asiento_id_externo: asientoCreado.id,
+              },
+              { id: dto.usuario_id },
+            );
+          }
 
           // Pista de Auditoría Obligatoria
           await this.auditoriaService.registrarLog({

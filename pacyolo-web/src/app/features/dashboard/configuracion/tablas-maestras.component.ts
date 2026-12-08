@@ -12,6 +12,7 @@ import { AuthService } from '../../../core/services/auth.service';
 import { NotificationService } from '../../../core/services/notification.service';
 import { NominaParametrosCatalogoComponent } from './nomina-parametros-catalogo.component';
 import { ImpuestosReglasCatalogoComponent } from './impuestos-reglas-catalogo.component';
+import { PasivosParametrosCatalogoComponent } from './pasivos-parametros-catalogo.component';
 
 export type CatalogoTipo =
   | 'tipos-identificacion'
@@ -30,11 +31,13 @@ export type CatalogoTipo =
   | 'ubicaciones-activos'
   | 'conceptos-nomina'
   | 'tipos-contrato-nomina'
-  | 'reglas-impuestos';
+  | 'reglas-impuestos'
+  | 'tipos-pasivo-obligacion'
+  | 'reglas-aprobacion-compra';
 
 export interface CatalogoConfig {
   id: CatalogoTipo;
-  grupoId: 'terceros' | 'contabilidad' | 'geografia' | 'inventarios' | 'activos-fijos' | 'nomina' | 'tributario';
+  grupoId: 'terceros' | 'contabilidad' | 'geografia' | 'inventarios' | 'activos-fijos' | 'nomina' | 'tributario' | 'pasivos';
   nombre: string;
   descripcion: string;
   icono: string;
@@ -42,7 +45,7 @@ export interface CatalogoConfig {
 }
 
 export interface GrupoConfig {
-  id: 'terceros' | 'contabilidad' | 'geografia' | 'inventarios' | 'activos-fijos' | 'nomina' | 'tributario';
+  id: 'terceros' | 'contabilidad' | 'geografia' | 'inventarios' | 'activos-fijos' | 'nomina' | 'tributario' | 'pasivos';
   nombre: string;
   icono: string;
   descripcion: string;
@@ -51,7 +54,7 @@ export interface GrupoConfig {
 @Component({
   selector: 'app-tablas-maestras',
   standalone: true,
-  imports: [CommonModule, FormsModule, NominaParametrosCatalogoComponent, ImpuestosReglasCatalogoComponent],
+  imports: [CommonModule, FormsModule, NominaParametrosCatalogoComponent, ImpuestosReglasCatalogoComponent, PasivosParametrosCatalogoComponent],
   template: `
     <div class="space-y-6">
       <!-- Encabezado Principal del Módulo de Parámetros -->
@@ -150,6 +153,11 @@ export interface GrupoConfig {
         } @else if (catalogoActivo === 'reglas-impuestos') {
           <app-impuestos-reglas-catalogo
             class="flex-1 min-w-0"
+          />
+        } @else if (catalogoActivo === 'tipos-pasivo-obligacion' || catalogoActivo === 'reglas-aprobacion-compra') {
+          <app-pasivos-parametros-catalogo
+            class="flex-1 min-w-0"
+            [catalogo]="catalogoActivo"
           />
         } @else {
         <main class="flex-1 min-w-0 bg-slate-900 border border-slate-800 rounded-2xl p-6 shadow-xl space-y-6">
@@ -740,6 +748,12 @@ export class TablasMaestrasComponent implements OnInit {
       icono: '⚖️',
       descripcion: 'Valor UVT anual, tarifas y topes de IVA, Retefuente, ReteICA y ReteIVA',
     },
+    {
+      id: 'pasivos',
+      nombre: 'Abastecimiento, Pagos & Pasivos',
+      icono: '🏛️',
+      descripcion: 'Tipos de pasivo, Documento Soporte DIAN y reglas de aprobación sin datos quemados',
+    },
   ];
 
   catalogos: CatalogoConfig[] = [
@@ -864,6 +878,20 @@ export class TablasMaestrasComponent implements OnInit {
       descripcion: 'Tarifas (%), bases mínimas dinámicas en UVT y cuentas PUC de retenciones e IVA',
       icono: '⚖️',
     },
+    {
+      id: 'tipos-pasivo-obligacion',
+      grupoId: 'pasivos',
+      nombre: 'Tipos de Pasivo & Doc. Soporte',
+      descripcion: 'Modalidades de pasivo, créditos, recurrentes y cuentas PUC configurables',
+      icono: '🏛️',
+    },
+    {
+      id: 'reglas-aprobacion-compra',
+      grupoId: 'pasivos',
+      nombre: 'Reglas de Aprobación Compras/Pagos',
+      descripcion: 'Montos límite, roles aprobadores y doble aprobación SoD parametrizables',
+      icono: '🛡️',
+    },
   ];
 
   nuevoRegistro: any = {
@@ -941,7 +969,9 @@ export class TablasMaestrasComponent implements OnInit {
     if (
       this.catalogoActivo === 'conceptos-nomina' ||
       this.catalogoActivo === 'tipos-contrato-nomina' ||
-      this.catalogoActivo === 'reglas-impuestos'
+      this.catalogoActivo === 'reglas-impuestos' ||
+      this.catalogoActivo === 'tipos-pasivo-obligacion' ||
+      this.catalogoActivo === 'reglas-aprobacion-compra'
     ) {
       return;
     }

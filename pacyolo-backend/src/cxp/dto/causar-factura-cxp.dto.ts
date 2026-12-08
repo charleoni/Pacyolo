@@ -1,6 +1,8 @@
+import { Type } from 'class-transformer';
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
 import {
   IsArray,
+  IsBoolean,
   IsDateString,
   IsNotEmpty,
   IsNumber,
@@ -8,7 +10,25 @@ import {
   IsString,
   IsUUID,
   Min,
+  ValidateNested,
 } from 'class-validator';
+
+export class LineaConceptoCxpDto {
+  @ApiProperty({ example: 'COMPRA_INVENTARIO' })
+  @IsString()
+  @IsNotEmpty()
+  codigo_concepto: string;
+
+  @ApiProperty({ example: 1000000 })
+  @IsNumber()
+  @Min(0.01)
+  subtotal: number;
+
+  @ApiPropertyOptional({ example: 'Mercancía lote principal' })
+  @IsString()
+  @IsOptional()
+  descripcion?: string;
+}
 
 export class CausarFacturaCxpDto {
   @ApiProperty({ description: 'ID de la empresa (Tenant)' })
@@ -64,6 +84,37 @@ export class CausarFacturaCxpDto {
   @Min(0)
   @IsOptional()
   iva_explicito?: number;
+
+  @ApiPropertyOptional({ description: 'Si la recepción previa contabilizó Pasivo Puente (220595/233595), reclasifica ese monto al causar la factura definitiva' })
+  @IsNumber()
+  @Min(0)
+  @IsOptional()
+  pasivo_puente_reclasificar?: number;
+
+  @ApiPropertyOptional({ description: 'Marca si el documento causado es Documento Soporte DIAN a No Obligado a Facturar (Res. 000167)' })
+  @IsBoolean()
+  @IsOptional()
+  es_documento_soporte?: boolean;
+
+  @ApiPropertyOptional({ description: 'Referencia al catálogo parametrizable TipoPasivoObligacion' })
+  @IsUUID()
+  @IsOptional()
+  tipo_pasivo_id?: string;
+
+  @ApiPropertyOptional({ example: 'DS-0001', description: 'Consecutivo de Documento Soporte DIAN' })
+  @IsString()
+  @IsOptional()
+  numero_documento_soporte?: string;
+
+  @ApiPropertyOptional({
+    type: [LineaConceptoCxpDto],
+    description: 'Líneas multi-concepto tributario dentro de una misma factura (ej. bienes + servicios/fletes)',
+  })
+  @IsArray()
+  @ValidateNested({ each: true })
+  @Type(() => LineaConceptoCxpDto)
+  @IsOptional()
+  lineas_concepto?: LineaConceptoCxpDto[];
 
   @ApiPropertyOptional({ example: 'Compra de mercancía para sucursal principal', description: 'Observación o glosa general' })
   @IsString()

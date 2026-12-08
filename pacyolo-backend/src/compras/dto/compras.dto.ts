@@ -6,6 +6,7 @@ import {
   IsNumber,
   IsEnum,
   IsArray,
+  IsBoolean,
   ValidateNested,
   Min,
 } from 'class-validator';
@@ -100,6 +101,16 @@ export class CreateOrdenCompraDto {
   @IsString()
   observaciones?: string;
 
+  @ApiPropertyOptional({ description: 'Referencia al catálogo parametrizable TipoPasivoObligacion' })
+  @IsOptional()
+  @IsUUID()
+  tipo_pasivo_id?: string;
+
+  @ApiPropertyOptional({ description: 'Marca si la compra requiere Documento Soporte DIAN (Res. 000167)' })
+  @IsOptional()
+  @IsBoolean()
+  es_documento_soporte?: boolean;
+
   @ApiProperty({ type: [OrdenCompraLineaDto] })
   @IsArray()
   @ValidateNested({ each: true })
@@ -131,6 +142,16 @@ export class CausarOrdenCompraDto {
   @IsOptional()
   @IsString()
   codigo_concepto?: string;
+
+  @ApiPropertyOptional()
+  @IsOptional()
+  @IsUUID()
+  tipo_pasivo_id?: string;
+
+  @ApiPropertyOptional()
+  @IsOptional()
+  @IsBoolean()
+  es_documento_soporte?: boolean;
 
   @ApiPropertyOptional()
   @IsOptional()

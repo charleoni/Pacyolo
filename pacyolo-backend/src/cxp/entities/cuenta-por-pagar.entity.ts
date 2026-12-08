@@ -93,6 +93,16 @@ export class CuentaPorPagar {
   @Column({ type: 'varchar', length: 255, nullable: true })
   glosa: string | null;
 
+  @Column({ type: 'uuid', nullable: true })
+  @Index()
+  tipo_pasivo_id: string | null;
+
+  @Column({ type: 'boolean', default: false })
+  es_documento_soporte: boolean;
+
+  @Column({ type: 'varchar', length: 40, nullable: true })
+  numero_documento_soporte: string | null;
+
   @CreateDateColumn({ type: 'timestamptz' })
   created_at: Date;
 

@@ -343,7 +343,7 @@ describe('CxpService — Módulo de Cuentas por Pagar (CxP)', () => {
     await expect(service.causarFactura(dto)).rejects.toThrow(BadRequestException);
   });
 
-  it('debe consolidar el resumen de cartera clasificando facturas por vencer y vencidas', async () => {
+  it('debe consolidar el resumen de cartera incluyendo PENDIENTE y PAGADA_PARCIAL', async () => {
     const facturas = [
       { saldo_pendiente: 1000000, fecha_vencimiento: '2099-12-31' },
       { saldo_pendiente: 500000, fecha_vencimiento: '2020-01-01' },
@@ -357,5 +357,108 @@ describe('CxpService — Módulo de Cuentas por Pagar (CxP)', () => {
     expect(resumen.total_por_vencer).toBe(1000000);
     expect(resumen.total_vencida).toBe(500000);
     expect(resumen.total_facturas_pendientes).toBe(2);
+    expect(mockCxpRepo.find).toHaveBeenCalledWith(
+      expect.objectContaining({
+        where: expect.objectContaining({
+          empresa_id: mockEmpresaId,
+          estado: expect.anything(),
+        }),
+      }),
+    );
+  });
+
+  it('debe bloquear causación duplicada del mismo número de factura para el mismo proveedor (18.1)', async () => {
+    mockEmpresaRepo.findOne.mockResolvedValue({ id: mockEmpresaId });
+    mockTerceroRepo.findOne.mockResolvedValue({ id: mockProveedorId, empresa_id: mockEmpresaId });
+    mockMapeoService.findByCodigo.mockResolvedValue({
+      id: 'template-id',
+      codigo_concepto: 'COMPRA_INVENTARIO',
+      activo: true,
+    });
+    mockCxpRepo.count = vi.fn().mockResolvedValue(1);
+
+    await expect(
+      service.causarFactura({
+        empresa_id: mockEmpresaId,
+        tercero_id: mockProveedorId,
+        codigo_concepto: 'COMPRA_INVENTARIO',
+        numero_factura_proveedor: 'FAC-DUP-1',
+        fecha_emision: '2026-10-17',
+        fecha_vencimiento: '2026-11-17',
+        subtotal: 500000,
+      }),
+    ).rejects.toThrow(/ya se encuentra causada/i);
+  });
+
+  it('debe aplicar Nota Crédito de proveedor reduciendo saldo CxP y bloquear anulación LIFO si existen pagos (18.1)', async () => {
+    const cxpConSaldo = {
+      id: 'cxp-nc-1',
+      empresa_id: mockEmpresaId,
+      tercero_id: mockProveedorId,
+      cuenta_pasivo_id: mockCuentaPasivoId,
+      numero_factura_proveedor: 'FAC-500',
+      subtotal: 1000000,
+      total_iva: 190000,
+      total_retenciones: 25000,
+      monto_total: 1165000,
+      saldo_pendiente: 1165000,
+      estado: EstadoCuentaPorPagar.PENDIENTE,
+      asiento_id: 'asiento-cau-500',
+      tercero: { nombre_completo: 'Proveedor XYZ' },
+      asiento: {
+        lineas: [
+          { cuenta_id: mockCuentaGastoId, debito: 1000000, credito: 0, cuenta: { codigo: '143505' } },
+          { cuenta_id: 'cta-iva', debito: 190000, credito: 0, cuenta: { codigo: '240802' } },
+          { cuenta_id: 'cta-ret', debito: 0, credito: 25000, cuenta: { codigo: '236540' } },
+        ],
+      },
+    };
+    mockCxpRepo.findOne.mockResolvedValue(cxpConSaldo);
+    mockAsientosService.create.mockResolvedValue({ id: 'asiento-nc-1', numero_comprobante: 'AJU-000100' });
+    mockAsientosService.anular = vi.fn().mockResolvedValue({ id: 'rev-1' });
+    const mockNcRepo: any = {
+      count: vi.fn().mockResolvedValue(0),
+      create: vi.fn((d: any) => ({ id: 'nc-1', ...d })),
+      save: vi.fn(async (d: any) => d),
+      find: vi.fn().mockResolvedValue([]),
+    };
+
+    const srvConNc = new CxpService(
+      mockCxpRepo as any,
+      mockPagoRepo as any,
+      mockEmpresaRepo as any,
+      mockTerceroRepo as any,
+      mockPucRepo as any,
+      mockMapeoService as any,
+      mockImpuestosService as any,
+      mockAsientosService as any,
+      mockAuditoriaService as any,
+      mockNcRepo,
+    );
+
+    const nc = await srvConNc.crearNotaCredito({
+      empresa_id: mockEmpresaId,
+      cuenta_por_pagar_id: 'cxp-nc-1',
+      fecha_nota: '2026-12-08',
+      subtotal_reversado: 500000,
+      motivo: 'Devolución parcial',
+    });
+
+    // 50% de 1.165.000 = 582.500 -> saldo baja a 582.500
+    expect(nc.total_nota).toBe(582500);
+    expect(cxpConSaldo.saldo_pendiente).toBe(582500);
+    expect(cxpConSaldo.estado).toBe(EstadoCuentaPorPagar.PAGADA_PARCIAL);
+
+    // Bloqueo LIFO: si hay un pago aplicado no permite anular causación
+    mockPagoRepo.find.mockResolvedValue([{ id: 'pago-activo', estado: 'APLICADO' }]);
+    await expect(srvConNc.anularCausacion('cxp-nc-1', 'Error digitación')).rejects.toThrow(/LIFO/);
+
+    // Sin pagos ni notas activas: anula causación y asiento
+    mockPagoRepo.find.mockResolvedValue([]);
+    mockNcRepo.find.mockResolvedValue([]);
+    const anulada = await srvConNc.anularCausacion('cxp-nc-1', 'Corrección contable');
+    expect(anulada.estado).toBe(EstadoCuentaPorPagar.ANULADA);
+    expect(anulada.saldo_pendiente).toBe(0);
+    expect(mockAsientosService.anular).toHaveBeenCalledTimes(1);
   });
 });

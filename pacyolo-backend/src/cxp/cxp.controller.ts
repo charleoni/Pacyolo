@@ -7,16 +7,22 @@ import {
   Query,
   ParseUUIDPipe,
   UseGuards,
+  Request,
 } from '@nestjs/common';
 import { ApiTags, ApiOperation, ApiResponse, ApiParam, ApiBearerAuth } from '@nestjs/swagger';
 import { JwtAuthGuard } from '../auth/jwt-auth.guard.js';
 import { RolesGuard } from '../auth/roles.guard.js';
+import { Roles } from '../auth/decorators/roles.decorator.js';
+import { RolUsuario } from '../usuarios/enums/rol-usuario.enum.js';
 import { CxpService } from './cxp.service.js';
 import { CausarFacturaCxpDto } from './dto/causar-factura-cxp.dto.js';
 import { FilterCxpDto } from './dto/filter-cxp.dto.js';
 import { RegistrarPagoCxpDto } from './dto/registrar-pago-cxp.dto.js';
+import { CrearNotaCreditoCxpDto } from './dto/crear-nota-credito-cxp.dto.js';
+import { AnularCxpDto } from './dto/anular-cxp.dto.js';
 import { CuentaPorPagar } from './entities/cuenta-por-pagar.entity.js';
 import { PagoCxp } from './entities/pago-cxp.entity.js';
+import { NotaCreditoCxp } from './entities/nota-credito-cxp.entity.js';
 
 @ApiTags('Cuentas por Pagar (CxP)')
 @ApiBearerAuth()
@@ -109,6 +115,7 @@ export class CxpController {
   }
 
   @Post('pagos/:id/anular')
+  @Roles(RolUsuario.SUPER_ADMIN, RolUsuario.ADMIN_EMPRESA, RolUsuario.CONTADOR_LIDER)
   @ApiOperation({
     summary: 'Anular un pago de CxP formalmente',
     description: 'Revierte el saldo y estado de la cuenta por pagar, anula el comprobante de egreso contable (EGR), marca el pago como ANULADO y registra la pista de auditoría inmutable.',
@@ -122,6 +129,36 @@ export class CxpController {
     @Body('usuario_email') usuarioEmail?: string,
   ): Promise<PagoCxp> {
     return this.cxpService.anularPago(id, motivo || 'Anulación de pago solicitada por el usuario', usuarioId, usuarioEmail);
+  }
+
+  @Post('notas-credito')
+  @Roles(RolUsuario.SUPER_ADMIN, RolUsuario.ADMIN_EMPRESA, RolUsuario.CONTADOR_LIDER)
+  @ApiOperation({
+    summary: 'Emitir Nota Crédito de Proveedor aplicada a una CxP',
+    description: 'Reduce saldo de CxP, genera asiento AJU reversando proporcionalmente IVA y retenciones, y registra auditoría.',
+  })
+  crearNotaCredito(@Request() req: any, @Body() dto: CrearNotaCreditoCxpDto): Promise<NotaCreditoCxp> {
+    return this.cxpService.crearNotaCredito(dto, req.user);
+  }
+
+  @Get(':id/notas-credito')
+  @ApiOperation({ summary: 'Listar notas crédito aplicadas a una factura CxP' })
+  listarNotasCredito(@Param('id', ParseUUIDPipe) id: string): Promise<NotaCreditoCxp[]> {
+    return this.cxpService.listarNotasCredito(id);
+  }
+
+  @Post(':id/anular')
+  @Roles(RolUsuario.SUPER_ADMIN, RolUsuario.ADMIN_EMPRESA, RolUsuario.CONTADOR_LIDER)
+  @ApiOperation({
+    summary: 'Anular causación de factura CxP (Pilar 5 LIFO)',
+    description: 'Bloquea si tiene pagos o notas crédito aplicadas; reversa el comprobante CAU y marca ANULADA.',
+  })
+  anularCausacion(
+    @Request() req: any,
+    @Param('id', ParseUUIDPipe) id: string,
+    @Body() dto: AnularCxpDto,
+  ): Promise<CuentaPorPagar> {
+    return this.cxpService.anularCausacion(id, dto.motivo, req.user?.id || req.user?.sub, req.user?.email);
   }
 
   @Get(':id')

@@ -91,6 +91,24 @@ export class OrdenCompra {
   @JoinColumn({ name: 'cxp_id' })
   cxp: CuentaPorPagar | null;
 
+  @Column({ type: 'uuid', nullable: true })
+  tipo_pasivo_id: string | null;
+
+  @Column({ type: 'boolean', default: false })
+  es_documento_soporte: boolean;
+
+  @Column({ type: 'uuid', nullable: true })
+  creado_por_id: string | null;
+
+  @Column({ type: 'uuid', nullable: true })
+  aprobado_por_id: string | null;
+
+  @Column({ type: 'timestamptz', nullable: true })
+  aprobado_at: Date | null;
+
+  @Column({ type: 'uuid', nullable: true })
+  regla_aprobacion_id: string | null;
+
   @Column({
     type: 'varchar',
     length: 30,

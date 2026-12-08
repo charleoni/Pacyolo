@@ -9,6 +9,20 @@
 
 ---
 
+## 🎯 SPRINT 18: Abastecimiento Integral, Programador de Pagos, Tesorería & Gestión Unificada de Pasivos `[COMPLETADO — 2026-12-08]`
+- **Objetivo del Sprint:** Consolidar el ciclo completo de Abastecimiento y Manejo Integral de Pasivos (`Compras → Inventarios → CxP → Programador de Pagos / Tesorería → Impuestos → Centro de Pasivos & Obligaciones Financieras`) sin datos quemados: todas las entidades maestras/reglas parametrizables desde CRUD con protección referencial (`en_uso`), integridad contable LIFO (Pilar 5) y trazabilidad fiscal.
+
+### 📋 Desglose de Micro-Tareas Sprint 18 (Estimación: Bloques de ~2 Horas)
+
+| # | Bloque | Tarea / Entregable Técnico | Estimado | Estado | Fecha Realización |
+| :-: | :--- | :--- | :-: | :-: | :-: |
+| **18.1** | Saneamiento Crítico CxP ↔ Inventarios ↔ Compras | Corregir `obtenerResumenCartera` (`PAGADA_PARCIAL` + excluir `ANULADA`), unicidad de factura `(empresa_id, tercero_id, numero_factura_proveedor)`, anulación LIFO de causación CxP, `NotaCreditoCxp` + sincronización bidireccional desde `DEVOLUCION_PROVEEDOR` (con reversión proporcional de IVA/retenciones), pasivo puente `Recibido No Facturado` y bloqueo LIFO al cancelar `OC`. | 2h | `[X]` Completado | 2026-12-08 |
+| **18.2** | Catálogos CRUD, Gobernanza OC, 3-Way Match & Doc Soporte | Nuevos catálogos CRUD en `Parámetros` con `en_uso` y bloqueo de eliminación/inactivación (`tipos-pasivo-obligacion`, `reglas-aprobacion-compra`), aprobación por roles/montos sin umbrales quemados, cruce 3 vías (*Three-Way Match* OC ↔ Entrada ↔ Factura), compras multi-concepto, vista previa tributaria en vivo y Documento Soporte DIAN (`DS-XXXX`). | 2h | `[X]` Completado | 2026-12-08 |
+| **18.3** | Programador de Pagos, Recurrentes, Anticipos & ACH | Agenda unificada de vencimientos (CxP + Recurrentes + Impuestos + Nómina + Créditos), CRUD de pagos recurrentes (`tes_pagos_recurrentes`), simulador liquidez vs cartera, flujo de aprobación de lotes (`tes_programaciones_pago`), anticipos a proveedores (`133005`) y pronto pago (`421040`), ejecución masiva `EGR` y exportación ACH bancaria. | 2h | `[X]` Completado | 2026-12-08 |
+| **18.4** | Centro Integral de Pasivos & Obligaciones Financieras | CRUD de créditos/leasing (`fin_obligaciones_financieras` + cuotas) con tabla de amortización, causación de intereses (`5305`) y pago `EGR` con protección referencial; Tablero Unificado de Pasivos por edades vs liquidez disponible y Cuadre Auxiliar de Pasivos vs Balance (`21`/`22`/`23`/`24`/`25`). | 2h | `[X]` Completado | 2026-12-08 |
+
+---
+
 ## 🎯 SPRINT 17: Cumplimiento Tributario Integral, Auditoría Pre-Fiscal & Exógena DIAN (Res. 000162) `[COMPLETADO — 2026-12-08]`
 - **Objetivo del Sprint:** Elevar el módulo tributario, el motor de impuestos y los módulos fuente (Ventas, Compras, Inventarios, CxP, Tesorería, Terceros y Nómina) al estándar real requerido por la DIAN para liquidar impuestos sin errores (F300 IVA, F350 Retefuente, ICA/ReteICA, Renta F110) y generar Información Exógena válida para Prevalidador DIAN (Resolución 000162).
 
