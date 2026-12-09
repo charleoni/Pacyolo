@@ -11,6 +11,8 @@ import {
 } from '../../../shared/components/puc-lookup-modal.component';
 import { TerceroLookupModalComponent } from '../../../shared/components/tercero-lookup-modal.component';
 
+import { environment } from '../../../../environments/environment';
+
 interface PartidaFormRow {
   cuenta_id: string;
   tercero_id: string;
@@ -348,7 +350,7 @@ export class DiferenciaCambioPanelComponent implements OnInit {
     const emp = this.authService.empresaActiva();
     if (!emp) return;
     this.http
-      .get<any[]>(`http://localhost:3000/api/v1/terceros?empresa_id=${emp.empresa_id}`)
+      .get<any[]>(`${environment.apiUrl}/terceros?empresa_id=${emp.empresa_id}`)
       .subscribe({ next: (res) => this.terceros.set(res || []) });
   }
 

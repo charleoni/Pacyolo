@@ -3,11 +3,13 @@ import { HttpClient } from '@angular/common/http';
 import { Observable } from 'rxjs';
 import { AuthService } from './auth.service';
 
+import { environment } from '../../../environments/environment';
+
 @Injectable({ providedIn: 'root' })
 export class AuditoriaEnterpriseService {
   private readonly http = inject(HttpClient);
   private readonly authService = inject(AuthService);
-  private readonly baseUrl = 'http://localhost:3000/api/v1/auditoria-enterprise';
+  private readonly baseUrl = `${environment.apiUrl}/auditoria-enterprise`;
 
   ejecutarYCertificar(fecha_corte?: string): Observable<any> {
     return this.http.post(`${this.baseUrl}/ejecutar`, fecha_corte ? { fecha_corte } : {});
@@ -42,6 +44,6 @@ export class AuditoriaEnterpriseService {
 
   listarCuentasPuc(): Observable<any[]> {
     const empresaId = this.authService.empresaActiva()?.empresa_id || '';
-    return this.http.get<any[]>(`http://localhost:3000/api/v1/puc/empresa/${empresaId}`);
+    return this.http.get<any[]>(`${environment.apiUrl}/puc/empresa/${empresaId}`);
   }
 }

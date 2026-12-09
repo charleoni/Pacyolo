@@ -2,7 +2,7 @@ import { Component, signal, computed, inject, effect } from '@angular/core';
 import { CommonModule } from '@angular/common';
 import { FormsModule, ReactiveFormsModule, FormBuilder, FormGroup, Validators } from '@angular/forms';
 import { HttpClient } from '@angular/common/http';
-import { RouterLink } from '@angular/router';
+import { RouterLink, ActivatedRoute } from '@angular/router';
 import { ActivosFijosService, ActivoFijoItem } from '../../../core/services/activos-fijos.service';
 import { ParametrosService, ParametroItem } from '../../../core/services/parametros.service';
 import { AuthService } from '../../../core/services/auth.service';
@@ -834,6 +834,7 @@ export class ActivosFijosAdminComponent {
   private readonly notificaciones = inject(NotificationService);
   private readonly fb = inject(FormBuilder);
   private readonly http = inject(HttpClient);
+  private readonly route = inject(ActivatedRoute);
 
   readonly Number = Number;
   vistaModulo = signal<'activos' | 'diferidos'>('activos');
@@ -1072,6 +1073,12 @@ export class ActivosFijosAdminComponent {
       if (emp?.empresa_id) {
         this.cargarActivos();
         this.cargarCatalogos();
+      }
+    });
+    this.route.queryParamMap.subscribe((q) => {
+      const tab = q.get('tab');
+      if (tab === 'diferidos' || tab === 'activos') {
+        this.vistaModulo.set(tab);
       }
     });
   }

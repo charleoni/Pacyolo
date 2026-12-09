@@ -2,6 +2,8 @@ import { Injectable, inject } from '@angular/core';
 import { HttpClient, HttpParams } from '@angular/common/http';
 import { Observable } from 'rxjs';
 
+import { environment } from '../../../environments/environment';
+
 export interface CuentaPorCobrarItem {
   id: string;
   tercero_id?: string;
@@ -56,7 +58,7 @@ export interface RecaudoCxcItem {
 })
 export class CxcService {
   private readonly http = inject(HttpClient);
-  private readonly apiUrl = 'http://localhost:3000/api/v1/cxc';
+  private readonly apiUrl = `${environment.apiUrl}/cxc`;
 
   listarCartera(search?: string, estado?: string): Observable<{
     items: CuentaPorCobrarItem[];

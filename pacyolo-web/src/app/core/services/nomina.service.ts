@@ -3,11 +3,13 @@ import { HttpClient, HttpParams } from '@angular/common/http';
 import { Observable } from 'rxjs';
 import { AuthService } from './auth.service';
 
+import { environment } from '../../../environments/environment';
+
 @Injectable({ providedIn: 'root' })
 export class NominaService {
   private readonly http = inject(HttpClient);
   private readonly authService = inject(AuthService);
-  private readonly apiUrl = 'http://localhost:3000/api/v1/nomina';
+  private readonly apiUrl = `${environment.apiUrl}/nomina`;
 
   private getEmpresaId(): string {
     return this.authService.empresaActiva()?.empresa_id || '';

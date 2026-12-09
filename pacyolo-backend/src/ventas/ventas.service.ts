@@ -5,6 +5,7 @@ import {
   Optional,
 } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
+import { createHash } from 'crypto';
 import { Repository, DataSource, Like } from 'typeorm';
 import {
   FacturaVenta,
@@ -22,6 +23,10 @@ import {
 import { PosCuentaEspera } from './entities/pos-cuenta-espera.entity.js';
 import { ResolucionDian } from './entities/resolucion-dian.entity.js';
 import { DocumentoComercialB2B, DocumentoComercialB2BLinea } from './entities/documento-b2b.entity.js';
+import {
+  NotaDebitoVenta,
+  EstadoNotaDebitoVenta,
+} from './entities/nota-debito-venta.entity.js';
 import { Empresa } from '../empresas/entities/empresa.entity.js';
 import { Articulo, TipoArticulo } from '../inventarios/entities/articulo.entity.js';
 import { SaldoBodega } from '../inventarios/entities/saldo-bodega.entity.js';
@@ -44,6 +49,7 @@ import {
   CreateResolucionDianDto,
   CreateDocumentoB2BDto,
   ConvertirDocumentoB2BDto,
+  CreateNotaDebitoDto,
 } from './dto/ventas.dto.js';
 import {
   calcularCufeDianUbl,
@@ -105,6 +111,9 @@ export class VentasService {
     @Optional()
     @InjectRepository(Empresa)
     private readonly empresaRepo?: Repository<Empresa>,
+    @Optional()
+    @InjectRepository(NotaDebitoVenta)
+    private readonly ndRepo?: Repository<NotaDebitoVenta>,
   ) {}
 
   async listarFacturas(empresaId: string, search?: string): Promise<FacturaVenta[]> {
@@ -2518,5 +2527,245 @@ export class VentasService {
       .catch(() => null);
 
     return guardado;
+  }
+
+  // ============================================================================
+  // NOTAS DÉBITO DE VENTAS (ND-XXXX — Incremento Cartera CxC / Intereses / Mayor Valor)
+  // ============================================================================
+
+  async listarNotasDebito(empresaId: string): Promise<NotaDebitoVenta[]> {
+    if (!this.ndRepo) return [];
+    return await this.ndRepo.find({
+      where: { empresa_id: empresaId },
+      relations: { cliente: true, factura: true, cuenta_ingreso: true, asiento: true },
+      order: { created_at: 'DESC' },
+    });
+  }
+
+  async emitirNotaDebito(
+    empresaId: string,
+    dto: CreateNotaDebitoDto,
+    usuario?: any,
+  ): Promise<NotaDebitoVenta> {
+    if (!this.ndRepo) throw new BadRequestException('Repositorio de Notas Débito no disponible.');
+
+    const cliente = await this.terceroRepo.findOne({ where: { id: dto.cliente_id, empresa_id: empresaId } });
+    if (!cliente) throw new NotFoundException('Cliente no encontrado.');
+
+    const ctaIngreso = await this.pucRepo.findOne({
+      where: { id: dto.cuenta_ingreso_id, empresa_id: empresaId, permite_movimiento: true },
+    });
+    if (!ctaIngreso) {
+      throw new BadRequestException('La cuenta de ingreso para la Nota Débito debe ser auxiliar válida.');
+    }
+
+    let factura: FacturaVenta | null = null;
+    if (dto.factura_id) {
+      factura = await this.facturaRepo.findOne({ where: { id: dto.factura_id, empresa_id: empresaId } });
+      if (!factura) throw new NotFoundException('Factura de venta asociada no encontrada.');
+      if (factura.estado === EstadoFacturaVenta.ANULADA) {
+        throw new BadRequestException('No se puede emitir Nota Débito sobre una factura anulada.');
+      }
+    }
+
+    const subtotal = Number(Number(dto.subtotal).toFixed(2));
+    const pctIva = Number(dto.porcentaje_iva || 0);
+    const totalIva = Number(((subtotal * pctIva) / 100).toFixed(2));
+    const totalNd = Number((subtotal + totalIva).toFixed(2));
+
+    let ctaIva: PucCuenta | null = null;
+    if (totalIva > 0) {
+      ctaIva = dto.cuenta_iva_id
+        ? await this.pucRepo.findOne({ where: { id: dto.cuenta_iva_id, empresa_id: empresaId, permite_movimiento: true } })
+        : await this.pucRepo.findOne({
+            where: { empresa_id: empresaId, codigo: Like('2408%'), permite_movimiento: true },
+            order: { codigo: 'ASC' },
+          });
+      if (!ctaIva) {
+        throw new BadRequestException('Se liquidó IVA en la Nota Débito pero no se encontró cuenta auxiliar 2408.');
+      }
+    }
+
+    const ctaCxc = await this.pucRepo.findOne({
+      where: { empresa_id: empresaId, codigo: Like('1305%'), permite_movimiento: true },
+      order: { codigo: 'ASC' },
+    });
+    if (!ctaCxc) {
+      throw new BadRequestException('No existe cuenta auxiliar de Clientes (1305%) para debitar la Nota Débito.');
+    }
+
+    const totalPrevias = await this.ndRepo.count({ where: { empresa_id: empresaId } });
+    const consecutivo = `ND-${String(totalPrevias + 1).padStart(4, '0')}`;
+
+    const lineasAsiento: any[] = [
+      {
+        cuenta_id: ctaCxc.id,
+        tercero_id: cliente.id,
+        debito: totalNd,
+        credito: 0,
+        glosa_detalle: `${consecutivo} ${dto.concepto} - ${cliente.razon_social || cliente.nombre_completo}`,
+        documento_referencia: consecutivo,
+      },
+      {
+        cuenta_id: ctaIngreso.id,
+        tercero_id: ctaIngreso.exige_tercero ? cliente.id : undefined,
+        debito: 0,
+        credito: subtotal,
+        glosa_detalle: `Ingreso Nota Débito ${consecutivo}: ${dto.observaciones}`,
+        documento_referencia: consecutivo,
+      },
+    ];
+    if (totalIva > 0 && ctaIva) {
+      lineasAsiento.push({
+        cuenta_id: ctaIva.id,
+        tercero_id: ctaIva.exige_tercero ? cliente.id : undefined,
+        debito: 0,
+        credito: totalIva,
+        base_impuesto: subtotal,
+        glosa_detalle: `IVA generado ${pctIva}% sobre ${consecutivo}`,
+        documento_referencia: consecutivo,
+      });
+    }
+
+    const asiento = await this.asientosService.create({
+      empresa_id: empresaId,
+      tipo_comprobante: TipoComprobante.CAU,
+      fecha_contable: dto.fecha_emision,
+      glosa_general: `Nota Débito Ventas ${consecutivo} (${dto.concepto}) - ${dto.observaciones}`,
+      origen_sistema: 'VENTAS_NOTA_DEBITO',
+      origen_documento_tipo: 'NOTA_DEBITO_VENTA',
+      origen_documento_id: `${empresaId}_${consecutivo}`,
+      created_by: usuario?.id || usuario?.sub,
+      lineas: lineasAsiento,
+    });
+
+    // Actualizar CuentaPorCobrar vinculada o crear nueva CxC por ND
+    let cxc: CuentaPorCobrar | null = null;
+    if (factura) {
+      cxc = await this.cxcRepo.findOne({
+        where: { empresa_id: empresaId, numero_factura: factura.consecutivo, tercero_id: cliente.id },
+      });
+    }
+    if (cxc && cxc.estado !== EstadoCuentaPorCobrar.ANULADA) {
+      cxc.total_factura = Number((Number(cxc.total_factura) + totalNd).toFixed(2));
+      cxc.saldo_pendiente = Number((Number(cxc.saldo_pendiente) + totalNd).toFixed(2));
+      if (cxc.estado === EstadoCuentaPorCobrar.COBRADA_TOTAL) {
+        cxc.estado = EstadoCuentaPorCobrar.COBRADA_PARCIAL;
+      }
+      await this.cxcRepo.save(cxc);
+    } else {
+      cxc = await this.cxcRepo.save(
+        this.cxcRepo.create({
+          empresa_id: empresaId,
+          tercero_id: cliente.id,
+          asiento_id: asiento.id,
+          cuenta_activo_id: ctaCxc.id,
+          numero_factura: consecutivo,
+          fecha_emision: dto.fecha_emision,
+          fecha_vencimiento: dto.fecha_emision,
+          subtotal,
+          total_impuestos: totalIva,
+          total_retenciones: 0,
+          total_factura: totalNd,
+          saldo_pendiente: totalNd,
+          estado: EstadoCuentaPorCobrar.PENDIENTE,
+        }),
+      );
+    }
+
+    const cude = createHash('sha384')
+      .update(`${empresaId}|${consecutivo}|${dto.fecha_emision}|${totalNd}|${cliente.numero_identificacion}`)
+      .digest('hex');
+
+    const nd = this.ndRepo.create({
+      empresa_id: empresaId,
+      consecutivo,
+      factura_id: factura?.id || null,
+      cliente_id: cliente.id,
+      fecha_emision: dto.fecha_emision,
+      concepto: dto.concepto,
+      observaciones: dto.observaciones.trim(),
+      subtotal,
+      porcentaje_iva: pctIva,
+      total_iva: totalIva,
+      total_nd: totalNd,
+      cude,
+      cuenta_ingreso_id: ctaIngreso.id,
+      cuenta_iva_id: ctaIva?.id || null,
+      asiento_id: asiento.id,
+      cxc_id: cxc.id,
+      estado: EstadoNotaDebitoVenta.EMITIDA,
+      creado_por: usuario?.email || 'SISTEMA',
+    });
+
+    const guardada = await this.ndRepo.save(nd);
+    await this.auditoriaService
+      .registrarLog({
+        empresa_id: empresaId,
+        usuario_id: usuario?.id,
+        usuario_email: usuario?.email || 'sistema',
+        accion: 'EMITIR_NOTA_DEBITO_VENTA',
+        modulo: 'VENTAS',
+        entidad_id: guardada.id,
+        datos_nuevos: { consecutivo, total_nd: totalNd, cude, cxc_id: cxc.id },
+      })
+      .catch(() => null);
+
+    return guardada;
+  }
+
+  async anularNotaDebito(
+    empresaId: string,
+    id: string,
+    motivo: string,
+    usuario?: any,
+  ): Promise<NotaDebitoVenta> {
+    if (!this.ndRepo) throw new BadRequestException('Repositorio de Notas Débito no disponible.');
+    const nd = await this.ndRepo.findOne({ where: { id, empresa_id: empresaId } });
+    if (!nd) throw new NotFoundException('Nota Débito no encontrada.');
+    if (nd.estado === EstadoNotaDebitoVenta.ANULADA) {
+      throw new BadRequestException('La Nota Débito ya está anulada.');
+    }
+
+    if (nd.cxc_id) {
+      const cxc = await this.cxcRepo.findOne({ where: { id: nd.cxc_id, empresa_id: empresaId } });
+      if (cxc && cxc.estado !== EstadoCuentaPorCobrar.ANULADA) {
+        if (Number(cxc.saldo_pendiente) + 0.01 < Number(nd.total_nd)) {
+          throw new BadRequestException(
+            'Regla LIFO: no se puede anular la Nota Débito porque su saldo en cartera ya fue recaudado total o parcialmente.',
+          );
+        }
+        cxc.saldo_pendiente = Number(Math.max(0, Number(cxc.saldo_pendiente) - Number(nd.total_nd)).toFixed(2));
+        cxc.total_factura = Number(Math.max(0, Number(cxc.total_factura) - Number(nd.total_nd)).toFixed(2));
+        if (cxc.numero_factura === nd.consecutivo && cxc.saldo_pendiente <= 0) {
+          cxc.estado = EstadoCuentaPorCobrar.ANULADA;
+        } else if (cxc.saldo_pendiente <= 0 && cxc.total_factura > 0) {
+          cxc.estado = EstadoCuentaPorCobrar.COBRADA_TOTAL;
+        }
+        await this.cxcRepo.save(cxc);
+      }
+    }
+
+    if (nd.asiento_id) {
+      await this.asientosService.anular(nd.asiento_id, motivo, usuario?.id || usuario?.sub, true);
+    }
+
+    nd.estado = EstadoNotaDebitoVenta.ANULADA;
+    nd.observaciones = `${nd.observaciones} [ANULADA: ${motivo}]`;
+    const guardada = await this.ndRepo.save(nd);
+
+    await this.auditoriaService
+      .registrarLog({
+        empresa_id: empresaId,
+        usuario_id: usuario?.id,
+        usuario_email: usuario?.email || 'sistema',
+        accion: 'ANULAR_NOTA_DEBITO_VENTA',
+        modulo: 'VENTAS',
+        entidad_id: nd.id,
+        datos_nuevos: { consecutivo: nd.consecutivo, motivo },
+      })
+      .catch(() => null);
+
+    return guardada;
   }
 }

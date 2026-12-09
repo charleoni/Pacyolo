@@ -18,6 +18,7 @@ import { RolesGuard } from '../auth/roles.guard.js';
 import { Roles } from '../auth/decorators/roles.decorator.js';
 import { RolUsuario } from '../usuarios/enums/rol-usuario.enum.js';
 import { AsientosRecurrentesService } from './asientos-recurrentes.service.js';
+import { AutoSchedulerService } from './auto-scheduler.service.js';
 import {
   CreateAsientoRecurrenteDto,
   UpdateAsientoRecurrenteDto,
@@ -29,7 +30,10 @@ import {
 @UseGuards(AuthGuard('jwt'), RolesGuard)
 @Controller('asientos/recurrentes')
 export class AsientosRecurrentesController {
-  constructor(private readonly recurrentesService: AsientosRecurrentesService) {}
+  constructor(
+    private readonly recurrentesService: AsientosRecurrentesService,
+    private readonly autoScheduler: AutoSchedulerService,
+  ) {}
 
   private resolverEmpresaId(req: any, empresaIdQuery?: string): string {
     const empresaId = empresaIdQuery || req.headers['x-empresa-id'] || req.user?.empresa_activa_id;
@@ -104,6 +108,13 @@ export class AsientosRecurrentesController {
       dto?.fecha_contable,
       req.user,
     );
+  }
+
+  @Post('cron-global')
+  @Roles(RolUsuario.SUPER_ADMIN)
+  @ApiOperation({ summary: 'Ejecutar barrido global de plantillas recurrentes vencidas en todas las empresas' })
+  async cronGlobal(@Body('fecha_corte') fechaCorte?: string) {
+    return await this.autoScheduler.ejecutarCicloTodasEmpresas(fechaCorte);
   }
 
   @Post(':id/ejecutar')

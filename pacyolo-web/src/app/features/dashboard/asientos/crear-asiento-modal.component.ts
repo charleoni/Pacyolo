@@ -10,6 +10,8 @@ import { forkJoin } from 'rxjs';
 import { PucLookupModalComponent } from '../../../shared/components/puc-lookup-modal.component';
 import { TerceroLookupModalComponent } from '../../../shared/components/tercero-lookup-modal.component';
 
+import { environment } from '../../../../environments/environment';
+
 interface CuentaAuxiliar {
   id: string;
   codigo: string;
@@ -562,7 +564,7 @@ export class CrearAsientoModalComponent implements OnInit {
     if (!emp) return;
 
     this.http
-      .get<CuentaAuxiliar[]>(`http://localhost:3000/api/v1/puc?empresa_id=${emp.empresa_id}`)
+      .get<CuentaAuxiliar[]>(`${environment.apiUrl}/puc?empresa_id=${emp.empresa_id}`)
       .subscribe({
         next: (cuentas) => {
           // Filtrar únicamente cuentas auxiliares que permiten movimiento
@@ -578,7 +580,7 @@ export class CrearAsientoModalComponent implements OnInit {
     if (!emp) return;
 
     this.http
-      .get<TerceroItem[]>(`http://localhost:3000/api/v1/terceros?empresa_id=${emp.empresa_id}`)
+      .get<TerceroItem[]>(`${environment.apiUrl}/terceros?empresa_id=${emp.empresa_id}`)
       .subscribe({
         next: (t) => this.terceros.set(t),
         error: (err) => console.error('Error cargando terceros:', err),
@@ -672,7 +674,7 @@ export class CrearAsientoModalComponent implements OnInit {
       })),
     };
 
-    this.http.post('http://localhost:3000/api/v1/asientos', payload).subscribe({
+    this.http.post(`${environment.apiUrl}/asientos`, payload).subscribe({
       next: () => {
         this.guardando.set(false);
         this.guardadoExitoso.emit();

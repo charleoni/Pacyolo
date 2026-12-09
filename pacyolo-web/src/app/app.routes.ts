@@ -2,26 +2,6 @@ import { Routes } from '@angular/router';
 import { authGuard } from './core/guards/auth.guard';
 import { LoginComponent } from './features/auth/login/login.component';
 import { DashboardLayoutComponent } from './features/dashboard/dashboard-layout.component';
-import { ResumenComponent } from './features/dashboard/resumen/resumen.component';
-import { PucExplorerComponent } from './features/dashboard/puc/puc-explorer.component';
-import { LibroDiarioComponent } from './features/dashboard/asientos/libro-diario.component';
-import { BorradoresComponent } from './features/dashboard/borradores/borradores.component';
-import { UsuariosAdminComponent } from './features/dashboard/usuarios/usuarios-admin.component';
-import { AuditoriaComponent } from './features/dashboard/auditoria/auditoria.component';
-import { TablasMaestrasComponent } from './features/dashboard/configuracion/tablas-maestras.component';
-import { TercerosAdminComponent } from './features/dashboard/terceros/terceros-admin.component';
-import { CxpAdminComponent } from './features/dashboard/cxp/cxp-admin.component';
-import { ArticulosAdminComponent } from './features/dashboard/inventarios/articulos-admin.component';
-import { ComprasAdminComponent } from './features/dashboard/compras/compras-admin.component';
-import { VentasAdminComponent } from './features/dashboard/ventas/ventas-admin.component';
-import { CxcAdminComponent } from './features/dashboard/cxc/cxc-admin.component';
-import { TesoreriaAdminComponent } from './features/dashboard/tesoreria/tesoreria-admin.component';
-import { CierresLibrosAdminComponent } from './features/dashboard/cierres/cierres-libros-admin.component';
-import { ActivosFijosAdminComponent } from './features/dashboard/activos-fijos/activos-fijos-admin.component';
-import { NominaAdminComponent } from './features/dashboard/nomina/nomina-admin.component';
-import { TributarioAdminComponent } from './features/dashboard/tributario/tributario-admin.component';
-import { AuditoriaEnterpriseAdminComponent } from './features/dashboard/auditoria-enterprise/auditoria-enterprise-admin.component';
-import { EmpresasAdminComponent } from './features/dashboard/empresas/empresas-admin.component';
 
 export const routes: Routes = [
   {
@@ -35,35 +15,43 @@ export const routes: Routes = [
     children: [
       {
         path: '',
-        component: ResumenComponent,
+        loadComponent: () =>
+          import('./features/dashboard/resumen/resumen.component').then((m) => m.ResumenComponent),
       },
       {
         path: 'puc',
-        component: PucExplorerComponent,
+        loadComponent: () =>
+          import('./features/dashboard/puc/puc-explorer.component').then((m) => m.PucExplorerComponent),
       },
       {
         path: 'terceros',
-        component: TercerosAdminComponent,
+        loadComponent: () =>
+          import('./features/dashboard/terceros/terceros-admin.component').then((m) => m.TercerosAdminComponent),
       },
       {
         path: 'ventas',
-        component: VentasAdminComponent,
+        loadComponent: () =>
+          import('./features/dashboard/ventas/ventas-admin.component').then((m) => m.VentasAdminComponent),
       },
       {
         path: 'cxc',
-        component: CxcAdminComponent,
+        loadComponent: () =>
+          import('./features/dashboard/cxc/cxc-admin.component').then((m) => m.CxcAdminComponent),
       },
       {
         path: 'tesoreria',
-        component: TesoreriaAdminComponent,
+        loadComponent: () =>
+          import('./features/dashboard/tesoreria/tesoreria-admin.component').then((m) => m.TesoreriaAdminComponent),
       },
       {
         path: 'cxp',
-        component: CxpAdminComponent,
+        loadComponent: () =>
+          import('./features/dashboard/cxp/cxp-admin.component').then((m) => m.CxpAdminComponent),
       },
       {
         path: 'inventarios/articulos',
-        component: ArticulosAdminComponent,
+        loadComponent: () =>
+          import('./features/dashboard/inventarios/articulos-admin.component').then((m) => m.ArticulosAdminComponent),
       },
       {
         path: 'inventarios',
@@ -77,7 +65,8 @@ export const routes: Routes = [
       },
       {
         path: 'compras/ordenes',
-        component: ComprasAdminComponent,
+        loadComponent: () =>
+          import('./features/dashboard/compras/compras-admin.component').then((m) => m.ComprasAdminComponent),
       },
       {
         path: 'compras',
@@ -86,47 +75,68 @@ export const routes: Routes = [
       },
       {
         path: 'asientos',
-        component: LibroDiarioComponent,
+        loadComponent: () =>
+          import('./features/dashboard/asientos/libro-diario.component').then((m) => m.LibroDiarioComponent),
       },
       {
         path: 'cierres',
-        component: CierresLibrosAdminComponent,
+        loadComponent: () =>
+          import('./features/dashboard/cierres/cierres-libros-admin.component').then(
+            (m) => m.CierresLibrosAdminComponent,
+          ),
       },
       {
         path: 'activos-fijos',
-        component: ActivosFijosAdminComponent,
+        loadComponent: () =>
+          import('./features/dashboard/activos-fijos/activos-fijos-admin.component').then(
+            (m) => m.ActivosFijosAdminComponent,
+          ),
       },
       {
         path: 'nomina',
-        component: NominaAdminComponent,
+        loadComponent: () =>
+          import('./features/dashboard/nomina/nomina-admin.component').then((m) => m.NominaAdminComponent),
       },
       {
         path: 'tributario',
-        component: TributarioAdminComponent,
+        loadComponent: () =>
+          import('./features/dashboard/tributario/tributario-admin.component').then(
+            (m) => m.TributarioAdminComponent,
+          ),
       },
       {
         path: 'borradores',
-        component: BorradoresComponent,
+        loadComponent: () =>
+          import('./features/dashboard/borradores/borradores.component').then((m) => m.BorradoresComponent),
       },
       {
         path: 'usuarios',
-        component: UsuariosAdminComponent,
+        loadComponent: () =>
+          import('./features/dashboard/usuarios/usuarios-admin.component').then((m) => m.UsuariosAdminComponent),
       },
       {
         path: 'empresas',
-        component: EmpresasAdminComponent,
+        loadComponent: () =>
+          import('./features/dashboard/empresas/empresas-admin.component').then((m) => m.EmpresasAdminComponent),
       },
       {
         path: 'auditoria',
-        component: AuditoriaComponent,
+        loadComponent: () =>
+          import('./features/dashboard/auditoria/auditoria.component').then((m) => m.AuditoriaComponent),
       },
       {
         path: 'auditoria-enterprise',
-        component: AuditoriaEnterpriseAdminComponent,
+        loadComponent: () =>
+          import('./features/dashboard/auditoria-enterprise/auditoria-enterprise-admin.component').then(
+            (m) => m.AuditoriaEnterpriseAdminComponent,
+          ),
       },
       {
         path: 'parametros',
-        component: TablasMaestrasComponent,
+        loadComponent: () =>
+          import('./features/dashboard/configuracion/tablas-maestras.component').then(
+            (m) => m.TablasMaestrasComponent,
+          ),
       },
       {
         path: 'parametros/maestras',

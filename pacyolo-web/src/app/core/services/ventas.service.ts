@@ -2,6 +2,8 @@ import { Injectable, inject } from '@angular/core';
 import { HttpClient, HttpParams } from '@angular/common/http';
 import { Observable } from 'rxjs';
 
+import { environment } from '../../../environments/environment';
+
 export interface FacturaVentaItem {
   id: string;
   consecutivo: string;
@@ -177,7 +179,7 @@ export interface CreateNotaCreditoDto {
 })
 export class VentasService {
   private readonly http = inject(HttpClient);
-  private readonly apiUrl = 'http://localhost:3000/api/v1/ventas';
+  private readonly apiUrl = `${environment.apiUrl}/ventas`;
 
   listarFacturas(search?: string): Observable<FacturaVentaItem[]> {
     let params = new HttpParams();
@@ -277,5 +279,17 @@ export class VentasService {
 
   anularDocumentoB2B(id: string, motivo: string): Observable<any> {
     return this.http.post<any>(`${this.apiUrl}/b2b/${id}/anular`, { motivo });
+  }
+
+  listarNotasDebito(): Observable<any[]> {
+    return this.http.get<any[]>(`${this.apiUrl}/notas-debito`);
+  }
+
+  emitirNotaDebito(dto: any): Observable<any> {
+    return this.http.post<any>(`${this.apiUrl}/notas-debito`, dto);
+  }
+
+  anularNotaDebito(id: string, motivo: string): Observable<any> {
+    return this.http.post<any>(`${this.apiUrl}/notas-debito/${id}/anular`, { motivo });
   }
 }

@@ -12,6 +12,8 @@ import { TerceroLookupModalComponent, TerceroItem } from '../../../shared/compon
 import { ArticuloLookupModalComponent, ArticuloLookupItem } from '../../../shared/components/articulo-lookup-modal.component';
 import { TablePaginationComponent } from '../../../shared/components/table-pagination.component';
 
+import { environment } from '../../../../environments/environment';
+
 @Component({
   selector: 'app-compras-admin',
   standalone: true,
@@ -1093,8 +1095,8 @@ export class ComprasAdminComponent implements OnInit {
   cargarDatos(): void {
     const emp = this.authService.empresaActiva();
     const provUrl = emp
-      ? `http://localhost:3000/api/v1/terceros?empresa_id=${emp.empresa_id}`
-      : 'http://localhost:3000/api/v1/terceros';
+      ? `${environment.apiUrl}/terceros?empresa_id=${emp.empresa_id}`
+      : `${environment.apiUrl}/terceros`;
 
     this.comprasService.listarOrdenes().subscribe((ords) => this.ordenes.set(ords));
     this.inventariosService.listarArticulos().subscribe((arts) => this.articulos.set(arts));

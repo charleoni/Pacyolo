@@ -14,6 +14,8 @@ import { ComprobanteImpresionModalComponent } from '../../../shared/components/c
 import { RecaudoMultiModalComponent } from './recaudo-multi-modal.component';
 import { exportarCsv } from '../../../core/utils/export.util';
 
+import { environment } from '../../../../environments/environment';
+
 @Component({
   selector: 'app-cxc-admin',
   standalone: true,
@@ -1127,10 +1129,10 @@ export class CxcAdminComponent implements OnInit {
   cargarCatalogos(): void {
     const emp = this.authService.empresaActiva();
     if (emp) {
-      this.http.get<TerceroItem[]>(`http://localhost:3000/api/v1/terceros?empresa_id=${emp.empresa_id}`).subscribe({
+      this.http.get<TerceroItem[]>(`${environment.apiUrl}/terceros?empresa_id=${emp.empresa_id}`).subscribe({
         next: (t) => this.clientesDisponibles.set(t || []),
       });
-      this.http.get<CuentaPucLookupItem[]>(`http://localhost:3000/api/v1/puc?empresa_id=${emp.empresa_id}`).subscribe({
+      this.http.get<CuentaPucLookupItem[]>(`${environment.apiUrl}/puc?empresa_id=${emp.empresa_id}`).subscribe({
         next: (c) => this.cuentasDisponibles.set(c || []),
       });
     }
@@ -1201,7 +1203,7 @@ export class CxcAdminComponent implements OnInit {
       this.notification.warning('Sin Comprobante', 'Este recaudo no tiene un comprobante contable directo asociado.');
       return;
     }
-    this.http.get(`http://localhost:3000/api/v1/asientos/${asientoId}`).subscribe({
+    this.http.get(`${environment.apiUrl}/asientos/${asientoId}`).subscribe({
       next: (asiento) => {
         this.asientoReciboParaImprimir.set(asiento);
         this.mostrarModalImprimirRecibo.set(true);

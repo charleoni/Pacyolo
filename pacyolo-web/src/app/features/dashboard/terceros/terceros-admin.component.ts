@@ -13,6 +13,8 @@ import {
 } from '../../../core/services/parametros.service';
 import { InventariosService } from '../../../core/services/inventarios.service';
 
+import { environment } from '../../../../environments/environment';
+
 export interface Tercero {
   id: string;
   tipo_persona: string;
@@ -1030,7 +1032,7 @@ export class TercerosAdminComponent implements OnInit {
     if (!emp) return;
 
     this.http
-      .get<Tercero[]>(`http://localhost:3000/api/v1/terceros?empresa_id=${emp.empresa_id}`)
+      .get<Tercero[]>(`${environment.apiUrl}/terceros?empresa_id=${emp.empresa_id}`)
       .subscribe({
         next: (data) => this.terceros.set(data),
         error: (err) => console.error('Error cargando terceros:', err),
@@ -1155,7 +1157,7 @@ export class TercerosAdminComponent implements OnInit {
       nombre_completo: this.formRapido.nombre_completo.trim(),
     };
 
-    this.http.post('http://localhost:3000/api/v1/terceros', payload).subscribe({
+    this.http.post(`${environment.apiUrl}/terceros`, payload).subscribe({
       next: () => {
         this.guardando.set(false);
         this.mostrarModalRapido.set(false);
@@ -1218,7 +1220,7 @@ export class TercerosAdminComponent implements OnInit {
     this.mostrarModalFicha.set(true);
 
     // Refrescar ficha exacta desde el backend por ID para garantizar datos al día
-    this.http.get<Tercero>(`http://localhost:3000/api/v1/terceros/${tercero.id}`).subscribe({
+    this.http.get<Tercero>(`${environment.apiUrl}/terceros/${tercero.id}`).subscribe({
       next: (fresco) => {
         if (fresco && this.fichaTercero?.id === fresco.id) {
           this.fichaTercero = JSON.parse(JSON.stringify(fresco));
@@ -1328,8 +1330,8 @@ export class TercerosAdminComponent implements OnInit {
     const payload = esEdit ? datosLimpios : { empresa_id: emp.empresa_id, ...datosLimpios };
 
     const peticion$ = esEdit
-      ? this.http.patch(`http://localhost:3000/api/v1/terceros/${this.fichaTercero.id}`, payload)
-      : this.http.post('http://localhost:3000/api/v1/terceros', payload);
+      ? this.http.patch(`${environment.apiUrl}/terceros/${this.fichaTercero.id}`, payload)
+      : this.http.post(`${environment.apiUrl}/terceros`, payload);
 
     peticion$.subscribe({
       next: () => {
@@ -1356,7 +1358,7 @@ export class TercerosAdminComponent implements OnInit {
 
     this.importandoRut.set(true);
     this.errorMsg.set(null);
-    this.http.post<any>('http://localhost:3000/api/v1/terceros/importar-rut-pdf', formData).subscribe({
+    this.http.post<any>(`${environment.apiUrl}/terceros/importar-rut-pdf`, formData).subscribe({
       next: (datos) => {
         this.importandoRut.set(false);
         this.aplicarDatosRut(datos);
@@ -1380,7 +1382,7 @@ export class TercerosAdminComponent implements OnInit {
     }
 
     this.importandoRut.set(true);
-    this.http.get<any>(`http://localhost:3000/api/v1/terceros/consultar-externo/${nit}`).subscribe({
+    this.http.get<any>(`${environment.apiUrl}/terceros/consultar-externo/${nit}`).subscribe({
       next: (datos) => {
         this.importandoRut.set(false);
         this.aplicarDatosRut(datos);

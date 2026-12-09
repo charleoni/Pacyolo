@@ -2,6 +2,8 @@ import { Injectable, inject } from '@angular/core';
 import { HttpClient, HttpParams } from '@angular/common/http';
 import { Observable } from 'rxjs';
 
+import { environment } from '../../../environments/environment';
+
 export interface ArticuloItem {
   id: string;
   empresa_id?: string;
@@ -262,7 +264,7 @@ export interface SaldoBodegaItem {
 })
 export class InventariosService {
   private readonly http = inject(HttpClient);
-  private readonly apiUrl = 'http://localhost:3000/api/v1/inventarios';
+  private readonly apiUrl = `${environment.apiUrl}/inventarios`;
 
   // Artículos
   listarArticulos(filtro?: { tipo?: string; busqueda?: string }): Observable<ArticuloItem[]> {

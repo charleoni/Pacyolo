@@ -10,6 +10,7 @@ import { AsientosService } from './asientos.service.js';
 import { AsientosController } from './asientos.controller.js';
 import { AsientosRecurrentesService } from './asientos-recurrentes.service.js';
 import { AsientosRecurrentesController } from './asientos-recurrentes.controller.js';
+import { AutoSchedulerService } from './auto-scheduler.service.js';
 import { CierresModule } from '../cierres/cierres.module.js';
 
 @Module({
@@ -24,7 +25,7 @@ import { CierresModule } from '../cierres/cierres.module.js';
     forwardRef(() => CierresModule),
   ],
   controllers: [AsientosRecurrentesController, AsientosController],
-  providers: [AsientosService, AsientosRecurrentesService],
-  exports: [AsientosService, AsientosRecurrentesService, TypeOrmModule],
+  providers: [AsientosService, AsientosRecurrentesService, AutoSchedulerService],
+  exports: [AsientosService, AsientosRecurrentesService, AutoSchedulerService, TypeOrmModule],
 })
 export class AsientosModule {}

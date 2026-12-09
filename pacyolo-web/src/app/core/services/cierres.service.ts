@@ -3,6 +3,8 @@ import { HttpClient, HttpParams } from '@angular/common/http';
 import { Observable } from 'rxjs';
 import { AuthService } from './auth.service';
 
+import { environment } from '../../../environments/environment';
+
 export type EstadoPeriodo = 'ABIERTO' | 'CERRADO_MENSUAL' | 'BLOQUEADO_AUDITORIA';
 
 export interface PeriodoResumenItem {
@@ -84,7 +86,7 @@ export interface CierreEjercicioItem {
 export class CierresService {
   private readonly http = inject(HttpClient);
   private readonly authService = inject(AuthService);
-  private readonly apiUrl = 'http://localhost:3000/api/v1';
+  private readonly apiUrl = environment.apiUrl;
 
   private getEmpresaId(): string {
     return this.authService.empresaActiva()?.empresa_id || '';

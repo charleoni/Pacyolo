@@ -15,6 +15,8 @@ import { TerceroLookupModalComponent } from '../../../shared/components/tercero-
 import { CuentaPucLookupItem } from '../../../shared/components/puc-lookup-modal.component';
 import { ProgramadorPagosComponent } from '../tesoreria/programador-pagos.component';
 
+import { environment } from '../../../../environments/environment';
+
 interface ProveedorItem {
   id: string;
   numero_identificacion: string;
@@ -2191,7 +2193,7 @@ export class CxpAdminComponent implements OnInit {
     if (cxp.asiento?.lineas && cxp.asiento.lineas.length > 0) {
       asignarDoc(cxp);
     } else {
-      this.http.get<CuentaPorPagarItem>(`http://localhost:3000/api/v1/cxp/${cxp.id}`).subscribe({
+      this.http.get<CuentaPorPagarItem>(`${environment.apiUrl}/cxp/${cxp.id}`).subscribe({
         next: (completa) => asignarDoc(completa),
         error: () => asignarDoc(cxp),
       });
@@ -2240,7 +2242,7 @@ export class CxpAdminComponent implements OnInit {
 
     // Facturas CxP
     this.http
-      .get<CuentaPorPagarItem[]>(`http://localhost:3000/api/v1/cxp?empresa_id=${emp.empresa_id}`)
+      .get<CuentaPorPagarItem[]>(`${environment.apiUrl}/cxp?empresa_id=${emp.empresa_id}`)
       .subscribe({
         next: (data) => this.facturas.set(data),
         error: (err) => console.error('Error cargando CxP:', err),
@@ -2248,7 +2250,7 @@ export class CxpAdminComponent implements OnInit {
 
     // Resumen Cartera
     this.http
-      .get<ResumenCartera>(`http://localhost:3000/api/v1/cxp/cartera/${emp.empresa_id}`)
+      .get<ResumenCartera>(`${environment.apiUrl}/cxp/cartera/${emp.empresa_id}`)
       .subscribe({
         next: (data) => this.cartera.set(data),
         error: (err) => console.error('Error cargando cartera:', err),
@@ -2256,7 +2258,7 @@ export class CxpAdminComponent implements OnInit {
 
     // Proveedores
     this.http
-      .get<any[]>(`http://localhost:3000/api/v1/terceros?empresa_id=${emp.empresa_id}`)
+      .get<any[]>(`${environment.apiUrl}/terceros?empresa_id=${emp.empresa_id}`)
       .subscribe({
         next: (data) => {
           this.proveedores.set(data);
@@ -2266,7 +2268,7 @@ export class CxpAdminComponent implements OnInit {
 
     // Conceptos Mapeo
     this.http
-      .get<ConceptoMapeo[]>(`http://localhost:3000/api/v1/mapeo-conceptos?empresa_id=${emp.empresa_id}`)
+      .get<ConceptoMapeo[]>(`${environment.apiUrl}/mapeo-conceptos?empresa_id=${emp.empresa_id}`)
       .subscribe({
         next: (data) => this.conceptos.set(data),
         error: (err) => console.error('Error cargando conceptos:', err),
@@ -2297,7 +2299,7 @@ export class CxpAdminComponent implements OnInit {
       error: () => {},
     });
     this.http
-      .get<CuentaPucLookupItem[]>(`http://localhost:3000/api/v1/puc/auxiliares?empresa_id=${emp.empresa_id}`)
+      .get<CuentaPucLookupItem[]>(`${environment.apiUrl}/puc/auxiliares?empresa_id=${emp.empresa_id}`)
       .subscribe({
         next: (pucs) => this.cuentasPucCompletas.set(pucs || []),
         error: () => {},
@@ -2308,7 +2310,7 @@ export class CxpAdminComponent implements OnInit {
     const emp = this.authService.empresaActiva();
     if (!emp) return;
     this.http
-      .get<any[]>(`http://localhost:3000/api/v1/cxp/notas-credito?empresa_id=${emp.empresa_id}`)
+      .get<any[]>(`${environment.apiUrl}/cxp/notas-credito?empresa_id=${emp.empresa_id}`)
       .subscribe({
         next: (ncs) => this.notasCreditoLista.set(ncs || []),
         error: () => {},
@@ -2437,7 +2439,7 @@ export class CxpAdminComponent implements OnInit {
     if (!emp) return;
 
     this.http
-      .post(`http://localhost:3000/api/v1/mapeo-conceptos/sembrar/${emp.empresa_id}`, {})
+      .post(`${environment.apiUrl}/mapeo-conceptos/sembrar/${emp.empresa_id}`, {})
       .subscribe({
         next: () => {
           this.notificationService.success('¡Catálogo estándar de conceptos operativos sembrado con éxito!');
@@ -2520,7 +2522,7 @@ export class CxpAdminComponent implements OnInit {
       return;
     }
     this.http
-      .post<any>('http://localhost:3000/api/v1/impuestos/calcular', {
+      .post<any>(`${environment.apiUrl}/impuestos/calcular`, {
         empresa_id: emp.empresa_id,
         tipo_operacion: 'COMPRA_GASTO',
         subtotal: Number(this.nuevaFactura.subtotal),
@@ -2572,7 +2574,7 @@ export class CxpAdminComponent implements OnInit {
       }));
     }
 
-    this.http.post('http://localhost:3000/api/v1/cxp/causar', payload).subscribe({
+    this.http.post(`${environment.apiUrl}/cxp/causar`, payload).subscribe({
       next: () => {
         this.guardando.set(false);
         this.mostrarModalCausar.set(false);
@@ -2605,7 +2607,7 @@ export class CxpAdminComponent implements OnInit {
       return;
     }
     this.http
-      .post<any>('http://localhost:3000/api/v1/cxp/notas-credito', {
+      .post<any>(`${environment.apiUrl}/cxp/notas-credito`, {
         empresa_id: emp.empresa_id,
         cuenta_por_pagar_id: cxp.id,
         fecha_nota: this.ncForm.fecha_nota,
@@ -2632,7 +2634,7 @@ export class CxpAdminComponent implements OnInit {
     });
     if (!motivo?.trim()) return;
     this.http
-      .post<any>(`http://localhost:3000/api/v1/cxp/${cxp.id}/anular`, {
+      .post<any>(`${environment.apiUrl}/cxp/${cxp.id}/anular`, {
         motivo: motivo.trim(),
       })
       .subscribe({
@@ -2686,7 +2688,7 @@ export class CxpAdminComponent implements OnInit {
       creado_por: user?.email,
     };
 
-    this.http.post('http://localhost:3000/api/v1/cxp/pagar', payload).subscribe({
+    this.http.post(`${environment.apiUrl}/cxp/pagar`, payload).subscribe({
       next: () => {
         this.guardando.set(false);
         this.facturaAPagar.set(null);
@@ -2702,7 +2704,7 @@ export class CxpAdminComponent implements OnInit {
 
   verHistorialPagos(cxp: CuentaPorPagarItem): void {
     this.facturaAPagar.set(cxp);
-    this.http.get<PagoHistorial[]>(`http://localhost:3000/api/v1/cxp/${cxp.id}/pagos`).subscribe({
+    this.http.get<PagoHistorial[]>(`${environment.apiUrl}/cxp/${cxp.id}/pagos`).subscribe({
       next: (data) => this.historialPagos.set(data),
       error: (err) => console.error('Error cargando historial de pagos:', err),
     });
@@ -2730,7 +2732,7 @@ export class CxpAdminComponent implements OnInit {
           usuario_email: user?.email,
         };
 
-        this.http.post(`http://localhost:3000/api/v1/cxp/pagos/${pago.id}/anular`, payload).subscribe({
+        this.http.post(`${environment.apiUrl}/cxp/pagos/${pago.id}/anular`, payload).subscribe({
           next: () => {
             this.guardando.set(false);
             this.notificationService.success(
@@ -2755,7 +2757,7 @@ export class CxpAdminComponent implements OnInit {
     const emp = this.authService.empresaActiva();
     if (!emp) return;
     this.http
-      .get<any[]>(`http://localhost:3000/api/v1/puc?empresa_id=${emp.empresa_id}`)
+      .get<any[]>(`${environment.apiUrl}/puc?empresa_id=${emp.empresa_id}`)
       .subscribe({
         next: (cuentas) => {
           const bancos = cuentas.filter(
@@ -2833,7 +2835,7 @@ export class CxpAdminComponent implements OnInit {
       exige_tercero: false,
     };
 
-    this.http.post<any>('http://localhost:3000/api/v1/puc', payload).subscribe({
+    this.http.post<any>(`${environment.apiUrl}/puc`, payload).subscribe({
       next: (cuentaCreada) => {
         this.guardandoBanco.set(false);
         this.mostrarModalCrearBanco.set(false);
@@ -2862,7 +2864,7 @@ export class CxpAdminComponent implements OnInit {
     if (!emp || !this.proveedorSeleccionadoEstado) return;
 
     this.http
-      .get<any>(`http://localhost:3000/api/v1/cxp/reportes/estado-cuenta/${this.proveedorSeleccionadoEstado}?empresa_id=${emp.empresa_id}`)
+      .get<any>(`${environment.apiUrl}/cxp/reportes/estado-cuenta/${this.proveedorSeleccionadoEstado}?empresa_id=${emp.empresa_id}`)
       .subscribe({
         next: (data) => this.datosEstadoCuenta.set(data),
         error: (err) => console.error('Error cargando estado de cuenta:', err),
@@ -2880,7 +2882,7 @@ export class CxpAdminComponent implements OnInit {
     const emp = this.authService.empresaActiva();
     if (!emp || !this.proveedorSeleccionadoExtracto) return;
 
-    let url = `http://localhost:3000/api/v1/cxp/reportes/extracto/${this.proveedorSeleccionadoExtracto}?empresa_id=${emp.empresa_id}`;
+    let url = `${environment.apiUrl}/cxp/reportes/extracto/${this.proveedorSeleccionadoExtracto}?empresa_id=${emp.empresa_id}`;
     if (this.extractoDesde) url += `&desde=${this.extractoDesde}`;
     if (this.extractoHasta) url += `&hasta=${this.extractoHasta}`;
 
@@ -2895,7 +2897,7 @@ export class CxpAdminComponent implements OnInit {
     if (!emp) return;
 
     this.http
-      .get<any>(`http://localhost:3000/api/v1/cxp/reportes/edades-cartera?empresa_id=${emp.empresa_id}`)
+      .get<any>(`${environment.apiUrl}/cxp/reportes/edades-cartera?empresa_id=${emp.empresa_id}`)
       .subscribe({
         next: (data) => this.datosEdades.set(data),
         error: (err) => console.error('Error cargando edades cartera:', err),

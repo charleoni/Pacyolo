@@ -25,6 +25,8 @@ import { CajasMayoresComponent } from './cajas-mayores.component';
 import { exportarCsv } from '../../../core/utils/export.util';
 import { imprimirElementoAislado } from '../../../core/utils/print.util';
 
+import { environment } from '../../../../environments/environment';
+
 @Component({
   selector: 'app-tesoreria-admin',
   standalone: true,
@@ -2138,14 +2140,14 @@ export class TesoreriaAdminComponent implements OnInit {
     const emp = this.authService.empresaActiva();
     const query = emp?.empresa_id ? `?empresa_id=${emp.empresa_id}` : '';
 
-    this.http.get<TerceroItem[]>(`http://localhost:3000/api/v1/terceros${query}`).subscribe({
+    this.http.get<TerceroItem[]>(`${environment.apiUrl}/terceros${query}`).subscribe({
       next: (t) => this.tercerosDisponibles.set(t || []),
     });
 
-    this.http.get<CuentaPucLookupItem[]>(`http://localhost:3000/api/v1/puc/auxiliares${query}`).subscribe({
+    this.http.get<CuentaPucLookupItem[]>(`${environment.apiUrl}/puc/auxiliares${query}`).subscribe({
       next: (cuentas) => this.cuentasPucDisponibles.set(cuentas || []),
       error: () => {
-        this.http.get<CuentaPucLookupItem[]>(`http://localhost:3000/api/v1/puc${query}`).subscribe({
+        this.http.get<CuentaPucLookupItem[]>(`${environment.apiUrl}/puc${query}`).subscribe({
           next: (cuentas) => this.cuentasPucDisponibles.set(cuentas || []),
         });
       }

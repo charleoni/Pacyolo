@@ -16,8 +16,11 @@ import { TablePaginationComponent } from '../../../shared/components/table-pagin
 import { PosCajaRapidaComponent } from './pos-caja-rapida.component';
 import { ResolucionesDianModalComponent } from './resoluciones-dian-modal.component';
 import { B2bPipelineComponent } from './b2b-pipeline.component';
+import { NotasDebitoPanelComponent } from './notas-debito-panel.component';
 import { exportarCsv } from '../../../core/utils/export.util';
 import { imprimirElementoAislado } from '../../../core/utils/print.util';
+
+import { environment } from '../../../../environments/environment';
 
 interface LineaVentaForm {
   articulo_id: string;
@@ -57,6 +60,7 @@ interface LineaNotaCreditoForm {
     PosCajaRapidaComponent,
     ResolucionesDianModalComponent,
     B2bPipelineComponent,
+    NotasDebitoPanelComponent,
   ],
   template: `
     <div class="space-y-6">
@@ -105,7 +109,7 @@ interface LineaNotaCreditoForm {
             class="px-4 py-2 rounded-xl text-xs font-semibold transition cursor-pointer flex items-center gap-2"
           >
             <span>📄</span>
-            <span>Notas Crédito (NIIF)</span>
+            <span>Notas Crédito / Débito</span>
           </button>
 
           <button
@@ -430,6 +434,8 @@ interface LineaNotaCreditoForm {
             </table>
           </div>
         </div>
+
+        <app-notas-debito-panel [facturas]="facturas()" (emitida)="cargarFacturas()" />
       }
 
       <!-- PESTAÑA 3: NUEVA VENTA / POS -->
@@ -1552,12 +1558,12 @@ export class VentasAdminComponent implements OnInit {
 
   ngOnInit(): void {
     const tabParam = this.route.snapshot.queryParamMap.get('tab');
-    if (tabParam && ['FACTURAS', 'NOTAS_CREDITO', 'NUEVA_VENTA', 'POS', 'INFORMES'].includes(tabParam)) {
+    if (tabParam && ['FACTURAS', 'NOTAS_CREDITO', 'NUEVA_VENTA', 'POS', 'B2B', 'INFORMES'].includes(tabParam)) {
       this.pestanaActiva.set(tabParam as any);
     }
     this.route.queryParamMap.subscribe((q) => {
       const t = q.get('tab');
-      if (t && ['FACTURAS', 'NOTAS_CREDITO', 'NUEVA_VENTA', 'POS', 'INFORMES'].includes(t)) {
+      if (t && ['FACTURAS', 'NOTAS_CREDITO', 'NUEVA_VENTA', 'POS', 'B2B', 'INFORMES'].includes(t)) {
         this.cambiarPestana(t as any);
       }
     });
@@ -1643,7 +1649,7 @@ export class VentasAdminComponent implements OnInit {
   cargarCatalogos(): void {
     const emp = this.authService.empresaActiva();
     if (emp) {
-      this.http.get<TerceroItem[]>(`http://localhost:3000/api/v1/terceros?empresa_id=${emp.empresa_id}`).subscribe({
+      this.http.get<TerceroItem[]>(`${environment.apiUrl}/terceros?empresa_id=${emp.empresa_id}`).subscribe({
         next: (t) => this.tercerosDisponibles.set(t || []),
       });
     }
@@ -1656,7 +1662,7 @@ export class VentasAdminComponent implements OnInit {
       error: () => this.articulosPos.set([]),
     });
 
-    this.http.get<any[]>('http://localhost:3000/api/v1/parametros/bodegas').subscribe({
+    this.http.get<any[]>(`${environment.apiUrl}/parametros/bodegas`).subscribe({
       next: (b) => {
         this.bodegas.set(b || []);
         if (b && b.length > 0 && !this.bodegaPredeterminadaId) {
@@ -1665,7 +1671,7 @@ export class VentasAdminComponent implements OnInit {
       },
     });
 
-    this.http.get<CuentaPucLookupItem[]>('http://localhost:3000/api/v1/puc?permite_movimiento=true').subscribe({
+    this.http.get<CuentaPucLookupItem[]>(`${environment.apiUrl}/puc?permite_movimiento=true`).subscribe({
       next: (puc) => this.cuentasPuc.set(puc || []),
     });
 

@@ -5,6 +5,8 @@ import { HttpClient } from '@angular/common/http';
 import { AuthService } from '../../../core/services/auth.service';
 import { NotificationService } from '../../../core/services/notification.service';
 
+import { environment } from '../../../../environments/environment';
+
 interface MiembroEmpresa {
   id: string;
   usuario_id: string;
@@ -178,7 +180,7 @@ export class UsuariosAdminComponent implements OnInit {
     if (!emp) return;
 
     this.http
-      .get<MiembroEmpresa[]>(`http://localhost:3000/api/v1/usuarios/empresa/${emp.empresa_id}`)
+      .get<MiembroEmpresa[]>(`${environment.apiUrl}/usuarios/empresa/${emp.empresa_id}`)
       .subscribe({
         next: (data) => this.miembros.set(data),
         error: (err) => console.error('Error cargando equipo:', err),
@@ -191,7 +193,7 @@ export class UsuariosAdminComponent implements OnInit {
 
     const nuevoRol = (event.target as HTMLSelectElement).value;
     this.http
-      .patch(`http://localhost:3000/api/v1/usuarios/${usuarioId}/empresa/${emp.empresa_id}/rol`, {
+      .patch(`${environment.apiUrl}/usuarios/${usuarioId}/empresa/${emp.empresa_id}/rol`, {
         rol: nuevoRol,
       })
       .subscribe({
@@ -216,7 +218,7 @@ export class UsuariosAdminComponent implements OnInit {
     if (!confirmado) return;
 
     this.http
-      .delete(`http://localhost:3000/api/v1/usuarios/${usuarioId}/empresa/${emp.empresa_id}`)
+      .delete(`${environment.apiUrl}/usuarios/${usuarioId}/empresa/${emp.empresa_id}`)
       .subscribe({
         next: () => {
           this.notificationService.warning('Acceso de usuario revocado.');
@@ -231,7 +233,7 @@ export class UsuariosAdminComponent implements OnInit {
     if (!emp) return;
 
     this.http
-      .post('http://localhost:3000/api/v1/usuarios', {
+      .post(`${environment.apiUrl}/usuarios`, {
         ...this.nuevoUsuario,
         empresa_id: emp.empresa_id,
       })

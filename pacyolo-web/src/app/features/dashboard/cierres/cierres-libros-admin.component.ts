@@ -18,6 +18,8 @@ import { PresupuestosPanelComponent } from './presupuestos-panel.component';
 import { imprimirElementoAislado } from '../../../core/utils/print.util';
 import { exportarCsv } from '../../../core/utils/export.util';
 
+import { environment } from '../../../../environments/environment';
+
 @Component({
   selector: 'app-cierres-libros-admin',
   standalone: true,
@@ -1314,7 +1316,7 @@ export class CierresLibrosAdminComponent implements OnInit {
   cargarCatalogoPuc(): void {
     const empId = this.authService.empresaActiva()?.empresa_id;
     const query = empId ? `?empresa_id=${empId}` : '';
-    this.http.get<CuentaPucLookupItem[]>(`http://localhost:3000/api/v1/puc${query}`).subscribe({
+    this.http.get<CuentaPucLookupItem[]>(`${environment.apiUrl}/puc${query}`).subscribe({
       next: (cuentas) => this.cuentasPucDisponibles.set(cuentas || []),
     });
   }

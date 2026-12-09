@@ -2,7 +2,7 @@ import { Component, OnInit, effect, signal, inject } from '@angular/core';
 import { CommonModule } from '@angular/common';
 import { FormsModule } from '@angular/forms';
 import { HttpClient } from '@angular/common/http';
-import { RouterLink } from '@angular/router';
+import { RouterLink, ActivatedRoute } from '@angular/router';
 import { TributarioService } from '../../../core/services/tributario.service';
 import { AuthService } from '../../../core/services/auth.service';
 import { NotificationService } from '../../../core/services/notification.service';
@@ -764,6 +764,7 @@ export class TributarioAdminComponent implements OnInit {
   public readonly authService = inject(AuthService);
   private readonly notificaciones = inject(NotificationService);
   private readonly http = inject(HttpClient);
+  private readonly route = inject(ActivatedRoute);
 
   readonly Number = Number;
   readonly isArray = Array.isArray;
@@ -849,6 +850,12 @@ export class TributarioAdminComponent implements OnInit {
   }
 
   ngOnInit(): void {
+    this.route.queryParamMap.subscribe((q) => {
+      const tab = q.get('tab');
+      if (tab && ['pre_auditoria', 'declaraciones', 'rst', 'exogena', 'mapeos', 'certificados'].includes(tab)) {
+        this.pestana.set(tab as any);
+      }
+    });
     this.cargarDatos();
     this.cargarCatalogos();
   }

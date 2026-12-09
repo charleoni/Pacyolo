@@ -18,6 +18,7 @@ import {
   CreateResolucionDianDto,
   CreateDocumentoB2BDto,
   ConvertirDocumentoB2BDto,
+  CreateNotaDebitoDto,
 } from './dto/ventas.dto.js';
 import { JwtAuthGuard } from '../auth/jwt-auth.guard.js';
 import { RolesGuard } from '../auth/roles.guard.js';
@@ -149,6 +150,30 @@ export class VentasController {
   async anularDocumentoB2B(@Request() req: any, @Param('id') id: string, @Body('motivo') motivo?: string) {
     const empresaId = req.headers['x-empresa-id'] || req.user?.empresa_activa_id;
     return await this.ventasService.anularDocumentoB2B(empresaId, id, motivo || 'Anulación B2B', req.user);
+  }
+
+  @Get('notas-debito')
+  async listarNotasDebito(@Request() req: any) {
+    const empresaId = req.headers['x-empresa-id'] || req.user?.empresa_activa_id;
+    return await this.ventasService.listarNotasDebito(empresaId);
+  }
+
+  @Post('notas-debito')
+  @Roles(RolUsuario.SUPER_ADMIN, RolUsuario.ADMIN_EMPRESA, RolUsuario.CONTADOR_LIDER, RolUsuario.AUXILIAR_CONTABLE)
+  async emitirNotaDebito(@Request() req: any, @Body() dto: CreateNotaDebitoDto) {
+    const empresaId = req.headers['x-empresa-id'] || req.user?.empresa_activa_id;
+    return await this.ventasService.emitirNotaDebito(empresaId, dto, req.user);
+  }
+
+  @Post('notas-debito/:id/anular')
+  @Roles(RolUsuario.SUPER_ADMIN, RolUsuario.ADMIN_EMPRESA, RolUsuario.CONTADOR_LIDER)
+  async anularNotaDebito(
+    @Request() req: any,
+    @Param('id') id: string,
+    @Body('motivo') motivo?: string,
+  ) {
+    const empresaId = req.headers['x-empresa-id'] || req.user?.empresa_activa_id;
+    return await this.ventasService.anularNotaDebito(empresaId, id, motivo || 'Anulación Nota Débito', req.user);
   }
 
   @Get(':id/xml-ubl')

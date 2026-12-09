@@ -16,6 +16,9 @@ import { PucService } from '../puc/puc.service.js';
 import { ImpuestosService } from '../impuestos/impuestos.service.js';
 import { MapeoService } from '../mapeo/mapeo.service.js';
 import { AuditoriaService } from '../auditoria/auditoria.service.js';
+import { ExogenaCertificadosService } from '../tributario/exogena-certificados.service.js';
+import { DeclaracionesService } from '../tributario/declaraciones.service.js';
+import { NominaService } from '../nomina/nomina.service.js';
 
 @Injectable()
 export class EmpresasService {
@@ -85,6 +88,33 @@ export class EmpresasService {
 
       const mapeoService = this.moduleRef.get(MapeoService, { strict: false });
       if (mapeoService) await mapeoService.sembrarPlantillasEstandar(empresaId);
+
+      const nominaService = this.moduleRef.get(NominaService, { strict: false });
+      if (nominaService?.obtenerParametros && nominaService?.guardarParametros) {
+        const anioActual = new Date().getFullYear();
+        const def = await nominaService.obtenerParametros(empresaId, anioActual);
+        if (!def.id) {
+          await nominaService.guardarParametros({
+            empresa_id: empresaId,
+            anio: anioActual,
+            smmlv: Number(def.smmlv),
+            auxilio_transporte: Number(def.auxilio_transporte),
+            uvt: Number(def.uvt),
+            aplica_exoneracion_art_114_1: def.aplica_exoneracion_art_114_1,
+            horas_mensuales_jornada: Number(def.horas_mensuales_jornada),
+            porcentaje_limite_no_salarial: Number(def.porcentaje_limite_no_salarial),
+            tope_ibc_smmlv: Number(def.tope_ibc_smmlv),
+          });
+        }
+      }
+
+      const exogenaService = this.moduleRef.get(ExogenaCertificadosService, { strict: false });
+      if (exogenaService) await exogenaService.sembrarMapeosEstandar(empresaId);
+
+      const declaracionesService = this.moduleRef.get(DeclaracionesService, { strict: false });
+      if (declaracionesService?.sembrarTarifasRst) {
+        await declaracionesService.sembrarTarifasRst(empresaId);
+      }
     } catch (err: any) {
       this.logger.warn(`Bootstrap automático parcial para empresa ${empresaId}: ${err?.message}`);
     }

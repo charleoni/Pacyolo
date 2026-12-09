@@ -14,6 +14,7 @@ import {
 import { Type } from 'class-transformer';
 import { TipoFacturaVenta, CondicionPagoVenta } from '../entities/factura-venta.entity.js';
 import { MotivoNotaCredito, TipoReembolsoNotaCredito } from '../entities/nota-credito-venta.entity.js';
+import { ConceptoNotaDebitoVenta } from '../entities/nota-debito-venta.entity.js';
 
 export class PagoMixtoDto {
   @IsString()
@@ -454,4 +455,41 @@ export class ConvertirDocumentoB2BDto {
   @IsUUID()
   @IsOptional()
   cuenta_recaudo_id?: string;
+}
+
+export class CreateNotaDebitoDto {
+  @IsUUID()
+  @IsOptional()
+  factura_id?: string;
+
+  @IsUUID()
+  cliente_id: string;
+
+  @IsString()
+  fecha_emision: string;
+
+  @IsEnum(ConceptoNotaDebitoVenta)
+  concepto: ConceptoNotaDebitoVenta;
+
+  @IsString()
+  @IsNotEmpty()
+  observaciones: string;
+
+  @Type(() => Number)
+  @IsNumber()
+  @Min(1)
+  subtotal: number;
+
+  @Type(() => Number)
+  @IsNumber()
+  @Min(0)
+  @IsOptional()
+  porcentaje_iva?: number;
+
+  @IsUUID()
+  cuenta_ingreso_id: string;
+
+  @IsUUID()
+  @IsOptional()
+  cuenta_iva_id?: string;
 }

@@ -2,6 +2,8 @@ import { Injectable, inject } from '@angular/core';
 import { HttpClient, HttpParams } from '@angular/common/http';
 import { Observable } from 'rxjs';
 
+import { environment } from '../../../environments/environment';
+
 export interface CajaMenorItem {
   id: string;
   codigo: string;
@@ -168,7 +170,7 @@ export interface ConciliacionBancariaItem {
 })
 export class TesoreriaService {
   private readonly http = inject(HttpClient);
-  private readonly apiUrl = 'http://localhost:3000/api/v1/tesoreria';
+  private readonly apiUrl = `${environment.apiUrl}/tesoreria`;
 
   // ==========================================
   // CAJAS MENORES

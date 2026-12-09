@@ -45,7 +45,10 @@ import { PasivosModule } from './pasivos/pasivos.module.js';
         password: configService.get<string>('DB_PASSWORD'),
         database: configService.get<string>('DB_NAME', 'pacyolo_dev'),
         autoLoadEntities: true,
-        synchronize: true, // Sincroniza automáticamente entidades en desarrollo
+        synchronize:
+          configService.get<string>('DB_SYNCHRONIZE') !== undefined
+            ? configService.get<string>('DB_SYNCHRONIZE') === 'true'
+            : configService.get<string>('NODE_ENV') !== 'production',
         ssl: configService.get<string>('DB_SSL') === 'true' ? { rejectUnauthorized: false } : false,
       }),
     }),

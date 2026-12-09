@@ -18,6 +18,8 @@ import { NominaDianModalComponent } from './nomina-dian-modal.component';
 import { imprimirElementoAislado } from '../../../core/utils/print.util';
 import { exportarXlsxMultiHoja } from '../../../core/utils/export.util';
 
+import { environment } from '../../../../environments/environment';
+
 @Component({
   selector: 'app-nomina-admin',
   standalone: true,
@@ -1220,10 +1222,10 @@ export class NominaAdminComponent implements OnInit {
   cargarCatalogos(): void {
     const empId = this.authService.empresaActiva()?.empresa_id;
     const query = empId ? `?empresa_id=${empId}` : '';
-    this.http.get<TerceroItem[]>(`http://localhost:3000/api/v1/terceros${query}`).subscribe({
+    this.http.get<TerceroItem[]>(`${environment.apiUrl}/terceros${query}`).subscribe({
       next: (t) => this.tercerosDisponibles.set(t || []),
     });
-    this.http.get<CuentaPucLookupItem[]>(`http://localhost:3000/api/v1/puc/auxiliares${query}`).subscribe({
+    this.http.get<CuentaPucLookupItem[]>(`${environment.apiUrl}/puc/auxiliares${query}`).subscribe({
       next: (c) => this.cuentasPuc.set(c || []),
     });
     this.parametrosService.obtenerTiposContratoNomina().subscribe({

@@ -4,6 +4,8 @@ import { HttpClient } from '@angular/common/http';
 import { AuthService } from '../../../core/services/auth.service';
 import { NotificationService } from '../../../core/services/notification.service';
 
+import { environment } from '../../../../environments/environment';
+
 interface Borrador {
   id: string;
   tipo_documento: string;
@@ -113,7 +115,7 @@ export class BorradoresComponent implements OnInit {
     if (!emp) return;
 
     this.http
-      .get<Borrador[]>(`http://localhost:3000/api/v1/integracion/borradores/${emp.empresa_id}`)
+      .get<Borrador[]>(`${environment.apiUrl}/integracion/borradores/${emp.empresa_id}`)
       .subscribe({
         next: (data) => this.borradores.set(data),
         error: (err) => console.error('Error cargando borradores:', err),
@@ -123,7 +125,7 @@ export class BorradoresComponent implements OnInit {
   aprobar(id: string): void {
     const usr = this.authService.usuario();
     this.http
-      .post(`http://localhost:3000/api/v1/integracion/borradores/${id}/aprobar`, {
+      .post(`${environment.apiUrl}/integracion/borradores/${id}/aprobar`, {
         revisado_por: usr ? `${usr.nombres} ${usr.apellidos}` : 'Usuario Web',
       })
       .subscribe({
@@ -148,7 +150,7 @@ export class BorradoresComponent implements OnInit {
 
     const usr = this.authService.usuario();
     this.http
-      .post(`http://localhost:3000/api/v1/integracion/borradores/${id}/rechazar`, {
+      .post(`${environment.apiUrl}/integracion/borradores/${id}/rechazar`, {
         motivo: motivo.trim(),
         revisado_por: usr ? `${usr.nombres} ${usr.apellidos}` : 'Usuario Web',
       })

@@ -24,6 +24,8 @@ import { ListasPreciosModalComponent } from './listas-precios-modal.component';
 import { imprimirElementoAislado } from '../../../core/utils/print.util';
 import { exportarCsv } from '../../../core/utils/export.util';
 
+import { environment } from '../../../../environments/environment';
+
 @Component({
   selector: 'app-articulos-admin',
   standalone: true,
@@ -2782,13 +2784,23 @@ import { exportarCsv } from '../../../core/utils/export.util';
             <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
               <div class="sm:col-span-2">
                 <label class="block text-slate-300 mb-1">Artículo *</label>
-                <select [(ngModel)]="loteForm.articulo_id" class="w-full bg-slate-950 border border-slate-800 rounded-xl px-3 py-2 text-white">
-                  @for (art of articulos(); track art.id) {
-                    @if (art.tipo_articulo === 'INVENTARIABLE') {
-                      <option [value]="art.id">[{{ art.codigo }}] {{ art.nombre }} (Stk: {{ art.stock_actual }})</option>
+                <div class="flex items-center gap-2 bg-slate-950 border border-slate-800 rounded-xl px-3 py-2">
+                  <div class="flex-1 truncate text-slate-200">
+                    @if (loteArticuloSeleccionado(); as artLote) {
+                      <span class="font-mono text-cyan-300">[{{ artLote.codigo }}]</span> {{ artLote.nombre }}
+                      <span class="text-slate-500 ml-1">(Stock: {{ artLote.stock_actual }})</span>
+                    } @else {
+                      <span class="text-slate-500">Ningún artículo seleccionado</span>
                     }
-                  }
-                </select>
+                  </div>
+                  <button
+                    type="button"
+                    (click)="abrirLookupArticuloLote()"
+                    class="px-3 py-1 bg-cyan-600/20 hover:bg-cyan-600/35 text-cyan-300 border border-cyan-500/30 rounded-lg font-bold shrink-0 cursor-pointer"
+                  >
+                    🔍 Seleccionar
+                  </button>
+                </div>
               </div>
               <div>
                 <label class="block text-slate-300 mb-1">Bodega *</label>
@@ -3148,9 +3160,10 @@ export class ArticulosAdminComponent implements OnInit {
     });
   }
   readonly mostrarLookupArticulo = signal(false);
-  readonly destinoLookupArticulo = signal<'ENTRADA' | 'AJUSTE' | 'TRASLADO' | 'KARDEX'>('ENTRADA');
+  readonly destinoLookupArticulo = signal<'ENTRADA' | 'AJUSTE' | 'TRASLADO' | 'KARDEX' | 'LOTE'>('ENTRADA');
   readonly lineaSeleccionandoArticulo = signal<number | null>(null);
   readonly modoLookupArticulo = signal<'INDIVIDUAL' | 'MULTIPLE'>('INDIVIDUAL');
+  readonly loteArticuloSeleccionado = signal<any | null>(null);
 
   // Cálculos y Filtrados Reactivos
   entradasFiltradas(): EntradaAlmacenItem[] {
@@ -3333,6 +3346,13 @@ export class ArticulosAdminComponent implements OnInit {
     this.mostrarLookupArticulo.set(true);
   }
 
+  abrirLookupArticuloLote(): void {
+    this.destinoLookupArticulo.set('LOTE');
+    this.lineaSeleccionandoArticulo.set(null);
+    this.modoLookupArticulo.set('INDIVIDUAL');
+    this.mostrarLookupArticulo.set(true);
+  }
+
   limpiarArticuloKardex(): void {
     this.articuloKardexSeleccionado.set(null);
     this.kardexFiltroArticulo = '';
@@ -3445,6 +3465,11 @@ export class ArticulosAdminComponent implements OnInit {
 
   alSeleccionarArticuloIndividual(art: any): void {
     const destino = this.destinoLookupArticulo();
+    if (destino === 'LOTE') {
+      this.loteArticuloSeleccionado.set(art);
+      this.loteForm.articulo_id = art.id;
+      return;
+    }
     if (destino === 'KARDEX') {
       this.articuloKardexSeleccionado.set(art);
       this.kardexFiltroArticulo = art.id;
@@ -3588,8 +3613,8 @@ export class ArticulosAdminComponent implements OnInit {
     // Cargar proveedores desde Terceros de la empresa activa
     const emp = this.authService.empresaActiva();
     const provUrl = emp
-      ? `http://localhost:3000/api/v1/terceros?empresa_id=${emp.empresa_id}`
-      : 'http://localhost:3000/api/v1/terceros';
+      ? `${environment.apiUrl}/terceros?empresa_id=${emp.empresa_id}`
+      : `${environment.apiUrl}/terceros`;
 
     this.http.get<any[]>(provUrl).subscribe({
       next: (terceros) => this.proveedores.set(terceros),
@@ -4328,6 +4353,7 @@ export class ArticulosAdminComponent implements OnInit {
 
   abrirModalNuevoLote(): void {
     const firstInv = this.articulos().find((a) => a.tipo_articulo === 'INVENTARIABLE');
+    this.loteArticuloSeleccionado.set(firstInv || null);
     this.loteForm = {
       articulo_id: firstInv?.id || '',
       bodega_id: this.bodegas()[0]?.id || '',
